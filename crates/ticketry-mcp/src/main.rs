@@ -162,7 +162,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             let dir = work_dir.join(&status);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{id}.md"));
-            std::fs::write(&path, parser::new_ticket_content(title, &milestones, &depends_on))?;
+            std::fs::write(&path, parser::new_ticket_content(title, &milestones, &depends_on, &server.config.ticket.definition_of_done))?;
 
             let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
             server.db.upsert_ticket(&ticket)?;
@@ -217,7 +217,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             let dir = work_dir.join(&status);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{id}.md"));
-            std::fs::write(&path, parser::new_ticket_content(title, &[], &[]))?;
+            std::fs::write(&path, parser::new_ticket_content(title, &[], &[], &[]))?;
             let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
             server.db.upsert_ticket(&ticket)?;
             Ok(json!({ "id": id }))

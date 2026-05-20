@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::{
     error::Result,
-    ticket::{Priority, Ticket},
+    ticket::{AcItem, Priority, Ticket},
 };
 
 pub struct Database {
@@ -39,18 +39,20 @@ impl Database {
         self.conn.execute_batch(
             "
             CREATE TABLE IF NOT EXISTS tickets (
-                id          TEXT NOT NULL,
-                branch      TEXT NOT NULL,
-                status      TEXT NOT NULL,
-                parent_id   TEXT,
+                id           TEXT NOT NULL,
+                branch       TEXT NOT NULL,
+                status       TEXT NOT NULL,
+                parent_id    TEXT,
                 is_milestone INTEGER NOT NULL DEFAULT 0,
-                title       TEXT NOT NULL,
-                description TEXT NOT NULL DEFAULT '',
-                assignee    TEXT,
-                priority    TEXT,
-                created_at  TEXT NOT NULL,
-                updated_at  TEXT NOT NULL,
-                path        TEXT NOT NULL,
+                title        TEXT NOT NULL,
+                description  TEXT NOT NULL DEFAULT '',
+                assignee     TEXT,
+                priority     TEXT,
+                created_at   TEXT NOT NULL,
+                updated_at   TEXT NOT NULL,
+                path         TEXT NOT NULL,
+                plan         TEXT,
+                final_summary TEXT,
                 PRIMARY KEY (id, branch)
             );
             CREATE TABLE IF NOT EXISTS ticket_labels (
@@ -78,17 +80,58 @@ impl Database {
             );
             CREATE INDEX IF NOT EXISTS idx_deps_ticket  ON ticket_dependencies(ticket_id, branch);
             CREATE INDEX IF NOT EXISTS idx_deps_depends ON ticket_dependencies(depends_on_id, branch);
+            CREATE TABLE IF NOT EXISTS ticket_ac (
+                ticket_id TEXT    NOT NULL,
+                branch    TEXT    NOT NULL,
+                position  INTEGER NOT NULL,
+                text      TEXT    NOT NULL,
+                done      INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (ticket_id, branch, position)
+            );
+            CREATE TABLE IF NOT EXISTS ticket_notes (
+                ticket_id TEXT    NOT NULL,
+                branch    TEXT    NOT NULL,
+                position  INTEGER NOT NULL,
+                text      TEXT    NOT NULL,
+                PRIMARY KEY (ticket_id, branch, position)
+            );
+            CREATE TABLE IF NOT EXISTS ticket_refs (
+                ticket_id TEXT    NOT NULL,
+                branch    TEXT    NOT NULL,
+                position  INTEGER NOT NULL,
+                ref_text  TEXT    NOT NULL,
+                PRIMARY KEY (ticket_id, branch, position)
+            );
             ",
         )?;
+        // Migrate existing databases that predate the plan/final_summary columns.
+        self.add_column_if_missing("tickets", "plan", "TEXT")?;
+        self.add_column_if_missing("tickets", "final_summary", "TEXT")?;
         Ok(())
+    }
+
+    fn add_column_if_missing(&self, table: &str, column: &str, col_type: &str) -> Result<()> {
+        let result = self.conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {col_type}"),
+            [],
+        );
+        match result {
+            Ok(_) => Ok(()),
+            Err(rusqlite::Error::SqliteFailure(_, Some(ref msg)))
+                if msg.contains("duplicate column name") =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
     }
 
     pub fn upsert_ticket(&self, ticket: &Ticket) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO tickets
              (id, branch, status, parent_id, is_milestone, title, description,
-              assignee, priority, created_at, updated_at, path)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)",
+              assignee, priority, created_at, updated_at, path, plan, final_summary)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
             params![
                 ticket.id,
                 ticket.branch,
@@ -102,6 +145,8 @@ impl Database {
                 ticket.created_at.to_rfc3339(),
                 ticket.updated_at.to_rfc3339(),
                 ticket.path.to_string_lossy().as_ref(),
+                ticket.plan,
+                ticket.final_summary,
             ],
         )?;
 
@@ -138,36 +183,63 @@ impl Database {
             )?;
         }
 
+        self.conn.execute(
+            "DELETE FROM ticket_ac WHERE ticket_id=?1 AND branch=?2",
+            params![ticket.id, ticket.branch],
+        )?;
+        for (i, ac) in ticket.acceptance_criteria.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO ticket_ac (ticket_id, branch, position, text, done) VALUES (?1,?2,?3,?4,?5)",
+                params![ticket.id, ticket.branch, i as i64, ac.text, ac.done as i32],
+            )?;
+        }
+
+        self.conn.execute(
+            "DELETE FROM ticket_notes WHERE ticket_id=?1 AND branch=?2",
+            params![ticket.id, ticket.branch],
+        )?;
+        for (i, note) in ticket.notes.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO ticket_notes (ticket_id, branch, position, text) VALUES (?1,?2,?3,?4)",
+                params![ticket.id, ticket.branch, i as i64, note],
+            )?;
+        }
+
+        self.conn.execute(
+            "DELETE FROM ticket_refs WHERE ticket_id=?1 AND branch=?2",
+            params![ticket.id, ticket.branch],
+        )?;
+        for (i, r) in ticket.references.iter().enumerate() {
+            self.conn.execute(
+                "INSERT INTO ticket_refs (ticket_id, branch, position, ref_text) VALUES (?1,?2,?3,?4)",
+                params![ticket.id, ticket.branch, i as i64, r],
+            )?;
+        }
+
         Ok(())
     }
 
     pub fn delete_ticket(&self, id: &str, branch: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM tickets WHERE id=?1 AND branch=?2", params![id, branch])?;
-        self.conn.execute(
-            "DELETE FROM ticket_labels WHERE ticket_id=?1 AND branch=?2",
-            params![id, branch],
-        )?;
-        self.conn.execute(
-            "DELETE FROM ticket_milestones WHERE ticket_id=?1 AND branch=?2",
-            params![id, branch],
-        )?;
-        self.conn.execute(
-            "DELETE FROM ticket_dependencies WHERE ticket_id=?1 AND branch=?2",
-            params![id, branch],
-        )?;
+        for table in &["ticket_labels", "ticket_milestones", "ticket_dependencies", "ticket_ac", "ticket_notes", "ticket_refs"] {
+            self.conn.execute(
+                &format!("DELETE FROM {table} WHERE ticket_id=?1 AND branch=?2"),
+                params![id, branch],
+            )?;
+        }
         Ok(())
     }
 
     pub fn clear_branch(&self, branch: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM tickets WHERE branch=?1", params![branch])?;
-        self.conn
-            .execute("DELETE FROM ticket_labels WHERE branch=?1", params![branch])?;
-        self.conn
-            .execute("DELETE FROM ticket_milestones WHERE branch=?1", params![branch])?;
-        self.conn
-            .execute("DELETE FROM ticket_dependencies WHERE branch=?1", params![branch])?;
+        for table in &["ticket_labels", "ticket_milestones", "ticket_dependencies", "ticket_ac", "ticket_notes", "ticket_refs"] {
+            self.conn.execute(
+                &format!("DELETE FROM {table} WHERE branch=?1"),
+                params![branch],
+            )?;
+        }
         Ok(())
     }
 
@@ -178,10 +250,44 @@ impl Database {
         };
         let mut tickets = self.query_tickets(&filter)?;
         tickets.retain(|t| t.id == id);
-        tickets
+        let mut ticket = tickets
             .into_iter()
             .next()
-            .ok_or_else(|| crate::error::Error::NotFound(format!("{id}@{branch}")))
+            .ok_or_else(|| crate::error::Error::NotFound(format!("{id}@{branch}")))?;
+        self.enrich_ticket(&mut ticket)?;
+        Ok(ticket)
+    }
+
+    /// Load acceptance_criteria, notes, and references from their dedicated tables.
+    /// Called only for full ticket detail (not list views).
+    pub fn enrich_ticket(&self, ticket: &mut Ticket) -> Result<()> {
+        let mut stmt = self.conn.prepare(
+            "SELECT text, done FROM ticket_ac WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
+        )?;
+        ticket.acceptance_criteria = stmt
+            .query_map(params![ticket.id, ticket.branch], |row| {
+                Ok(AcItem { text: row.get(0)?, done: row.get::<_, i32>(1)? != 0 })
+            })?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let mut stmt = self.conn.prepare(
+            "SELECT text FROM ticket_notes WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
+        )?;
+        ticket.notes = stmt
+            .query_map(params![ticket.id, ticket.branch], |row| row.get::<_, String>(0))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let mut stmt = self.conn.prepare(
+            "SELECT ref_text FROM ticket_refs WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
+        )?;
+        ticket.references = stmt
+            .query_map(params![ticket.id, ticket.branch], |row| row.get::<_, String>(0))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        Ok(())
     }
 
     pub fn query_tickets(&self, filter: &TicketFilter) -> Result<Vec<Ticket>> {
@@ -235,8 +341,9 @@ impl Database {
             "SELECT t.id, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    GROUP_CONCAT(DISTINCT tl.label)        AS labels,
-                    GROUP_CONCAT(DISTINCT tm.milestone_id) AS milestone_ids,
+                    t.plan, t.final_summary,
+                    GROUP_CONCAT(DISTINCT tl.label)         AS labels,
+                    GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
              FROM tickets t
              LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
@@ -256,9 +363,12 @@ impl Database {
             let updated_str: String = row.get(10)?;
             let path_str: String = row.get(11)?;
 
-            let labels_str: Option<String> = row.get(12)?;
-            let ms_str: Option<String> = row.get(13)?;
-            let dep_str: Option<String> = row.get(14)?;
+            let plan: Option<String> = row.get(12)?;
+            let final_summary: Option<String> = row.get(13)?;
+
+            let labels_str: Option<String> = row.get(14)?;
+            let ms_str: Option<String> = row.get(15)?;
+            let dep_str: Option<String> = row.get(16)?;
 
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
@@ -277,6 +387,8 @@ impl Database {
                 description: row.get(6)?,
                 assignee: row.get(7)?,
                 priority,
+                plan,
+                final_summary,
                 created_at,
                 updated_at,
                 path: std::path::PathBuf::from(path_str),
@@ -289,6 +401,10 @@ impl Database {
                 depends_on: dep_str
                     .map(|s| s.split(',').map(str::to_string).collect())
                     .unwrap_or_default(),
+                // Populated on demand by enrich_ticket
+                acceptance_criteria: vec![],
+                notes: vec![],
+                references: vec![],
             })
         })?;
 

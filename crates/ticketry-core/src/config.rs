@@ -22,6 +22,9 @@ pub struct TicketConfig {
     pub id_prefix: String,
     #[serde(default = "default_milestone_prefix")]
     pub milestone_prefix: String,
+    /// Default acceptance-criteria items applied to every new ticket.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub definition_of_done: Vec<String>,
 }
 
 fn default_id_prefix() -> String {
@@ -36,6 +39,7 @@ impl Default for TicketConfig {
         Self {
             id_prefix: default_id_prefix(),
             milestone_prefix: default_milestone_prefix(),
+            definition_of_done: vec![],
         }
     }
 }

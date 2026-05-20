@@ -34,6 +34,14 @@ enum Command {
     Milestone(commands::milestone::MilestoneArgs),
     /// Re-index all branches and worktrees into the database
     Index,
+    /// Manage acceptance-criteria items
+    Ac(commands::ac::AcArgs),
+    /// Append a note to a ticket
+    Note(commands::note::NoteArgs),
+    /// Manage references on a ticket
+    Ref(commands::refs::RefArgs),
+    /// Set plan or final-summary on a ticket
+    Set(commands::set::SetArgs),
 }
 
 fn main() -> Result<()> {
@@ -50,5 +58,9 @@ fn main() -> Result<()> {
         Command::Delete(args) => commands::delete::run(args),
         Command::Milestone(args) => commands::milestone::run(args),
         Command::Index => commands::sync::run(),
+        Command::Ac(args) => commands::ac::run(args),
+        Command::Note(args) => commands::note::run(args),
+        Command::Ref(args) => commands::refs::run(args),
+        Command::Set(args) => commands::set::run(args),
     }
 }

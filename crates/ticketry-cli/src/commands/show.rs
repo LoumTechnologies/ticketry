@@ -11,6 +11,10 @@ pub struct ShowArgs {
     /// Branch to look in (defaults to current branch)
     #[arg(short, long)]
     pub branch: Option<String>,
+
+    /// Plain text output without colour (suitable for AI/script consumption)
+    #[arg(long)]
+    pub plain: bool,
 }
 
 pub fn run(args: ShowArgs) -> Result<()> {
@@ -33,6 +37,88 @@ pub fn run(args: ShowArgs) -> Result<()> {
         ..Default::default()
     })?;
 
+    // Warn if this ticket (or an ancestor) is in a circular dependency.
+    let cycle_ids = db.find_cycle_ids_and_affected(&branch)?;
+
+    if args.plain {
+        // Plain text — no ANSI, structured for AI consumption.
+        println!("id: {}", ticket.id);
+        println!("title: {}", ticket.title);
+        if ticket.is_milestone {
+            println!("type: milestone");
+        }
+        println!("status: {}", ticket.status);
+        println!("branch: {branch}");
+        if let Some(ref p) = ticket.parent_id {
+            println!("parent: {p}");
+        }
+        if let Some(ref a) = ticket.assignee {
+            println!("assignee: {a}");
+        }
+        if let Some(ref p) = ticket.priority {
+            println!("priority: {p}");
+        }
+        if !ticket.labels.is_empty() {
+            println!("labels: {}", ticket.labels.join(", "));
+        }
+        if !ticket.milestones.is_empty() {
+            println!("milestones: {}", ticket.milestones.join(", "));
+        }
+        if !ticket.depends_on.is_empty() {
+            println!("depends_on: {}", ticket.depends_on.join(", "));
+        }
+        if !children.is_empty() {
+            let ids: Vec<_> = children.iter().map(|c| c.id.as_str()).collect();
+            println!("children: {}", ids.join(", "));
+        }
+        println!("created_at: {}", ticket.created_at.format("%Y-%m-%dT%H:%M:%SZ"));
+        println!("updated_at: {}", ticket.updated_at.format("%Y-%m-%dT%H:%M:%SZ"));
+        println!("file: {}", ticket.path.display());
+
+        if !ticket.acceptance_criteria.is_empty() {
+            println!("acceptance_criteria:");
+            for (i, ac) in ticket.acceptance_criteria.iter().enumerate() {
+                let mark = if ac.done { "x" } else { " " };
+                println!("  {}. [{}] {}", i + 1, mark, ac.text);
+            }
+        }
+        if let Some(ref plan) = ticket.plan {
+            println!("plan:");
+            for line in plan.lines() {
+                println!("  {line}");
+            }
+        }
+        if !ticket.notes.is_empty() {
+            println!("notes:");
+            for (i, note) in ticket.notes.iter().enumerate() {
+                println!("  {}. {note}", i + 1);
+            }
+        }
+        if let Some(ref summary) = ticket.final_summary {
+            println!("final_summary:");
+            for line in summary.lines() {
+                println!("  {line}");
+            }
+        }
+        if !ticket.references.is_empty() {
+            println!("references:");
+            for (i, r) in ticket.references.iter().enumerate() {
+                println!("  {}. {r}", i + 1);
+            }
+        }
+        if !ticket.description.is_empty() {
+            println!("description:");
+            for line in ticket.description.lines() {
+                println!("  {line}");
+            }
+        }
+        if cycle_ids.contains(&ticket.id) {
+            println!("warning: circular dependency detected");
+        }
+        return Ok(());
+    }
+
+    // Coloured display.
     let sep = "─".repeat(60);
     println!("{}", sep.dimmed());
     if ticket.is_milestone {
@@ -51,7 +137,7 @@ pub fn run(args: ShowArgs) -> Result<()> {
     println!("{}", sep.dimmed());
 
     let row = |label: &str, value: &str| {
-        println!("  {:12} {}", format!("{label}:").dimmed(), value);
+        println!("  {:14} {}", format!("{label}:").dimmed(), value);
     };
 
     row("Status", &status_colored(&ticket.status).to_string());
@@ -77,22 +163,55 @@ pub fn run(args: ShowArgs) -> Result<()> {
         row("Children", &child_ids.join(", "));
     }
 
-    // Warn if this ticket (or an ancestor) is in a circular dependency.
-    let cycle_ids = db.find_cycle_ids_and_affected(&branch)?;
     if cycle_ids.contains(&ticket.id) {
         println!();
         println!("  {} Circular dependency detected — this ticket or one of its ancestors", "WARNING:".red().bold());
-        println!("           is involved in a dependency cycle.");
+        println!("             is involved in a dependency cycle.");
     }
-    row(
-        "Created",
-        &ticket.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
-    );
-    row(
-        "Updated",
-        &ticket.updated_at.format("%Y-%m-%d %H:%M UTC").to_string(),
-    );
+    row("Created", &ticket.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
+    row("Updated", &ticket.updated_at.format("%Y-%m-%d %H:%M UTC").to_string());
     row("File", &ticket.path.display().to_string());
+
+    if !ticket.acceptance_criteria.is_empty() {
+        println!("{}", sep.dimmed());
+        println!("  {}", "Acceptance Criteria".bold());
+        for (i, ac) in ticket.acceptance_criteria.iter().enumerate() {
+            let mark = if ac.done { "[x]".green() } else { "[ ]".dimmed() };
+            println!("  {} {}. {}", mark, i + 1, ac.text);
+        }
+    }
+
+    if let Some(ref plan) = ticket.plan {
+        println!("{}", sep.dimmed());
+        println!("  {}", "Plan".bold());
+        for line in plan.lines() {
+            println!("  {line}");
+        }
+    }
+
+    if !ticket.notes.is_empty() {
+        println!("{}", sep.dimmed());
+        println!("  {}", "Notes".bold());
+        for (i, note) in ticket.notes.iter().enumerate() {
+            println!("  {}. {note}", i + 1);
+        }
+    }
+
+    if let Some(ref summary) = ticket.final_summary {
+        println!("{}", sep.dimmed());
+        println!("  {}", "Final Summary".bold());
+        for line in summary.lines() {
+            println!("  {line}");
+        }
+    }
+
+    if !ticket.references.is_empty() {
+        println!("{}", sep.dimmed());
+        println!("  {}", "References".bold());
+        for (i, r) in ticket.references.iter().enumerate() {
+            println!("  {}. {r}", i + 1);
+        }
+    }
 
     if !ticket.description.is_empty() {
         println!("{}", sep.dimmed());

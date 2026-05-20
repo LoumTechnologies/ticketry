@@ -69,7 +69,7 @@ pub fn run(args: NewArgs) -> Result<()> {
         bail!("File already exists: {}", file_path.display());
     }
 
-    let content = parser::new_ticket_content(&args.title, &args.milestone, &args.depends_on);
+    let content = parser::new_ticket_content(&args.title, &args.milestone, &args.depends_on, &config.ticket.definition_of_done);
     std::fs::write(&file_path, &content)?;
 
     // Parse and index the new ticket

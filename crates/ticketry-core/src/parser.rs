@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     config::Config,
     error::{Error, Result},
-    ticket::{Frontmatter, Ticket},
+    ticket::{AcItem, Frontmatter, Ticket},
 };
 
 /// Fields that are strictly derived from the file path and must not appear in frontmatter.
@@ -51,6 +51,11 @@ pub fn parse_ticket_content(
         milestones: frontmatter.milestones,
         depends_on: frontmatter.depends_on,
         priority: frontmatter.priority,
+        acceptance_criteria: frontmatter.acceptance_criteria,
+        plan: frontmatter.plan,
+        notes: frontmatter.notes,
+        final_summary: frontmatter.final_summary,
+        references: frontmatter.references,
         created_at: frontmatter.created_at,
         updated_at: frontmatter.updated_at,
         description,
@@ -66,6 +71,11 @@ pub fn render_ticket(ticket: &Ticket) -> String {
         milestones: ticket.milestones.clone(),
         depends_on: ticket.depends_on.clone(),
         priority: ticket.priority.clone(),
+        acceptance_criteria: ticket.acceptance_criteria.clone(),
+        plan: ticket.plan.clone(),
+        notes: ticket.notes.clone(),
+        final_summary: ticket.final_summary.clone(),
+        references: ticket.references.clone(),
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,
     };
@@ -78,8 +88,18 @@ pub fn render_ticket(ticket: &Ticket) -> String {
 }
 
 /// Generate the initial markdown content for a new ticket.
-pub fn new_ticket_content(title: &str, milestones: &[String], depends_on: &[String]) -> String {
+/// `dod` items are pre-populated as unchecked acceptance-criteria.
+pub fn new_ticket_content(
+    title: &str,
+    milestones: &[String],
+    depends_on: &[String],
+    dod: &[String],
+) -> String {
     let now = Utc::now();
+    let acceptance_criteria = dod
+        .iter()
+        .map(|t| AcItem { text: t.clone(), done: false })
+        .collect();
     let fm = Frontmatter {
         title: title.to_string(),
         assignee: None,
@@ -87,6 +107,11 @@ pub fn new_ticket_content(title: &str, milestones: &[String], depends_on: &[Stri
         milestones: milestones.to_vec(),
         depends_on: depends_on.to_vec(),
         priority: None,
+        acceptance_criteria,
+        plan: None,
+        notes: vec![],
+        final_summary: None,
+        references: vec![],
         created_at: now,
         updated_at: now,
     };
