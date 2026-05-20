@@ -47,6 +47,9 @@ pub struct Frontmatter {
     /// IDs of milestones this ticket belongs to (only used on non-milestone tickets).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub milestones: Vec<String>,
+    /// IDs of tickets that must be completed before this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub priority: Option<Priority>,
     pub created_at: DateTime<Utc>,
@@ -69,6 +72,7 @@ pub struct Ticket {
     pub assignee: Option<String>,
     pub labels: Vec<String>,
     pub milestones: Vec<String>,
+    pub depends_on: Vec<String>,
     pub priority: Option<Priority>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,

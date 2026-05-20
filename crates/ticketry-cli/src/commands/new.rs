@@ -19,6 +19,10 @@ pub struct NewArgs {
     #[arg(short, long, value_delimiter = ',')]
     pub milestone: Vec<String>,
 
+    /// Ticket IDs this ticket depends on (comma-separated or repeated flag)
+    #[arg(short, long, value_delimiter = ',')]
+    pub depends_on: Vec<String>,
+
     /// Open the new ticket in $EDITOR immediately
     #[arg(short, long)]
     pub edit: bool,
@@ -51,6 +55,12 @@ pub fn run(args: NewArgs) -> Result<()> {
         None => parser::next_top_level_id(&work_dir, &config)?,
     };
 
+    if !args.depends_on.is_empty() {
+        if let Some(cycle) = db.check_would_create_cycle(&branch, &id, &args.depends_on)? {
+            bail!("Circular dependency detected: {}", cycle.join(" → "));
+        }
+    }
+
     let status_dir = work_dir.join(&status);
     std::fs::create_dir_all(&status_dir)?;
     let file_path = status_dir.join(format!("{id}.md"));
@@ -59,7 +69,7 @@ pub fn run(args: NewArgs) -> Result<()> {
         bail!("File already exists: {}", file_path.display());
     }
 
-    let content = parser::new_ticket_content(&args.title, &args.milestone);
+    let content = parser::new_ticket_content(&args.title, &args.milestone, &args.depends_on);
     std::fs::write(&file_path, &content)?;
 
     // Parse and index the new ticket

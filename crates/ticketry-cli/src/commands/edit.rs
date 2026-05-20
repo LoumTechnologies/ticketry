@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use clap::Args;
+use colored::Colorize;
 use ticketry_core::parser;
 
 #[derive(Args)]
@@ -26,5 +27,15 @@ pub fn run(args: EditArgs) -> Result<()> {
     db.upsert_ticket(&updated)?;
 
     println!("Updated {}", args.id);
+
+    let cycle_ids = db.find_cycle_ids_and_affected(&branch)?;
+    if cycle_ids.contains(&args.id) {
+        eprintln!(
+            "{} {} is now involved in a circular dependency — review its depends_on field",
+            "WARNING:".red().bold(),
+            args.id
+        );
+    }
+
     Ok(())
 }

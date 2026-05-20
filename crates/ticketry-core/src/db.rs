@@ -1,5 +1,6 @@
 use chrono::DateTime;
 use rusqlite::{params, types::Value, Connection};
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use crate::{
@@ -69,6 +70,14 @@ impl Database {
             CREATE INDEX IF NOT EXISTS idx_tickets_parent   ON tickets(parent_id);
             CREATE INDEX IF NOT EXISTS idx_labels_label     ON ticket_labels(label);
             CREATE INDEX IF NOT EXISTS idx_milestones_ms    ON ticket_milestones(milestone_id);
+            CREATE TABLE IF NOT EXISTS ticket_dependencies (
+                ticket_id     TEXT NOT NULL,
+                branch        TEXT NOT NULL,
+                depends_on_id TEXT NOT NULL,
+                PRIMARY KEY (ticket_id, branch, depends_on_id)
+            );
+            CREATE INDEX IF NOT EXISTS idx_deps_ticket  ON ticket_dependencies(ticket_id, branch);
+            CREATE INDEX IF NOT EXISTS idx_deps_depends ON ticket_dependencies(depends_on_id, branch);
             ",
         )?;
         Ok(())
@@ -118,6 +127,17 @@ impl Database {
             )?;
         }
 
+        self.conn.execute(
+            "DELETE FROM ticket_dependencies WHERE ticket_id=?1 AND branch=?2",
+            params![ticket.id, ticket.branch],
+        )?;
+        for dep in &ticket.depends_on {
+            self.conn.execute(
+                "INSERT INTO ticket_dependencies (ticket_id, branch, depends_on_id) VALUES (?1,?2,?3)",
+                params![ticket.id, ticket.branch, dep],
+            )?;
+        }
+
         Ok(())
     }
 
@@ -132,6 +152,10 @@ impl Database {
             "DELETE FROM ticket_milestones WHERE ticket_id=?1 AND branch=?2",
             params![id, branch],
         )?;
+        self.conn.execute(
+            "DELETE FROM ticket_dependencies WHERE ticket_id=?1 AND branch=?2",
+            params![id, branch],
+        )?;
         Ok(())
     }
 
@@ -142,6 +166,8 @@ impl Database {
             .execute("DELETE FROM ticket_labels WHERE branch=?1", params![branch])?;
         self.conn
             .execute("DELETE FROM ticket_milestones WHERE branch=?1", params![branch])?;
+        self.conn
+            .execute("DELETE FROM ticket_dependencies WHERE branch=?1", params![branch])?;
         Ok(())
     }
 
@@ -209,11 +235,13 @@ impl Database {
             "SELECT t.id, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    GROUP_CONCAT(DISTINCT tl.label)       AS labels,
-                    GROUP_CONCAT(DISTINCT tm.milestone_id) AS milestone_ids
+                    GROUP_CONCAT(DISTINCT tl.label)        AS labels,
+                    GROUP_CONCAT(DISTINCT tm.milestone_id) AS milestone_ids,
+                    GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
              FROM tickets t
-             LEFT JOIN ticket_labels tl     ON tl.ticket_id=t.id AND tl.branch=t.branch
-             LEFT JOIN ticket_milestones tm ON tm.ticket_id=t.id AND tm.branch=t.branch
+             LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
+             LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
+             LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
              WHERE {where_clause}
              GROUP BY t.id, t.branch
              ORDER BY t.id"
@@ -222,8 +250,7 @@ impl Database {
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
             let priority_str: Option<String> = row.get(8)?;
-            let priority = priority_str
-                .and_then(|s| s.parse::<Priority>().ok());
+            let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
 
             let created_str: String = row.get(9)?;
             let updated_str: String = row.get(10)?;
@@ -231,6 +258,7 @@ impl Database {
 
             let labels_str: Option<String> = row.get(12)?;
             let ms_str: Option<String> = row.get(13)?;
+            let dep_str: Option<String> = row.get(14)?;
 
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
@@ -258,6 +286,9 @@ impl Database {
                 milestones: ms_str
                     .map(|s| s.split(',').map(str::to_string).collect())
                     .unwrap_or_default(),
+                depends_on: dep_str
+                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .unwrap_or_default(),
             })
         })?;
 
@@ -267,4 +298,145 @@ impl Database {
         }
         Ok(tickets)
     }
+
+    /// Load all dependency edges for a branch as an adjacency map.
+    fn load_all_deps(&self, branch: &str) -> Result<HashMap<String, Vec<String>>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ticket_id, depends_on_id FROM ticket_dependencies WHERE branch=?1",
+        )?;
+        let rows = stmt.query_map(params![branch], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut map: HashMap<String, Vec<String>> = HashMap::new();
+        for row in rows {
+            let (tid, dep) = row?;
+            map.entry(tid).or_default().push(dep);
+        }
+        Ok(map)
+    }
+
+    /// Returns the cycle path (e.g. ["task-1","task-2","task-1"]) if adding
+    /// the proposed edges `from_id → new_deps` would introduce a cycle, or
+    /// `None` if the resulting graph is still acyclic.
+    pub fn check_would_create_cycle(
+        &self,
+        branch: &str,
+        from_id: &str,
+        new_deps: &[String],
+    ) -> Result<Option<Vec<String>>> {
+        let mut all_deps = self.load_all_deps(branch)?;
+        all_deps.entry(from_id.to_string()).or_default().extend(new_deps.iter().cloned());
+        let path = find_cycle_path(&all_deps, from_id);
+        Ok(path)
+    }
+
+    /// Returns the set of ticket IDs that are either directly involved in a
+    /// cycle or are hierarchical descendants of a ticket in a cycle.
+    pub fn find_cycle_ids_and_affected(&self, branch: &str) -> Result<HashSet<String>> {
+        let all_deps = self.load_all_deps(branch)?;
+        let mut direct: HashSet<String> = HashSet::new();
+        for node in all_deps.keys() {
+            let mut seen = HashSet::new();
+            seen.insert(node.clone());
+            if can_reach(&all_deps, node, node, &mut seen) {
+                direct.insert(node.clone());
+            }
+        }
+        if direct.is_empty() {
+            return Ok(direct);
+        }
+        // Pull all ticket IDs for the branch to find hierarchical descendants.
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM tickets WHERE branch=?1",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map(params![branch], |row| row.get(0))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let mut affected = direct.clone();
+        for id in &ids {
+            if affected.contains(id) {
+                continue;
+            }
+            for ancestor in ancestor_ids(id) {
+                if direct.contains(&ancestor) {
+                    affected.insert(id.clone());
+                    break;
+                }
+            }
+        }
+        Ok(affected)
+    }
+}
+
+// ── Cycle detection helpers (free functions) ─────────────────────────────────
+
+/// True if `target` is reachable from `start` following `deps` edges.
+/// `seen` must contain `start` on entry to break existing cycles.
+fn can_reach(
+    deps: &HashMap<String, Vec<String>>,
+    start: &str,
+    target: &str,
+    seen: &mut HashSet<String>,
+) -> bool {
+    for next in deps.get(start).into_iter().flatten() {
+        if next == target {
+            return true;
+        }
+        if seen.insert(next.clone()) {
+            if can_reach(deps, next, target, seen) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Returns a cycle path starting and ending at `from_id`, or `None`.
+fn find_cycle_path(
+    deps: &HashMap<String, Vec<String>>,
+    from_id: &str,
+) -> Option<Vec<String>> {
+    let mut path = vec![from_id.to_string()];
+    let mut seen = HashSet::new();
+    seen.insert(from_id.to_string());
+    find_cycle_dfs(deps, from_id, from_id, &mut path, &mut seen)
+}
+
+fn find_cycle_dfs(
+    deps: &HashMap<String, Vec<String>>,
+    current: &str,
+    target: &str,
+    path: &mut Vec<String>,
+    seen: &mut HashSet<String>,
+) -> Option<Vec<String>> {
+    for next in deps.get(current).into_iter().flatten() {
+        if next.as_str() == target {
+            let mut cycle = path.clone();
+            cycle.push(next.clone());
+            return Some(cycle);
+        }
+        if seen.insert(next.clone()) {
+            path.push(next.clone());
+            if let Some(cycle) = find_cycle_dfs(deps, next, target, path, seen) {
+                return Some(cycle);
+            }
+            path.pop();
+            seen.remove(next.as_str());
+        }
+    }
+    None
+}
+
+/// Parent IDs of `id` from nearest to farthest (e.g. task-1.2.3 → ["task-1.2", "task-1"]).
+fn ancestor_ids(id: &str) -> Vec<String> {
+    let mut result = vec![];
+    let mut current = id.to_string();
+    while let Some(pos) = current.rfind('.') {
+        let parent = current[..pos].to_string();
+        result.push(parent.clone());
+        current = parent;
+    }
+    result
 }

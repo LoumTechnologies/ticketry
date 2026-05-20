@@ -12,7 +12,7 @@ Use these tools to manage tickets without touching the filesystem directly.
 |------|---------------|-------------|
 | `list_tickets` | `status`, `assignee`, `milestone`, `label`, `all_branches` | List tickets with optional filters |
 | `get_ticket` | `id` | Fetch full detail for one ticket |
-| `create_ticket` | `title`, `status`, `parent`, `milestones[]` | Create a ticket (auto-assigns next ID) |
+| `create_ticket` | `title`, `status`, `parent`, `milestones[]`, `depends_on[]` | Create a ticket (auto-assigns next ID); circular deps are rejected |
 | `move_ticket` | `id`, `status` | Change a ticket's status (renames the file) |
 | `delete_ticket` | `id` | Delete a ticket |
 | `list_milestones` | — | List all milestones |
@@ -51,7 +51,7 @@ Placing a path-derived field in frontmatter is a parse error.
 | Source | Fields |
 |--------|--------|
 | File path | `id`, `status`, `parent_id`, `is_milestone` |
-| YAML frontmatter | `title`, `assignee`, `labels`, `milestones`, `priority`, `created_at`, `updated_at` |
+| YAML frontmatter | `title`, `assignee`, `labels`, `milestones`, `depends_on`, `priority`, `created_at`, `updated_at` |
 | Markdown body | `description` |
 
 ### Milestones
@@ -61,12 +61,31 @@ frontmatter array. One ticket can belong to multiple milestones simultaneously.
 Milestones are just tickets with the `milestone-` prefix; they have a status
 and a description like any other ticket.
 
+### Dependencies
+
+A ticket lists its blockers in the `depends_on` frontmatter array. Each value is
+another ticket's ID. Dependencies are stored in the index and surfaced in all
+read responses.
+
+**Circular dependency rules:**
+- The MCP `create_ticket` tool and CLI `ticketry new --depends-on` reject any
+  `depends_on` value that would create a cycle (error returned).
+- After a manual file edit (`ticketry edit`), a cycle warning is printed but the
+  change is still indexed (cycles from hand-edits are detectable but not blocked).
+- Any MCP response for a ticket that is in — or is a hierarchical descendant of
+  a ticket in — a cycle includes a `_warning` field describing the problem.
+- The TUI marks affected tickets with a ⚠ indicator in the list and shows the
+  warning in the detail pane.
+
 ### Workflow examples
 
 ```
 # Create a task and a child sub-task
 create_ticket(title="Add login page", status="todo")
 create_ticket(title="Write login form HTML", parent="task-1", status="todo")
+
+# Express a dependency (task-2 cannot start until task-1 is done)
+create_ticket(title="Deploy to prod", depends_on=["task-1"])
 
 # Move work forward
 move_ticket(id="task-1.1", status="in-progress")

@@ -38,6 +38,7 @@ struct App {
     filter: String,
     filter_active: bool,
     message: String,
+    cycle_ids: std::collections::HashSet<String>,
 }
 
 impl App {
@@ -59,6 +60,7 @@ impl App {
             filter: String::new(),
             filter_active: false,
             message: String::new(),
+            cycle_ids: std::collections::HashSet::new(),
         };
         app.reload()?;
         Ok(app)
@@ -69,6 +71,7 @@ impl App {
             branch: Some(self.branch.clone()),
             ..Default::default()
         })?;
+        self.cycle_ids = self.db.find_cycle_ids_and_affected(&self.branch)?;
         if self.tickets.is_empty() {
             self.list_state.select(None);
         } else if self.list_state.selected().is_none() {
@@ -217,6 +220,7 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
             };
             let indent = if t.parent_id.is_some() { "  └ " } else { "" };
             let prefix = if t.is_milestone { "◆ " } else { "" };
+            let cycle_marker = if app.cycle_ids.contains(&t.id) { "⚠ " } else { "" };
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
                 Span::raw(prefix),
@@ -228,6 +232,7 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
                     format!("[{:^11}]", t.status),
                     Style::default().fg(status_color),
                 ),
+                Span::styled(cycle_marker, Style::default().fg(Color::Red)),
                 Span::raw(format!(" {}", t.title)),
             ]))
         })
@@ -277,6 +282,18 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
         }
         if !t.milestones.is_empty() {
             lines.push(Line::from(format!("Milestones: {}", t.milestones.join(", "))));
+        }
+        if !t.depends_on.is_empty() {
+            lines.push(Line::from(format!("Depends on: {}", t.depends_on.join(", "))));
+        }
+        if app.cycle_ids.contains(&t.id) {
+            lines.push(Line::from(""));
+            lines.push(Line::from(vec![
+                Span::styled(
+                    "⚠ Circular dependency detected",
+                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                ),
+            ]));
         }
         if !t.description.is_empty() {
             lines.push(Line::from(""));

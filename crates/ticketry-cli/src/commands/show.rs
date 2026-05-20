@@ -15,6 +15,7 @@ pub struct ShowArgs {
 
 pub fn run(args: ShowArgs) -> Result<()> {
     let (_, _, db, current_branch) = super::open_db()?;
+
     let branch = args.branch.unwrap_or(current_branch);
 
     let ticket = match db.get_ticket(&args.id, &branch) {
@@ -68,9 +69,20 @@ pub fn run(args: ShowArgs) -> Result<()> {
     if !ticket.milestones.is_empty() {
         row("Milestones", &ticket.milestones.join(", "));
     }
+    if !ticket.depends_on.is_empty() {
+        row("Depends on", &ticket.depends_on.join(", "));
+    }
     if !children.is_empty() {
         let child_ids: Vec<_> = children.iter().map(|c| c.id.as_str()).collect();
         row("Children", &child_ids.join(", "));
+    }
+
+    // Warn if this ticket (or an ancestor) is in a circular dependency.
+    let cycle_ids = db.find_cycle_ids_and_affected(&branch)?;
+    if cycle_ids.contains(&ticket.id) {
+        println!();
+        println!("  {} Circular dependency detected — this ticket or one of its ancestors", "WARNING:".red().bold());
+        println!("           is involved in a dependency cycle.");
     }
     row(
         "Created",

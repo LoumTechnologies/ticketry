@@ -104,7 +104,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     match name {
         "list_tickets" => {
             let filter = TicketFilter {
-                branch: Some(branch),
+                branch: Some(branch.clone()),
                 status: args["status"].as_str().map(str::to_string),
                 assignee: args["assignee"].as_str().map(str::to_string),
                 milestone_id: args["milestone"].as_str().map(str::to_string),
@@ -114,13 +114,22 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 ..Default::default()
             };
             let tickets = server.db.query_tickets(&filter)?;
-            Ok(json!({ "tickets": tickets.iter().map(ticket_summary).collect::<Vec<_>>() }))
+            let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            Ok(json!({
+                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids)).collect::<Vec<_>>()
+            }))
         }
 
         "get_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
             let t = server.db.get_ticket(id, &branch)?;
-            Ok(serde_json::to_value(&t)?)
+            let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            let warning = cycle_warning(&t.id, &cycle_ids);
+            let mut val = serde_json::to_value(&t)?;
+            if let Some(w) = warning {
+                val["_warning"] = json!(w);
+            }
+            Ok(val)
         }
 
         "create_ticket" => {
@@ -134,16 +143,26 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 .as_array()
                 .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
                 .unwrap_or_default();
+            let depends_on: Vec<String> = args["depends_on"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
 
             let id = match parent {
                 Some(pid) => parser::next_child_id(pid, &work_dir, &server.config)?,
                 None => parser::next_top_level_id(&work_dir, &server.config)?,
             };
 
+            if !depends_on.is_empty() {
+                if let Some(cycle) = server.db.check_would_create_cycle(&branch, &id, &depends_on)? {
+                    anyhow::bail!("Circular dependency detected: {}", cycle.join(" → "));
+                }
+            }
+
             let dir = work_dir.join(&status);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{id}.md"));
-            std::fs::write(&path, parser::new_ticket_content(title, &milestones))?;
+            std::fs::write(&path, parser::new_ticket_content(title, &milestones, &depends_on))?;
 
             let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
             server.db.upsert_ticket(&ticket)?;
@@ -178,11 +197,14 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
 
         "list_milestones" => {
             let milestones = server.db.query_tickets(&TicketFilter {
-                branch: Some(branch),
+                branch: Some(branch.clone()),
                 is_milestone: Some(true),
                 ..Default::default()
             })?;
-            Ok(json!({ "milestones": milestones.iter().map(ticket_summary).collect::<Vec<_>>() }))
+            let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            Ok(json!({
+                "milestones": milestones.iter().map(|t| ticket_summary(t, &cycle_ids)).collect::<Vec<_>>()
+            }))
         }
 
         "create_milestone" => {
@@ -195,7 +217,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             let dir = work_dir.join(&status);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{id}.md"));
-            std::fs::write(&path, parser::new_ticket_content(title, &[]))?;
+            std::fs::write(&path, parser::new_ticket_content(title, &[], &[]))?;
             let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
             server.db.upsert_ticket(&ticket)?;
             Ok(json!({ "id": id }))
@@ -223,8 +245,8 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     }
 }
 
-fn ticket_summary(t: &ticketry_core::Ticket) -> Value {
-    json!({
+fn ticket_summary(t: &ticketry_core::Ticket, cycle_ids: &std::collections::HashSet<String>) -> Value {
+    let mut v = json!({
         "id": t.id,
         "title": t.title,
         "status": t.status,
@@ -234,7 +256,22 @@ fn ticket_summary(t: &ticketry_core::Ticket) -> Value {
         "priority": t.priority.as_ref().map(|p| p.to_string()),
         "labels": t.labels,
         "milestones": t.milestones,
-    })
+        "depends_on": t.depends_on,
+    });
+    if let Some(w) = cycle_warning(&t.id, cycle_ids) {
+        v["_warning"] = json!(w);
+    }
+    v
+}
+
+fn cycle_warning(id: &str, cycle_ids: &std::collections::HashSet<String>) -> Option<String> {
+    if cycle_ids.contains(id) {
+        Some(format!(
+            "Circular dependency detected: ticket {id} or one of its ancestors is part of a dependency cycle"
+        ))
+    } else {
+        None
+    }
 }
 
 fn tools_manifest() -> Value {
@@ -272,7 +309,12 @@ fn tools_manifest() -> Value {
                     "title": { "type": "string" },
                     "status": { "type": "string" },
                     "parent": { "type": "string" },
-                    "milestones": { "type": "array", "items": { "type": "string" } }
+                    "milestones": { "type": "array", "items": { "type": "string" } },
+                    "depends_on": {
+                        "type": "array",
+                        "items": { "type": "string" },
+                        "description": "IDs of tickets that must be completed before this one"
+                    }
                 }
             }
         },

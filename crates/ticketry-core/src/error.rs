@@ -29,6 +29,9 @@ pub enum Error {
     #[error("Field '{0}' is derived from the file path and must not appear in YAML frontmatter")]
     PathFieldInFrontmatter(String),
 
+    #[error("Circular dependency detected: {0}")]
+    CircularDependency(String),
+
     #[error("YAML error: {0}")]
     Yaml(#[from] serde_yaml::Error),
 

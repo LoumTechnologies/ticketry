@@ -49,6 +49,7 @@ pub fn parse_ticket_content(
         assignee: frontmatter.assignee,
         labels: frontmatter.labels,
         milestones: frontmatter.milestones,
+        depends_on: frontmatter.depends_on,
         priority: frontmatter.priority,
         created_at: frontmatter.created_at,
         updated_at: frontmatter.updated_at,
@@ -63,6 +64,7 @@ pub fn render_ticket(ticket: &Ticket) -> String {
         assignee: ticket.assignee.clone(),
         labels: ticket.labels.clone(),
         milestones: ticket.milestones.clone(),
+        depends_on: ticket.depends_on.clone(),
         priority: ticket.priority.clone(),
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,
@@ -76,13 +78,14 @@ pub fn render_ticket(ticket: &Ticket) -> String {
 }
 
 /// Generate the initial markdown content for a new ticket.
-pub fn new_ticket_content(title: &str, milestones: &[String]) -> String {
+pub fn new_ticket_content(title: &str, milestones: &[String], depends_on: &[String]) -> String {
     let now = Utc::now();
     let fm = Frontmatter {
         title: title.to_string(),
         assignee: None,
         labels: vec![],
         milestones: milestones.to_vec(),
+        depends_on: depends_on.to_vec(),
         priority: None,
         created_at: now,
         updated_at: now,
