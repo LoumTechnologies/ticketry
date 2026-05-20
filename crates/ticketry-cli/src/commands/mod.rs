@@ -1,6 +1,5 @@
 pub mod delete;
 pub mod edit;
-pub mod index;
 pub mod init;
 pub mod list;
 pub mod milestone;
@@ -14,12 +13,15 @@ use std::path::PathBuf;
 use ticketry_core::{Config, Database};
 
 /// Locate the repo root and open (or create) the ticketry database.
+/// The database always lives in the main worktree root so all linked
+/// worktrees share one index.
 pub fn open_db() -> Result<(PathBuf, Config, Database, String)> {
     let repo_root = ticketry_core::git::find_repo_root(&std::env::current_dir()?)?;
+    let main_root = ticketry_core::git::find_main_repo_root(&repo_root)?;
     let work_dir = repo_root.join("work");
     let config = Config::load(&work_dir)
         .with_context(|| format!("Loading config from {}", work_dir.display()))?;
-    let db_path = repo_root.join(".ticketry").join("index.db");
+    let db_path = main_root.join(".ticketry").join("index.db");
     let db = Database::open(&db_path)?;
     let branch = ticketry_core::git::current_branch(&repo_root)?;
     Ok((repo_root, config, db, branch))

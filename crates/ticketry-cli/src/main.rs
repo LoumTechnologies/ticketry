@@ -32,10 +32,8 @@ enum Command {
     Delete(commands::delete::DeleteArgs),
     /// Milestone subcommands
     Milestone(commands::milestone::MilestoneArgs),
-    /// Re-index tickets from the current branch into the database
+    /// Re-index all branches and worktrees into the database
     Index,
-    /// Index tickets from all branches into the database
-    Sync,
 }
 
 fn main() -> Result<()> {
@@ -51,7 +49,6 @@ fn main() -> Result<()> {
         Command::Move(args) => commands::move_::run(args),
         Command::Delete(args) => commands::delete::run(args),
         Command::Milestone(args) => commands::milestone::run(args),
-        Command::Index => commands::index::run(),
-        Command::Sync => commands::sync::run(),
+        Command::Index => commands::sync::run(),
     }
 }
