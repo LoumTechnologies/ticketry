@@ -1,0 +1,101 @@
+use anyhow::{bail, Result};
+use clap::Args;
+use colored::Colorize;
+use ticketry_core::TicketFilter;
+
+#[derive(Args)]
+pub struct ShowArgs {
+    /// Ticket ID to show
+    pub id: String,
+
+    /// Branch to look in (defaults to current branch)
+    #[arg(short, long)]
+    pub branch: Option<String>,
+}
+
+pub fn run(args: ShowArgs) -> Result<()> {
+    let (_, _, db, current_branch) = super::open_db()?;
+    let branch = args.branch.unwrap_or(current_branch);
+
+    let ticket = match db.get_ticket(&args.id, &branch) {
+        Ok(t) => t,
+        Err(ticketry_core::Error::NotFound(_)) => {
+            bail!("Ticket '{}' not found on branch '{}'", args.id, branch)
+        }
+        Err(e) => return Err(e.into()),
+    };
+
+    // Fetch children
+    let children = db.query_tickets(&TicketFilter {
+        branch: Some(branch.clone()),
+        parent_id: Some(ticket.id.clone()),
+        ..Default::default()
+    })?;
+
+    let sep = "─".repeat(60);
+    println!("{}", sep.dimmed());
+    if ticket.is_milestone {
+        println!(
+            "  {} {}",
+            "◆ MILESTONE".bold().magenta(),
+            ticket.id.cyan()
+        );
+    } else {
+        print!("  {} {}", ticket.id.cyan().bold(), ticket.title.bold());
+        if let Some(ref parent) = ticket.parent_id {
+            print!("  (child of {})", parent.cyan());
+        }
+        println!();
+    }
+    println!("{}", sep.dimmed());
+
+    let row = |label: &str, value: &str| {
+        println!("  {:12} {}", format!("{label}:").dimmed(), value);
+    };
+
+    row("Status", &status_colored(&ticket.status).to_string());
+    row("Branch", &branch);
+
+    if let Some(ref assignee) = ticket.assignee {
+        row("Assignee", assignee);
+    }
+    if let Some(ref priority) = ticket.priority {
+        row("Priority", &priority.to_string());
+    }
+    if !ticket.labels.is_empty() {
+        row("Labels", &ticket.labels.join(", "));
+    }
+    if !ticket.milestones.is_empty() {
+        row("Milestones", &ticket.milestones.join(", "));
+    }
+    if !children.is_empty() {
+        let child_ids: Vec<_> = children.iter().map(|c| c.id.as_str()).collect();
+        row("Children", &child_ids.join(", "));
+    }
+    row(
+        "Created",
+        &ticket.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+    );
+    row(
+        "Updated",
+        &ticket.updated_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+    );
+    row("File", &ticket.path.display().to_string());
+
+    if !ticket.description.is_empty() {
+        println!("{}", sep.dimmed());
+        println!("{}", ticket.description);
+    }
+    println!("{}", sep.dimmed());
+
+    Ok(())
+}
+
+fn status_colored(status: &str) -> colored::ColoredString {
+    match status {
+        "done" => status.green(),
+        "in-progress" => status.yellow(),
+        "blocked" => status.red(),
+        _ => status.normal(),
+    }
+}

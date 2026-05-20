@@ -1,0 +1,78 @@
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Priority {
+    Critical,
+    High,
+    Medium,
+    Low,
+}
+
+impl std::fmt::Display for Priority {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Priority::Critical => write!(f, "critical"),
+            Priority::High => write!(f, "high"),
+            Priority::Medium => write!(f, "medium"),
+            Priority::Low => write!(f, "low"),
+        }
+    }
+}
+
+impl std::str::FromStr for Priority {
+    type Err = String;
+    fn from_str(s: &str) -> std::result::Result<Self, Self::Err> {
+        match s.to_lowercase().as_str() {
+            "critical" => Ok(Priority::Critical),
+            "high" => Ok(Priority::High),
+            "medium" => Ok(Priority::Medium),
+            "low" => Ok(Priority::Low),
+            other => Err(format!("Unknown priority: {other}")),
+        }
+    }
+}
+
+/// Fields stored in YAML frontmatter.
+/// Must never include id, status, parent_id, or is_milestone — those come from the file path.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct Frontmatter {
+    pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<String>,
+    /// IDs of milestones this ticket belongs to (only used on non-milestone tickets).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub milestones: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub priority: Option<Priority>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+/// A fully resolved ticket combining path-derived fields and frontmatter fields.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Ticket {
+    // Derived from file path — never stored in frontmatter
+    pub id: String,
+    pub status: String,
+    pub parent_id: Option<String>,
+    pub is_milestone: bool,
+    pub path: PathBuf,
+    pub branch: String,
+
+    // From YAML frontmatter — never derived from path
+    pub title: String,
+    pub assignee: Option<String>,
+    pub labels: Vec<String>,
+    pub milestones: Vec<String>,
+    pub priority: Option<Priority>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+
+    // Markdown body (everything after the closing ---)
+    pub description: String,
+}

@@ -1,0 +1,359 @@
+/// MCP server for ticketry — speaks JSON-RPC 2.0 over stdin/stdout.
+///
+/// Tools exposed:
+///   list_tickets, get_ticket, create_ticket, move_ticket, delete_ticket,
+///   list_milestones, create_milestone, add_to_milestone, remove_from_milestone, sync
+use anyhow::Result;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+use ticketry_core::{git, parser, Config, Database, TicketFilter};
+
+// ── JSON-RPC types ───────────────────────────────────────────────────────────
+
+#[derive(Deserialize)]
+struct Request {
+    id: Option<Value>,
+    method: String,
+    params: Option<Value>,
+}
+
+#[derive(Serialize)]
+struct Response {
+    jsonrpc: &'static str,
+    id: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    result: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<RpcError>,
+}
+
+#[derive(Serialize)]
+struct RpcError {
+    code: i32,
+    message: String,
+}
+
+impl Response {
+    fn ok(id: Value, result: Value) -> Self {
+        Self { jsonrpc: "2.0", id, result: Some(result), error: None }
+    }
+    fn err(id: Value, code: i32, message: impl Into<String>) -> Self {
+        Self {
+            jsonrpc: "2.0",
+            id,
+            result: None,
+            error: Some(RpcError { code, message: message.into() }),
+        }
+    }
+}
+
+// ── Server state ─────────────────────────────────────────────────────────────
+
+struct Server {
+    repo_root: std::path::PathBuf,
+    config: Config,
+    db: Database,
+}
+
+impl Server {
+    fn open() -> Result<Self> {
+        let cwd = std::env::current_dir()?;
+        let repo_root = git::find_repo_root(&cwd)?;
+        let work_dir = repo_root.join("work");
+        let config = Config::load(&work_dir)?;
+        let db = Database::open(&repo_root.join(".ticketry").join("index.db"))?;
+        Ok(Self { repo_root, config, db })
+    }
+
+    fn branch(&self) -> String {
+        git::current_branch(&self.repo_root).unwrap_or_else(|_| "HEAD".into())
+    }
+
+    fn work_dir(&self) -> std::path::PathBuf {
+        self.repo_root.join("work")
+    }
+}
+
+// ── Tool dispatch ─────────────────────────────────────────────────────────────
+
+fn dispatch(server: &Server, method: &str, params: &Value) -> Result<Value> {
+    match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": "2024-11-05",
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "ticketry", "version": env!("CARGO_PKG_VERSION") }
+        })),
+
+        "tools/list" => Ok(json!({ "tools": tools_manifest() })),
+
+        "tools/call" => {
+            let name = params["name"].as_str().unwrap_or("");
+            let args = &params["arguments"];
+            call_tool(server, name, args)
+        }
+
+        _ => anyhow::bail!("Method not found: {method}"),
+    }
+}
+
+fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
+    let branch = server.branch();
+    let work_dir = server.work_dir();
+
+    match name {
+        "list_tickets" => {
+            let filter = TicketFilter {
+                branch: Some(branch),
+                status: args["status"].as_str().map(str::to_string),
+                assignee: args["assignee"].as_str().map(str::to_string),
+                milestone_id: args["milestone"].as_str().map(str::to_string),
+                label: args["label"].as_str().map(str::to_string),
+                is_milestone: args["is_milestone"].as_bool().map(|b| !b).map(|_| false),
+                all_branches: args["all_branches"].as_bool().unwrap_or(false),
+                ..Default::default()
+            };
+            let tickets = server.db.query_tickets(&filter)?;
+            Ok(json!({ "tickets": tickets.iter().map(ticket_summary).collect::<Vec<_>>() }))
+        }
+
+        "get_ticket" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let t = server.db.get_ticket(id, &branch)?;
+            Ok(serde_json::to_value(&t)?)
+        }
+
+        "create_ticket" => {
+            let title = args["title"].as_str().unwrap_or("Untitled");
+            let status = args["status"]
+                .as_str()
+                .unwrap_or(&server.config.statuses.default)
+                .to_string();
+            let parent = args["parent"].as_str();
+            let milestones: Vec<String> = args["milestones"]
+                .as_array()
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .unwrap_or_default();
+
+            let id = match parent {
+                Some(pid) => parser::next_child_id(pid, &work_dir, &server.config)?,
+                None => parser::next_top_level_id(&work_dir, &server.config)?,
+            };
+
+            let dir = work_dir.join(&status);
+            std::fs::create_dir_all(&dir)?;
+            let path = dir.join(format!("{id}.md"));
+            std::fs::write(&path, parser::new_ticket_content(title, &milestones))?;
+
+            let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
+            server.db.upsert_ticket(&ticket)?;
+
+            Ok(json!({ "id": id, "path": path.display().to_string() }))
+        }
+
+        "move_ticket" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let new_status = args["status"].as_str().unwrap_or("");
+
+            let ticket = server.db.get_ticket(id, &branch)?;
+            let new_dir = work_dir.join(new_status);
+            std::fs::create_dir_all(&new_dir)?;
+            let new_path = new_dir.join(ticket.path.file_name().unwrap());
+            std::fs::rename(&ticket.path, &new_path)?;
+
+            server.db.delete_ticket(id, &branch)?;
+            let updated = parser::parse_ticket_file(&new_path, &work_dir, &branch, &server.config)?;
+            server.db.upsert_ticket(&updated)?;
+
+            Ok(json!({ "id": id, "status": new_status }))
+        }
+
+        "delete_ticket" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let ticket = server.db.get_ticket(id, &branch)?;
+            std::fs::remove_file(&ticket.path)?;
+            server.db.delete_ticket(id, &branch)?;
+            Ok(json!({ "deleted": id }))
+        }
+
+        "list_milestones" => {
+            let milestones = server.db.query_tickets(&TicketFilter {
+                branch: Some(branch),
+                is_milestone: Some(true),
+                ..Default::default()
+            })?;
+            Ok(json!({ "milestones": milestones.iter().map(ticket_summary).collect::<Vec<_>>() }))
+        }
+
+        "create_milestone" => {
+            let title = args["title"].as_str().unwrap_or("Untitled milestone");
+            let status = args["status"]
+                .as_str()
+                .unwrap_or(&server.config.statuses.default)
+                .to_string();
+            let id = parser::next_milestone_id(&work_dir, &server.config)?;
+            let dir = work_dir.join(&status);
+            std::fs::create_dir_all(&dir)?;
+            let path = dir.join(format!("{id}.md"));
+            std::fs::write(&path, parser::new_ticket_content(title, &[]))?;
+            let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
+            server.db.upsert_ticket(&ticket)?;
+            Ok(json!({ "id": id }))
+        }
+
+        "sync" => {
+            let branches = git::list_local_branches(&server.repo_root)?;
+            let mut count = 0;
+            for b in &branches {
+                server.db.clear_branch(b)?;
+                let paths = parser::scan_work_dir(&work_dir, &server.config)?;
+                for path in paths {
+                    if let Ok(ticket) =
+                        parser::parse_ticket_file(&path, &work_dir, b, &server.config)
+                    {
+                        server.db.upsert_ticket(&ticket)?;
+                        count += 1;
+                    }
+                }
+            }
+            Ok(json!({ "indexed": count, "branches": branches.len() }))
+        }
+
+        other => anyhow::bail!("Unknown tool: {other}"),
+    }
+}
+
+fn ticket_summary(t: &ticketry_core::Ticket) -> Value {
+    json!({
+        "id": t.id,
+        "title": t.title,
+        "status": t.status,
+        "is_milestone": t.is_milestone,
+        "parent_id": t.parent_id,
+        "assignee": t.assignee,
+        "priority": t.priority.as_ref().map(|p| p.to_string()),
+        "labels": t.labels,
+        "milestones": t.milestones,
+    })
+}
+
+fn tools_manifest() -> Value {
+    json!([
+        {
+            "name": "list_tickets",
+            "description": "List tickets, optionally filtered.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "status": { "type": "string" },
+                    "assignee": { "type": "string" },
+                    "milestone": { "type": "string" },
+                    "label": { "type": "string" },
+                    "all_branches": { "type": "boolean" }
+                }
+            }
+        },
+        {
+            "name": "get_ticket",
+            "description": "Get a single ticket by ID.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": { "id": { "type": "string" } }
+            }
+        },
+        {
+            "name": "create_ticket",
+            "description": "Create a new ticket.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "title": { "type": "string" },
+                    "status": { "type": "string" },
+                    "parent": { "type": "string" },
+                    "milestones": { "type": "array", "items": { "type": "string" } }
+                }
+            }
+        },
+        {
+            "name": "move_ticket",
+            "description": "Change the status of a ticket.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id", "status"],
+                "properties": {
+                    "id": { "type": "string" },
+                    "status": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "delete_ticket",
+            "description": "Delete a ticket.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": { "id": { "type": "string" } }
+            }
+        },
+        {
+            "name": "list_milestones",
+            "description": "List all milestones.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "create_milestone",
+            "description": "Create a new milestone.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["title"],
+                "properties": {
+                    "title": { "type": "string" },
+                    "status": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "sync",
+            "description": "Re-index all branches into the database.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }
+    ])
+}
+
+// ── Main loop ────────────────────────────────────────────────────────────────
+
+fn main() -> Result<()> {
+    ticketry_core::log::init(false);
+
+    let server = Server::open()?;
+    let stdin = std::io::stdin();
+    let stdout = std::io::stdout();
+    let mut out = std::io::BufWriter::new(stdout.lock());
+
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.is_empty() {
+            continue;
+        }
+
+        let response = match serde_json::from_str::<Request>(&line) {
+            Err(e) => Response::err(Value::Null, -32700, format!("Parse error: {e}")),
+            Ok(req) => {
+                let id = req.id.unwrap_or(Value::Null);
+                let params = req.params.unwrap_or(Value::Null);
+                match dispatch(&server, &req.method, &params) {
+                    Ok(result) => Response::ok(id, result),
+                    Err(e) => Response::err(id, -32603, e.to_string()),
+                }
+            }
+        };
+
+        let json = serde_json::to_string(&response)?;
+        writeln!(out, "{json}")?;
+        out.flush()?;
+    }
+
+    Ok(())
+}

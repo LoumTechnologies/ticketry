@@ -1,0 +1,29 @@
+[workspace]
+members = [
+    "crates/ticketry-core",
+    "crates/ticketry-cli",
+    "crates/ticketry-mcp",
+    "crates/ticketry-tui",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Nate Loum <nate@loumtechnologies.com>"]
+
+[workspace.dependencies]
+ticketry-core = { path = "crates/ticketry-core" }
+anyhow = "1"
+thiserror = "1"
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
+toml = "0.8"
+rusqlite = { version = "0.31", features = ["bundled"] }
+git2 = "0.19"
+chrono = { version = "0.4", features = ["serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive", "env"] }
+comfy-table = "7"
+colored = "2"

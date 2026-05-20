@@ -1,0 +1,7 @@
+[statuses]
+list = ["todo", "in-progress", "done", "blocked"]
+default = "todo"
+
+[ticket]
+id_prefix = "task"
+milestone_prefix = "milestone"

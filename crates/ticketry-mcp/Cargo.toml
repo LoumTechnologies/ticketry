@@ -1,0 +1,20 @@
+[package]
+name = "ticketry-mcp"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "ticketry-mcp"
+path = "src/main.rs"
+
+[dependencies]
+ticketry-core.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_yaml.workspace = true
+tracing.workspace = true
+chrono.workspace = true
+
+[dependencies.serde_json]
+version = "1"

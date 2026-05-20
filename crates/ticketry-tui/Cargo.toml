@@ -1,0 +1,17 @@
+[package]
+name = "ticketry-tui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "ticketry-tui"
+path = "src/main.rs"
+
+[dependencies]
+ticketry-core.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+
+ratatui = "0.27"
+crossterm = "0.27"
