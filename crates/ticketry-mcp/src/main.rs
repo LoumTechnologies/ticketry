@@ -103,12 +103,53 @@ fn dispatch(server: &Server, method: &str, params: &Value) -> Result<Value> {
 fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     let branch = server.branch();
 
-    let _ = ticketry_core::reindex_branch(&server.db, &server.repo_root, &branch);
+    // Reindex before every call. Capture the error instead of silently discarding it:
+    // a failed reindex means the DB may be stale or was left empty by a prior partial
+    // reindex. The SAVEPOINT in db.reindex_branch ensures old data survives a failure.
+    let reindex_err = ticketry_core::reindex_branch(&server.db, &server.repo_root, &branch)
+        .err()
+        .map(|e| format!(
+            "REINDEX FAILED ({e}). The DB index may be stale. \
+             A write lock is likely held by another ticketry process (e.g. `ticketry ui`). \
+             Close it, then run `ticketry index` to rebuild the index."
+        ));
 
+    let mut value = dispatch_tool(server, name, args, &branch)?;
+
+    // ── Consistency checks ────────────────────────────────────────────────────
+    let mut warnings: Vec<String> = Vec::new();
+
+    if let Some(e) = reindex_err {
+        warnings.push(e);
+    }
+
+    // Tickets that reference a milestone not present in the DB on this branch.
+    if let Ok(orphans) = server.db.find_orphaned_milestone_refs(&branch) {
+        for (ticket_id, ms_id) in &orphans {
+            warnings.push(format!(
+                "CONSISTENCY ERROR: ticket '{ticket_id}' references milestone '{ms_id}' \
+                 which does NOT exist in the DB on branch '{branch}'. \
+                 The milestone may exist on another branch, or the index is stale \
+                 (run `ticketry index`)."
+            ));
+        }
+    }
+
+    if !warnings.is_empty() {
+        let prefixed: Vec<String> = warnings.iter().map(|w| format!("⚠ {w}")).collect();
+        if let Some(obj) = value.as_object_mut() {
+            obj.insert("_CONSISTENCY_WARNINGS".to_string(), json!(prefixed));
+        }
+    }
+
+    Ok(value)
+}
+
+fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Result<Value> {
     match name {
         "list_tickets" => {
             let filter = TicketFilter {
-                branch: Some(branch.clone()),
+                branch: Some(branch.to_string()),
                 status: args["status"].as_str().map(str::to_string),
                 assignee: args["assignee"].as_str().map(str::to_string),
                 milestone_id: args["milestone"].as_str().map(str::to_string),
@@ -252,7 +293,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
 
         "list_milestones" => {
             let milestones = server.db.query_tickets(&TicketFilter {
-                branch: Some(branch.clone()),
+                branch: Some(branch.to_string()),
                 is_milestone: Some(true),
                 ..Default::default()
             })?;
@@ -324,14 +365,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             let branches = git::list_local_branches(&server.repo_root)?;
             let mut count = 0;
             for b in &branches {
-                server.db.clear_branch(b)?;
-                let paths = parser::scan_repo(&server.repo_root)?;
-                for path in paths {
-                    if let Ok(ticket) = parser::parse_ticket_file(&path, b) {
-                        server.db.upsert_ticket(&ticket)?;
-                        count += 1;
-                    }
-                }
+                count += server.db.reindex_branch(&server.repo_root, b)?;
             }
             Ok(json!({ "indexed": count, "branches": branches.len() }))
         }

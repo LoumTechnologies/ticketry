@@ -8,6 +8,10 @@ use crate::{
     ticket::{AcItem, Priority, Ticket},
 };
 
+// parser is used only by reindex_branch; import inline to avoid coupling
+// at the top of every file that uses db.
+use crate::parser;
+
 pub struct Database {
     conn: Connection,
 }
@@ -565,6 +569,57 @@ impl Database {
             }
         }
         Ok(affected)
+    }
+
+    /// Re-index all `*.task.md` / `*.milestone.md` files in `repo_root` for `branch`.
+    ///
+    /// The entire operation runs inside a SQLite SAVEPOINT so that a partial failure
+    /// (e.g. "database is locked" mid-insert) rolls back to the pre-call state instead
+    /// of leaving the DB empty after `clear_branch` succeeded.
+    pub fn reindex_branch(&self, repo_root: &Path, branch: &str) -> Result<usize> {
+        self.conn.execute_batch("SAVEPOINT reindex")?;
+        let result = self.do_reindex(repo_root, branch);
+        if result.is_ok() {
+            let _ = self.conn.execute_batch("RELEASE SAVEPOINT reindex");
+        } else {
+            let _ = self.conn.execute_batch("ROLLBACK TO SAVEPOINT reindex");
+        }
+        result
+    }
+
+    fn do_reindex(&self, repo_root: &Path, branch: &str) -> Result<usize> {
+        self.clear_branch(branch)?;
+        let paths = parser::scan_repo(repo_root)?;
+        let mut count = 0;
+        for path in paths {
+            if let Ok(ticket) = parser::parse_ticket_file(&path, branch) {
+                self.upsert_ticket(&ticket)?;
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// Returns (ticket_id, milestone_id) pairs where a ticket references a milestone
+    /// that is not present in the DB on the same branch. An empty result means the DB
+    /// is consistent; a non-empty result means a milestone is missing — either the DB
+    /// is stale or the milestone was deleted without updating the tickets that reference it.
+    pub fn find_orphaned_milestone_refs(&self, branch: &str) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT tm.ticket_id, tm.milestone_id
+             FROM ticket_milestones tm
+             WHERE tm.branch = ?1
+               AND NOT EXISTS (
+                 SELECT 1 FROM tickets t
+                 WHERE t.id = tm.milestone_id
+                   AND t.branch = tm.branch
+                   AND t.is_milestone = 1
+               )",
+        )?;
+        let rows = stmt.query_map(params![branch], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 }
 
