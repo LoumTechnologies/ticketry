@@ -90,7 +90,15 @@ fn dispatch(server: &Server, method: &str, params: &Value) -> Result<Value> {
         "tools/call" => {
             let name = params["name"].as_str().unwrap_or("");
             let args = &params["arguments"];
-            call_tool(server, name, args)
+            match call_tool(server, name, args) {
+                Ok(value) => Ok(json!({
+                    "content": [{ "type": "text", "text": value.to_string() }]
+                })),
+                Err(e) => Ok(json!({
+                    "content": [{ "type": "text", "text": e.to_string() }],
+                    "isError": true
+                })),
+            }
         }
 
         _ => anyhow::bail!("Method not found: {method}"),
@@ -111,7 +119,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 assignee: args["assignee"].as_str().map(str::to_string),
                 milestone_id: args["milestone"].as_str().map(str::to_string),
                 label: args["label"].as_str().map(str::to_string),
-                is_milestone: args["is_milestone"].as_bool().map(|b| !b).map(|_| false),
+                is_milestone: Some(false),
                 all_branches: args["all_branches"].as_bool().unwrap_or(false),
                 ..Default::default()
             };
