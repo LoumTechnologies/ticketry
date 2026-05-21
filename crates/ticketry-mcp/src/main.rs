@@ -101,6 +101,8 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     let branch = server.branch();
     let work_dir = server.work_dir();
 
+    let _ = ticketry_core::reindex_branch(&server.db, &work_dir, &branch, &server.config);
+
     match name {
         "list_tickets" => {
             let filter = TicketFilter {

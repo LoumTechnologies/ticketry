@@ -28,5 +28,6 @@ pub fn open_db() -> Result<(PathBuf, Config, Database, String)> {
     let db_path = main_root.join(".ticketry").join("index.db");
     let db = Database::open(&db_path)?;
     let branch = ticketry_core::git::current_branch(&repo_root)?;
+    let _ = ticketry_core::reindex_branch(&db, &work_dir, &branch, &config);
     Ok((repo_root, config, db, branch))
 }
