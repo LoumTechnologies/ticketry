@@ -389,8 +389,6 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
 }
 
 pub fn run() -> Result<()> {
-    ticketry_core::log::init(false);
-
     let mut app = App::open()?;
 
     enable_raw_mode()?;
