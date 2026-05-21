@@ -52,6 +52,8 @@ enum Command {
     Archive(commands::archive::ArchiveArgs),
     /// Show kanban board
     Board(commands::board::BoardArgs),
+    /// Launch the terminal UI
+    Ui,
 }
 
 fn main() -> Result<()> {
@@ -77,5 +79,6 @@ fn main() -> Result<()> {
         Command::Search(args) => commands::search::run(args),
         Command::Archive(args) => commands::archive::run(args),
         Command::Board(args) => commands::board::run(args),
+        Command::Ui => ticketry_tui::run(),
     }
 }

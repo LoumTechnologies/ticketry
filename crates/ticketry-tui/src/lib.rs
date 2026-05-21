@@ -409,7 +409,7 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
     f.render_widget(detail_widget, chunks[1]);
 }
 
-fn main() -> Result<()> {
+pub fn run() -> Result<()> {
     ticketry_core::log::init(false);
 
     let mut app = App::open()?;

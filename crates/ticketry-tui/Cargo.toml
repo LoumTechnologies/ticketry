@@ -4,9 +4,9 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
-[[bin]]
-name = "ticketry-tui"
-path = "src/main.rs"
+[lib]
+name = "ticketry_tui"
+path = "src/lib.rs"
 
 [dependencies]
 ticketry-core.workspace = true
