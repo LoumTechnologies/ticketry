@@ -225,6 +225,49 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             Ok(json!({ "id": id }))
         }
 
+        "promote_ticket" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let ticket = server.db.get_ticket(id, &branch)?;
+            let statuses = &server.config.statuses.list;
+            let pos = statuses.iter().position(|s| s == &ticket.status);
+            let new_status = pos
+                .and_then(|i| statuses.get(i + 1))
+                .map(|s| s.as_str())
+                .ok_or_else(|| {
+                    anyhow::anyhow!("Ticket '{id}' is already at the last status ('{}')", ticket.status)
+                })?;
+            let new_dir = work_dir.join(new_status);
+            std::fs::create_dir_all(&new_dir)?;
+            let new_path = new_dir.join(ticket.path.file_name().unwrap());
+            std::fs::rename(&ticket.path, &new_path)?;
+            server.db.delete_ticket(id, &branch)?;
+            let updated = ticketry_core::parser::parse_ticket_file(&new_path, &work_dir, &branch, &server.config)?;
+            server.db.upsert_ticket(&updated)?;
+            Ok(json!({ "id": id, "status": new_status }))
+        }
+
+        "demote_ticket" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let ticket = server.db.get_ticket(id, &branch)?;
+            let statuses = &server.config.statuses.list;
+            let pos = statuses.iter().position(|s| s == &ticket.status);
+            let new_status = pos
+                .filter(|&i| i > 0)
+                .and_then(|i| statuses.get(i - 1))
+                .map(|s| s.as_str())
+                .ok_or_else(|| {
+                    anyhow::anyhow!("Ticket '{id}' is already at the first status ('{}')", ticket.status)
+                })?;
+            let new_dir = work_dir.join(new_status);
+            std::fs::create_dir_all(&new_dir)?;
+            let new_path = new_dir.join(ticket.path.file_name().unwrap());
+            std::fs::rename(&ticket.path, &new_path)?;
+            server.db.delete_ticket(id, &branch)?;
+            let updated = ticketry_core::parser::parse_ticket_file(&new_path, &work_dir, &branch, &server.config)?;
+            server.db.upsert_ticket(&updated)?;
+            Ok(json!({ "id": id, "status": new_status }))
+        }
+
         "sync" => {
             let branches = git::list_local_branches(&server.repo_root)?;
             let mut count = 0;
@@ -356,6 +399,24 @@ fn tools_manifest() -> Value {
                     "title": { "type": "string" },
                     "status": { "type": "string" }
                 }
+            }
+        },
+        {
+            "name": "promote_ticket",
+            "description": "Advance a ticket to the next status in the configured pipeline.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": { "id": { "type": "string" } }
+            }
+        },
+        {
+            "name": "demote_ticket",
+            "description": "Move a ticket back to the previous status in the configured pipeline.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": { "id": { "type": "string" } }
             }
         },
         {

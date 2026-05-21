@@ -14,6 +14,8 @@ Use these tools to manage tickets without touching the filesystem directly.
 | `get_ticket` | `id` | Fetch full detail for one ticket |
 | `create_ticket` | `title`, `status`, `parent`, `milestones[]` | Create a ticket (auto-assigns next ID) |
 | `move_ticket` | `id`, `status` | Change a ticket's status (renames the file) |
+| `promote_ticket` | `id` | Advance ticket to the next status in pipeline order |
+| `demote_ticket` | `id` | Move ticket back to the previous status in pipeline order |
 | `delete_ticket` | `id` | Delete a ticket |
 | `list_milestones` | — | List all milestones |
 | `create_milestone` | `title`, `status` | Create a milestone |
@@ -30,7 +32,7 @@ work/
     milestone-N.md   ← milestone
 ```
 
-Valid statuses: **todo, in-progress, done, blocked**
+Valid statuses: **draft, todo, in-progress, done, blocked**
 Default status for new tickets: **todo**
 
 ### ID scheme

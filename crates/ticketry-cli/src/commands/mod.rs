@@ -1,5 +1,6 @@
 pub mod ac;
 pub mod delete;
+pub mod demote;
 pub mod edit;
 pub mod init;
 pub mod list;
@@ -7,6 +8,7 @@ pub mod milestone;
 pub mod move_;
 pub mod new;
 pub mod note;
+pub mod promote;
 pub mod refs;
 pub mod set;
 pub mod show;

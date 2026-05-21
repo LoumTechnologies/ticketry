@@ -42,6 +42,10 @@ enum Command {
     Ref(commands::refs::RefArgs),
     /// Set plan or final-summary on a ticket
     Set(commands::set::SetArgs),
+    /// Advance a ticket to the next status
+    Promote(commands::promote::PromoteArgs),
+    /// Move a ticket back to the previous status
+    Demote(commands::demote::DemoteArgs),
 }
 
 fn main() -> Result<()> {
@@ -62,5 +66,7 @@ fn main() -> Result<()> {
         Command::Note(args) => commands::note::run(args),
         Command::Ref(args) => commands::refs::run(args),
         Command::Set(args) => commands::set::run(args),
+        Command::Promote(args) => commands::promote::run(args),
+        Command::Demote(args) => commands::demote::run(args),
     }
 }

@@ -267,6 +267,7 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
                 "done" => Color::Green,
                 "in-progress" => Color::Yellow,
                 "blocked" => Color::Red,
+                "draft" => Color::DarkGray,
                 _ => Color::Gray,
             };
             let indent = if t.parent_id.is_some() { "  └ " } else { "" };
