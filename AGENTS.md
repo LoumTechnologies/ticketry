@@ -17,7 +17,7 @@ Use these tools to manage tickets without touching the filesystem directly.
 | `delete_ticket` | `id` | Delete a ticket |
 | `list_milestones` | — | List all milestones |
 | `create_milestone` | `title`, `status` | Create a milestone |
-| `sync` | — | Re-index all branches and worktrees into the database |
+| `sync` | — | Re-index all branches into the database |
 
 ### File layout
 
@@ -88,5 +88,6 @@ The index updates automatically when you use the CLI or MCP tools. If you move
 or edit files by hand, run:
 
 ```sh
-ticketry index   # re-index all branches and worktrees
+ticketry index   # current branch only
+ticketry sync    # all local branches
 ```

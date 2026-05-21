@@ -19,6 +19,7 @@ use crossterm::{
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
+use notify::{recommended_watcher, Event as FsEvent, RecursiveMode, Watcher};
 use ratatui::{
     layout::{Constraint, Direction, Layout},
     style::{Color, Modifier, Style},
@@ -26,7 +27,8 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Terminal,
 };
-use ticketry_core::{git, Config, Database, Ticket, TicketFilter};
+use std::sync::mpsc;
+use ticketry_core::{git, reindex_branch, Config, Database, Ticket, TicketFilter};
 
 struct App {
     tickets: Vec<Ticket>,
@@ -102,8 +104,57 @@ impl App {
 }
 
 fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut App) -> Result<()> {
+    // Set up file watcher covering the work/ dir in every git worktree.
+    let (fs_tx, fs_rx) = mpsc::channel::<notify::Result<FsEvent>>();
+    let mut watcher = recommended_watcher(fs_tx)?;
+
+    // Collect (work_dir, branch) pairs for every active worktree.
+    let mut watched: Vec<(std::path::PathBuf, String)> = Vec::new();
+    let main_work = app.repo_root.join("work");
+    if main_work.exists() {
+        let _ = watcher.watch(&main_work, RecursiveMode::Recursive);
+        watched.push((main_work, app.branch.clone()));
+    }
+    let worktrees = git::list_worktrees(&app.repo_root).unwrap_or_default();
+    for (branch, wt_root) in &worktrees {
+        if *branch == app.branch {
+            continue;
+        }
+        let wt_work = wt_root.join("work");
+        if wt_work.exists() {
+            let _ = watcher.watch(&wt_work, RecursiveMode::Recursive);
+            watched.push((wt_work, branch.clone()));
+        }
+    }
+
     loop {
         terminal.draw(|f| ui(f, app))?;
+
+        // Drain FS events and re-index any affected worktree branch.
+        let mut needs_reload = false;
+        while let Ok(Ok(event)) = fs_rx.try_recv() {
+            match event.kind {
+                notify::EventKind::Create(_)
+                | notify::EventKind::Modify(_)
+                | notify::EventKind::Remove(_) => {
+                    for changed_path in &event.paths {
+                        for (wt_work, branch) in &watched {
+                            if changed_path.starts_with(wt_work) {
+                                let cfg = Config::load(wt_work)
+                                    .unwrap_or_else(|_| app.config.clone());
+                                let _ = reindex_branch(&app.db, wt_work, branch, &cfg);
+                                needs_reload = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        if needs_reload {
+            let _ = app.reload();
+        }
 
         if event::poll(std::time::Duration::from_millis(250))? {
             if let Event::Key(key) = event::read()? {
