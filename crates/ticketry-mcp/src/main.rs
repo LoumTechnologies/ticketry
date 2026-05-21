@@ -125,17 +125,47 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             };
             let tickets = server.db.query_tickets(&filter)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            // R-BRANCH-2: flag tickets whose status diverges across branches
+            let divergent_ids = server.db.find_divergent_ticket_ids()?;
+            // R-BRANCH-6: expose tickets present on other branches but absent here
+            let ghost_tickets = server.db.get_tickets_not_on_branch(&branch)?;
             Ok(json!({
-                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids)).collect::<Vec<_>>()
+                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
+                "tickets_on_other_branches": ghost_tickets.iter().map(|t| {
+                    let mut s = ticket_summary(t, &cycle_ids, &divergent_ids);
+                    s["source_branch"] = json!(t.branch);
+                    s
+                }).collect::<Vec<_>>()
             }))
         }
 
         "get_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
-            let t = server.db.get_ticket(id, &branch)?;
+            // R-BRANCH-3: if absent on current branch, return snapshots from other branches
+            let t = match server.db.get_ticket(id, &branch) {
+                Ok(t) => t,
+                Err(ticketry_core::Error::NotFound(_)) => {
+                    let states = server.db.get_ticket_branch_states(id)?;
+                    if states.is_empty() {
+                        anyhow::bail!("Ticket {id} not found");
+                    }
+                    return Ok(json!({
+                        "id": id,
+                        "present_on_current_branch": false,
+                        "branch_states": states.iter().map(|(b, s)| json!({"branch": b, "status": s})).collect::<Vec<_>>(),
+                        "_info": format!("Ticket {id} does not exist on branch '{branch}' but is present on other branches")
+                    }));
+                }
+                Err(e) => return Err(e.into()),
+            };
             let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
             let warning = cycle_warning(&t.id, &cycle_ids);
+            // R-BRANCH-1: include branch_states when ticket spans multiple branches
+            let states = server.db.get_ticket_branch_states(id)?;
             let mut val = serde_json::to_value(&t)?;
+            if states.len() > 1 {
+                val["branch_states"] = json!(states.iter().map(|(b, s)| json!({"branch": b, "status": s})).collect::<Vec<_>>());
+            }
             if let Some(w) = warning {
                 val["_warning"] = json!(w);
             }
@@ -212,8 +242,9 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 ..Default::default()
             })?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            let divergent_ids = server.db.find_divergent_ticket_ids()?;
             Ok(json!({
-                "milestones": milestones.iter().map(|t| ticket_summary(t, &cycle_ids)).collect::<Vec<_>>()
+                "milestones": milestones.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
             }))
         }
 
@@ -298,7 +329,11 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     }
 }
 
-fn ticket_summary(t: &ticketry_core::Ticket, cycle_ids: &std::collections::HashSet<String>) -> Value {
+fn ticket_summary(
+    t: &ticketry_core::Ticket,
+    cycle_ids: &std::collections::HashSet<String>,
+    divergent_ids: &std::collections::HashSet<String>,
+) -> Value {
     let mut v = json!({
         "id": t.id,
         "title": t.title,
@@ -311,6 +346,10 @@ fn ticket_summary(t: &ticketry_core::Ticket, cycle_ids: &std::collections::HashS
         "milestones": t.milestones,
         "depends_on": t.depends_on,
     });
+    // R-BRANCH-2: flag tickets whose status differs across branches
+    if divergent_ids.contains(&t.id) {
+        v["divergent"] = json!(true);
+    }
     if let Some(w) = cycle_warning(&t.id, cycle_ids) {
         v["_warning"] = json!(w);
     }

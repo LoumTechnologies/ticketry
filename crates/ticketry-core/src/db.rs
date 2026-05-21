@@ -458,6 +458,50 @@ impl Database {
         Ok(path)
     }
 
+    /// Returns (branch, status) pairs for a ticket ID across all indexed branches.
+    pub fn get_ticket_branch_states(&self, id: &str) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT branch, status FROM tickets WHERE id=?1 ORDER BY branch",
+        )?;
+        let rows = stmt.query_map(params![id], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// IDs of tickets that appear on more than one branch with differing statuses.
+    pub fn find_divergent_ticket_ids(&self) -> Result<HashSet<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM tickets GROUP BY id HAVING COUNT(DISTINCT status) > 1",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Returns one representative snapshot per ticket ID that exists on at least
+    /// one branch other than `current_branch` but is absent from `current_branch`.
+    pub fn get_tickets_not_on_branch(&self, current_branch: &str) -> Result<Vec<Ticket>> {
+        let all = self.query_tickets(&TicketFilter { all_branches: true, ..Default::default() })?;
+        let current_ids: HashSet<String> = all
+            .iter()
+            .filter(|t| t.branch == current_branch)
+            .map(|t| t.id.clone())
+            .collect();
+        let mut by_id: HashMap<String, Ticket> = HashMap::new();
+        for t in all {
+            if t.branch == current_branch || current_ids.contains(&t.id) {
+                continue;
+            }
+            let entry = by_id.entry(t.id.clone()).or_insert_with(|| t.clone());
+            if t.updated_at > entry.updated_at {
+                *entry = t;
+            }
+        }
+        let mut result: Vec<Ticket> = by_id.into_values().collect();
+        result.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(result)
+    }
+
     /// Returns the set of ticket IDs that are either directly involved in a
     /// cycle or are hierarchical descendants of a ticket in a cycle.
     pub fn find_cycle_ids_and_affected(&self, branch: &str) -> Result<HashSet<String>> {

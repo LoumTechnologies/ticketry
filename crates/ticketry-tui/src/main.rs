@@ -27,6 +27,7 @@ use ratatui::{
     widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
     Terminal,
 };
+use std::collections::HashMap;
 use std::sync::mpsc;
 use ticketry_core::{git, reindex_branch, Config, Database, Ticket, TicketFilter};
 
@@ -41,6 +42,10 @@ struct App {
     filter_active: bool,
     message: String,
     cycle_ids: std::collections::HashSet<String>,
+    /// Ticket IDs whose status differs across branches (R-BRANCH-5)
+    divergent_ids: std::collections::HashSet<String>,
+    /// Branch states for divergent tickets, keyed by ticket ID (R-BRANCH-4)
+    branch_states: HashMap<String, Vec<(String, String)>>,
 }
 
 impl App {
@@ -63,6 +68,8 @@ impl App {
             filter_active: false,
             message: String::new(),
             cycle_ids: std::collections::HashSet::new(),
+            divergent_ids: std::collections::HashSet::new(),
+            branch_states: HashMap::new(),
         };
         app.reload()?;
         Ok(app)
@@ -74,6 +81,15 @@ impl App {
             ..Default::default()
         })?;
         self.cycle_ids = self.db.find_cycle_ids_and_affected(&self.branch)?;
+        self.divergent_ids = self.db.find_divergent_ticket_ids()?;
+        self.branch_states.clear();
+        for t in &self.tickets {
+            if self.divergent_ids.contains(&t.id) {
+                if let Ok(states) = self.db.get_ticket_branch_states(&t.id) {
+                    self.branch_states.insert(t.id.clone(), states);
+                }
+            }
+        }
         if self.tickets.is_empty() {
             self.list_state.select(None);
         } else if self.list_state.selected().is_none() {
@@ -273,6 +289,8 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
             let indent = if t.parent_id.is_some() { "  └ " } else { "" };
             let prefix = if t.is_milestone { "◆ " } else { "" };
             let cycle_marker = if app.cycle_ids.contains(&t.id) { "⚠ " } else { "" };
+            // R-BRANCH-5: mark tickets whose status differs across branches
+            let divergent_marker = if app.divergent_ids.contains(&t.id) { "≠ " } else { "" };
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
                 Span::raw(prefix),
@@ -285,6 +303,7 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
                     Style::default().fg(status_color),
                 ),
                 Span::styled(cycle_marker, Style::default().fg(Color::Red)),
+                Span::styled(divergent_marker, Style::default().fg(Color::Magenta)),
                 Span::raw(format!(" {}", t.title)),
             ]))
         })
@@ -346,6 +365,24 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
                     Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
                 ),
             ]));
+        }
+        // R-BRANCH-4: show per-branch statuses for divergent tickets
+        if let Some(states) = app.branch_states.get(&t.id) {
+            lines.push(Line::from(""));
+            lines.push(Line::from(vec![
+                Span::styled("Branch States:", Style::default().add_modifier(Modifier::BOLD)),
+            ]));
+            for (b, s) in states {
+                let is_current = b == &app.branch;
+                let label = if is_current {
+                    format!("  {b}: {s}  ◀ current")
+                } else {
+                    format!("  {b}: {s}")
+                };
+                lines.push(Line::from(vec![
+                    Span::styled(label, Style::default().fg(Color::Magenta)),
+                ]));
+            }
         }
         if !t.description.is_empty() {
             lines.push(Line::from(""));
