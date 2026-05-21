@@ -17,9 +17,11 @@ test:
 run *args:
     cargo run --bin ticketry -- {{args}}
 
-# Install the CLI to ~/.cargo/bin
+# Install all binaries (CLI, MCP server, TUI) to ~/.cargo/bin
 install:
     cargo install --path crates/ticketry-cli
+    cargo install --path crates/ticketry-mcp
+    cargo install --path crates/ticketry-tui
 
 # Run the MCP server
 mcp:
