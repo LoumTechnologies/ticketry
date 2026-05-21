@@ -47,3 +47,7 @@ clean:
 # Initialize a new ticketry repo in the current directory
 init:
     cargo run --bin ticketry -- init
+
+# Install git hooks from .githooks/
+install-hooks:
+    git config core.hooksPath .githooks
