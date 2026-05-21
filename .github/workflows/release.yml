@@ -1,0 +1,88 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-22.04
+            artifact: ticketry
+          - target: aarch64-unknown-linux-gnu
+            os: ubuntu-22.04
+            artifact: ticketry
+            use_cross: true
+          - target: x86_64-apple-darwin
+            os: macos-13
+            artifact: ticketry
+          - target: aarch64-apple-darwin
+            os: macos-14
+            artifact: ticketry
+          - target: x86_64-pc-windows-msvc
+            os: windows-2022
+            artifact: ticketry.exe
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cross
+        if: matrix.use_cross
+        run: cargo install cross --locked
+
+      - name: Build
+        run: |
+          if [ "${{ matrix.use_cross }}" = "true" ]; then
+            cross build --release --bin ticketry --target ${{ matrix.target }}
+          else
+            cargo build --release --bin ticketry --target ${{ matrix.target }}
+          fi
+        shell: bash
+
+      - name: Package
+        run: |
+          TAG="${{ github.ref_name }}"
+          TARGET="${{ matrix.target }}"
+          BIN="target/$TARGET/release/${{ matrix.artifact }}"
+          ARCHIVE="ticketry-$TAG-$TARGET"
+          mkdir -p dist
+          if [[ "$TARGET" == *windows* ]]; then
+            cp "$BIN" "dist/$ARCHIVE.exe"
+          else
+            tar -czf "dist/$ARCHIVE.tar.gz" -C "target/$TARGET/release" ticketry
+          fi
+        shell: bash
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: dist/
+
+  release:
+    name: Create GitHub Release
+    needs: build
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts/
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/**
+          generate_release_notes: true
