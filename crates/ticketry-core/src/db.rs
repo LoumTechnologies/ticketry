@@ -22,6 +22,8 @@ pub struct TicketFilter {
     pub label: Option<String>,
     pub parent_id: Option<String>,
     pub is_milestone: Option<bool>,
+    /// Substring match against title and description (case-insensitive).
+    pub search_query: Option<String>,
 }
 
 impl Database {
@@ -329,6 +331,16 @@ impl Database {
                 params.len() + 1
             ));
             params.push(Value::Text(lbl.clone()));
+        }
+        if let Some(ref q) = filter.search_query {
+            let pattern = format!("%{}%", q.to_lowercase());
+            let pos_title = params.len() + 1;
+            params.push(Value::Text(pattern.clone()));
+            let pos_desc = params.len() + 1;
+            params.push(Value::Text(pattern));
+            wheres.push(format!(
+                "(LOWER(t.title) LIKE ?{pos_title} OR LOWER(t.description) LIKE ?{pos_desc})"
+            ));
         }
 
         let where_clause = if wheres.is_empty() {

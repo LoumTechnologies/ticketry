@@ -46,6 +46,12 @@ enum Command {
     Promote(commands::promote::PromoteArgs),
     /// Move a ticket back to the previous status
     Demote(commands::demote::DemoteArgs),
+    /// Search tickets by title and description
+    Search(commands::search::SearchArgs),
+    /// Archive completed tickets
+    Archive(commands::archive::ArchiveArgs),
+    /// Show kanban board
+    Board(commands::board::BoardArgs),
 }
 
 fn main() -> Result<()> {
@@ -68,5 +74,8 @@ fn main() -> Result<()> {
         Command::Set(args) => commands::set::run(args),
         Command::Promote(args) => commands::promote::run(args),
         Command::Demote(args) => commands::demote::run(args),
+        Command::Search(args) => commands::search::run(args),
+        Command::Archive(args) => commands::archive::run(args),
+        Command::Board(args) => commands::board::run(args),
     }
 }

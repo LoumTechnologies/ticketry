@@ -125,7 +125,7 @@ pub fn run(args: ListArgs) -> Result<()> {
     Ok(())
 }
 
-fn id_cell(t: &ticketry_core::Ticket) -> String {
+pub fn id_cell(t: &ticketry_core::Ticket) -> String {
     if t.is_milestone {
         format!("◆ {}", t.id)
     } else if t.parent_id.is_some() {
@@ -135,7 +135,7 @@ fn id_cell(t: &ticketry_core::Ticket) -> String {
     }
 }
 
-fn status_colored(status: &str) -> colored::ColoredString {
+pub fn status_colored(status: &str) -> colored::ColoredString {
     match status {
         "done" => status.green(),
         "in-progress" => status.yellow(),

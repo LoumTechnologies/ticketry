@@ -1,5 +1,12 @@
 [statuses]
-list = ["draft", "todo", "in-progress", "done", "blocked"]
+list = [
+    "draft",
+    "todo",
+    "in-progress",
+    "done",
+    "blocked",
+    "archived",
+]
 default = "todo"
 
 [ticket]

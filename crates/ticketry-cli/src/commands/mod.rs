@@ -1,4 +1,6 @@
 pub mod ac;
+pub mod archive;
+pub mod board;
 pub mod delete;
 pub mod demote;
 pub mod edit;
@@ -10,6 +12,7 @@ pub mod new;
 pub mod note;
 pub mod promote;
 pub mod refs;
+pub mod search;
 pub mod set;
 pub mod show;
 pub mod sync;
