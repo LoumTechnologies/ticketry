@@ -68,6 +68,9 @@ impl App {
             divergent_ids: std::collections::HashSet::new(),
             branch_states: HashMap::new(),
         };
+        if let Err(e) = ticketry_core::reindex_branch(&app.db, &app.repo_root, &app.branch) {
+            app.message = format!("⚠ reindex failed: {e}");
+        }
         app.reload()?;
         Ok(app)
     }
