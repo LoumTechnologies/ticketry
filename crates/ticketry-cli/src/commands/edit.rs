@@ -10,8 +10,7 @@ pub struct EditArgs {
 }
 
 pub fn run(args: EditArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, _config, db, branch) = super::open_db()?;
 
     let ticket = match db.get_ticket(&args.id, &branch) {
         Ok(t) => t,
@@ -23,7 +22,7 @@ pub fn run(args: EditArgs) -> Result<()> {
 
     super::new::open_in_editor(&ticket.path)?;
 
-    let updated = parser::parse_ticket_file(&ticket.path, &work_dir, &branch, &config)?;
+    let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
     db.upsert_ticket(&updated)?;
 
     println!("Updated {}", args.id);

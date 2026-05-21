@@ -37,8 +37,7 @@ pub enum AcCmd {
 }
 
 pub fn run(args: AcArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, _config, db, branch) = super::open_db()?;
 
     let ticket = match db.get_ticket(&args.id, &branch) {
         Ok(t) => t,
@@ -49,7 +48,7 @@ pub fn run(args: AcArgs) -> Result<()> {
     };
 
     // Re-parse from file so we have the latest on-disk state.
-    let mut ticket = parser::parse_ticket_file(&ticket.path, &work_dir, &branch, &config)?;
+    let mut ticket = parser::parse_ticket_file(&ticket.path, &branch)?;
 
     match args.cmd {
         AcCmd::Add { text } => {

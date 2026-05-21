@@ -8,8 +8,7 @@ pub struct DemoteArgs {
 }
 
 pub fn run(args: DemoteArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, config, db, branch) = super::open_db()?;
 
     let ticket = match db.get_ticket(&args.id, &branch) {
         Ok(t) => t,
@@ -33,7 +32,7 @@ pub fn run(args: DemoteArgs) -> Result<()> {
             ticket.status
         ),
         Some(s) => {
-            super::move_::apply_move(&ticket, s, &work_dir, &config, &db, &branch)?;
+            super::move_::apply_move(&ticket, s, &db, &branch)?;
             println!("Demoted {} from '{}' → '{}'", args.id, ticket.status, s);
         }
     }

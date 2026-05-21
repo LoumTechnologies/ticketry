@@ -1,0 +1,17 @@
+[statuses]
+list = [
+    "draft",
+    "todo",
+    "in-progress",
+    "done",
+    "blocked",
+    "archived",
+]
+default = "todo"
+
+[ticket]
+id_prefix = "task"
+milestone_prefix = "milestone"
+default_location = "work"
+id_counter = 50
+milestone_counter = 9

@@ -57,8 +57,7 @@ pub fn run(args: MilestoneArgs) -> Result<()> {
 }
 
 fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (repo_root, mut config, db, branch) = super::open_db()?;
 
     let status = args
         .status
@@ -68,15 +67,17 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
         bail!("Invalid status '{}'", status);
     }
 
-    let id = parser::next_milestone_id(&work_dir, &config)?;
-    let status_dir = work_dir.join(&status);
-    std::fs::create_dir_all(&status_dir)?;
-    let file_path = status_dir.join(format!("{id}.md"));
+    let id = config.next_milestone_id();
+    let dir = config.default_ticket_dir(&repo_root);
+    std::fs::create_dir_all(&dir)?;
+    let file_path = dir.join(format!("{id}.milestone.md"));
 
-    let content = parser::new_ticket_content(&args.title, &[], &[], &[]);
+    let content = parser::new_ticket_content(&id, &status, None, true, &args.title, &[], &[], &[]);
     std::fs::write(&file_path, &content)?;
 
-    let ticket = parser::parse_ticket_file(&file_path, &work_dir, &branch, &config)?;
+    config.save(&repo_root)?;
+
+    let ticket = parser::parse_ticket_file(&file_path, &branch)?;
     db.upsert_ticket(&ticket)?;
 
     println!("Created milestone {} — {}", id, file_path.display());
@@ -134,8 +135,7 @@ fn cmd_show(args: MilestoneShowArgs) -> Result<()> {
 }
 
 fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, _config, db, branch) = super::open_db()?;
 
     let mut ticket = match db.get_ticket(&args.ticket_id, &branch) {
         Ok(t) => t,
@@ -144,7 +144,6 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
     if ticket.is_milestone {
         bail!("Cannot add a milestone to another milestone");
     }
-    // Verify the milestone exists
     match db.get_ticket(&args.milestone_id, &branch) {
         Ok(t) if t.is_milestone => {}
         Ok(_) => bail!("'{}' is not a milestone", args.milestone_id),
@@ -159,10 +158,8 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
     ticket.milestones.push(args.milestone_id.clone());
     let content = parser::render_ticket(&ticket);
     std::fs::write(&ticket.path, &content)?;
-    db.upsert_ticket(&ticket)?;
 
-    // Re-parse to get the canonical version
-    let refreshed = parser::parse_ticket_file(&ticket.path, &work_dir, &branch, &config)?;
+    let refreshed = parser::parse_ticket_file(&ticket.path, &branch)?;
     db.upsert_ticket(&refreshed)?;
 
     println!("Added '{}' to milestone '{}'", args.ticket_id, args.milestone_id);
@@ -170,8 +167,7 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
 }
 
 fn cmd_remove(args: MilestoneRemoveArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, _config, db, branch) = super::open_db()?;
 
     let mut ticket = match db.get_ticket(&args.ticket_id, &branch) {
         Ok(t) => t,
@@ -182,7 +178,7 @@ fn cmd_remove(args: MilestoneRemoveArgs) -> Result<()> {
     let content = parser::render_ticket(&ticket);
     std::fs::write(&ticket.path, &content)?;
 
-    let refreshed = parser::parse_ticket_file(&ticket.path, &work_dir, &branch, &config)?;
+    let refreshed = parser::parse_ticket_file(&ticket.path, &branch)?;
     db.upsert_ticket(&refreshed)?;
 
     println!(

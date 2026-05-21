@@ -54,6 +54,8 @@ enum Command {
     Board(commands::board::BoardArgs),
     /// Launch the terminal UI
     Ui,
+    /// Migrate tickets from old work/<status>/task-N.md format to new .task.md format
+    Migrate,
 }
 
 fn main() -> Result<()> {
@@ -80,5 +82,6 @@ fn main() -> Result<()> {
         Command::Archive(args) => commands::archive::run(args),
         Command::Board(args) => commands::board::run(args),
         Command::Ui => ticketry_tui::run(),
+        Command::Migrate => commands::migrate::run(),
     }
 }

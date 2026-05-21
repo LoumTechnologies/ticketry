@@ -43,10 +43,17 @@ impl std::str::FromStr for Priority {
     }
 }
 
-/// Fields stored in YAML frontmatter.
-/// Must never include id, status, parent_id, or is_milestone — those come from the file path.
+/// All fields stored in YAML frontmatter.
+/// id, status, parent_id, and is_milestone are now stored here (not derived from path).
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Frontmatter {
+    pub id: String,
+    pub status: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_milestone: bool,
+
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub assignee: Option<String>,
@@ -74,18 +81,14 @@ pub struct Frontmatter {
     pub updated_at: DateTime<Utc>,
 }
 
-/// A fully resolved ticket combining path-derived fields and frontmatter fields.
+/// A fully resolved ticket combining frontmatter fields and runtime context.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ticket {
-    // Derived from file path — never stored in frontmatter
+    // From YAML frontmatter
     pub id: String,
     pub status: String,
     pub parent_id: Option<String>,
     pub is_milestone: bool,
-    pub path: PathBuf,
-    pub branch: String,
-
-    // From YAML frontmatter — never derived from path
     pub title: String,
     pub assignee: Option<String>,
     pub labels: Vec<String>,
@@ -99,6 +102,10 @@ pub struct Ticket {
     pub references: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+
+    // Runtime context (not in frontmatter)
+    pub path: PathBuf,
+    pub branch: String,
 
     // Markdown body (everything after the closing ---)
     pub description: String,

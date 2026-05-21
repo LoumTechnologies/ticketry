@@ -458,6 +458,32 @@ impl Database {
         Ok(path)
     }
 
+    /// Compute the next child ID for a given parent by scanning the DB.
+    /// E.g. parent `task-1` with children `task-1.1`, `task-1.2` → returns `task-1.3`.
+    pub fn next_child_id(&self, parent_id: &str, branch: &str) -> Result<String> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM tickets WHERE branch=?1 AND parent_id=?2",
+        )?;
+        let ids: Vec<String> = stmt
+            .query_map(params![branch, parent_id], |row| row.get(0))?
+            .filter_map(|r| r.ok())
+            .collect();
+
+        let prefix = format!("{}.", parent_id);
+        let max = ids
+            .iter()
+            .filter_map(|id| {
+                let suffix = id.strip_prefix(&prefix)?;
+                if suffix.contains('.') {
+                    return None;
+                }
+                suffix.parse::<u32>().ok()
+            })
+            .max()
+            .unwrap_or(0);
+        Ok(format!("{}.{}", parent_id, max + 1))
+    }
+
     /// Returns (branch, status) pairs for a ticket ID across all indexed branches.
     pub fn get_ticket_branch_states(&self, id: &str) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(

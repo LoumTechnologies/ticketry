@@ -2,7 +2,7 @@
 ///
 /// Tools exposed:
 ///   list_tickets, get_ticket, create_ticket, move_ticket, delete_ticket,
-///   list_milestones, create_milestone, add_to_milestone, remove_from_milestone, sync
+///   list_milestones, create_milestone, promote_ticket, demote_ticket, sync
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -60,18 +60,13 @@ impl Server {
     fn open() -> Result<Self> {
         let cwd = std::env::current_dir()?;
         let repo_root = git::find_repo_root(&cwd)?;
-        let work_dir = repo_root.join("work");
-        let config = Config::load(&work_dir)?;
+        let config = Config::load(&repo_root)?;
         let db = Database::open(&repo_root.join(".ticketry").join("index.db"))?;
         Ok(Self { repo_root, config, db })
     }
 
     fn branch(&self) -> String {
         git::current_branch(&self.repo_root).unwrap_or_else(|_| "HEAD".into())
-    }
-
-    fn work_dir(&self) -> std::path::PathBuf {
-        self.repo_root.join("work")
     }
 }
 
@@ -107,9 +102,8 @@ fn dispatch(server: &Server, method: &str, params: &Value) -> Result<Value> {
 
 fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     let branch = server.branch();
-    let work_dir = server.work_dir();
 
-    let _ = ticketry_core::reindex_branch(&server.db, &work_dir, &branch, &server.config);
+    let _ = ticketry_core::reindex_branch(&server.db, &server.repo_root, &branch);
 
     match name {
         "list_tickets" => {
@@ -125,9 +119,7 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             };
             let tickets = server.db.query_tickets(&filter)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
-            // R-BRANCH-2: flag tickets whose status diverges across branches
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
-            // R-BRANCH-6: expose tickets present on other branches but absent here
             let ghost_tickets = server.db.get_tickets_not_on_branch(&branch)?;
             Ok(json!({
                 "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
@@ -141,7 +133,6 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
 
         "get_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
-            // R-BRANCH-3: if absent on current branch, return snapshots from other branches
             let t = match server.db.get_ticket(id, &branch) {
                 Ok(t) => t,
                 Err(ticketry_core::Error::NotFound(_)) => {
@@ -160,7 +151,6 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             };
             let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
             let warning = cycle_warning(&t.id, &cycle_ids);
-            // R-BRANCH-1: include branch_states when ticket spans multiple branches
             let states = server.db.get_ticket_branch_states(id)?;
             let mut val = serde_json::to_value(&t)?;
             if states.len() > 1 {
@@ -187,10 +177,19 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 .as_array()
                 .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
                 .unwrap_or_default();
+            let path_arg = args["path"].as_str();
 
-            let id = match parent {
-                Some(pid) => parser::next_child_id(pid, &work_dir, &server.config)?,
-                None => parser::next_top_level_id(&work_dir, &server.config)?,
+            let mut config = server.config.clone();
+
+            let (id, parent_id) = match parent {
+                Some(pid) => {
+                    let child_id = server.db.next_child_id(pid, &branch)?;
+                    (child_id, Some(pid.to_string()))
+                }
+                None => {
+                    let id = config.next_task_id();
+                    (id, None)
+                }
             };
 
             if !depends_on.is_empty() {
@@ -199,29 +198,45 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 }
             }
 
-            let dir = work_dir.join(&status);
-            std::fs::create_dir_all(&dir)?;
-            let path = dir.join(format!("{id}.md"));
-            std::fs::write(&path, parser::new_ticket_content(title, &milestones, &depends_on, &server.config.ticket.definition_of_done))?;
+            let file_path = if let Some(p) = path_arg {
+                let p = std::path::PathBuf::from(p);
+                if p.is_absolute() { p } else { server.repo_root.join(p) }
+            } else {
+                config.default_ticket_dir(&server.repo_root).join(format!("{id}.task.md"))
+            };
 
-            let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
+            if let Some(dir) = file_path.parent() {
+                std::fs::create_dir_all(dir)?;
+            }
+
+            let dod = &server.config.ticket.definition_of_done;
+            std::fs::write(
+                &file_path,
+                parser::new_ticket_content(&id, &status, parent_id.as_deref(), false, title, &milestones, &depends_on, dod),
+            )?;
+
+            // Save bumped counter for top-level tickets.
+            if parent_id.is_none() {
+                config.save(&server.repo_root)?;
+            }
+
+            let ticket = parser::parse_ticket_file(&file_path, &branch)?;
             server.db.upsert_ticket(&ticket)?;
 
-            Ok(json!({ "id": id, "path": path.display().to_string() }))
+            Ok(json!({ "id": id, "path": file_path.display().to_string() }))
         }
 
         "move_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
             let new_status = args["status"].as_str().unwrap_or("");
 
-            let ticket = server.db.get_ticket(id, &branch)?;
-            let new_dir = work_dir.join(new_status);
-            std::fs::create_dir_all(&new_dir)?;
-            let new_path = new_dir.join(ticket.path.file_name().unwrap());
-            std::fs::rename(&ticket.path, &new_path)?;
+            if !server.config.is_valid_status(new_status) {
+                anyhow::bail!("Invalid status '{new_status}'");
+            }
 
-            server.db.delete_ticket(id, &branch)?;
-            let updated = parser::parse_ticket_file(&new_path, &work_dir, &branch, &server.config)?;
+            let ticket = server.db.get_ticket(id, &branch)?;
+            parser::set_status_in_frontmatter(&ticket.path, new_status)?;
+            let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
 
             Ok(json!({ "id": id, "status": new_status }))
@@ -254,12 +269,18 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 .as_str()
                 .unwrap_or(&server.config.statuses.default)
                 .to_string();
-            let id = parser::next_milestone_id(&work_dir, &server.config)?;
-            let dir = work_dir.join(&status);
+
+            let mut config = server.config.clone();
+            let id = config.next_milestone_id();
+
+            let dir = config.default_ticket_dir(&server.repo_root);
             std::fs::create_dir_all(&dir)?;
-            let path = dir.join(format!("{id}.md"));
-            std::fs::write(&path, parser::new_ticket_content(title, &[], &[], &[]))?;
-            let ticket = parser::parse_ticket_file(&path, &work_dir, &branch, &server.config)?;
+            let path = dir.join(format!("{id}.milestone.md"));
+            std::fs::write(&path, parser::new_ticket_content(&id, &status, None, true, title, &[], &[], &[]))?;
+
+            config.save(&server.repo_root)?;
+
+            let ticket = parser::parse_ticket_file(&path, &branch)?;
             server.db.upsert_ticket(&ticket)?;
             Ok(json!({ "id": id }))
         }
@@ -275,12 +296,8 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 .ok_or_else(|| {
                     anyhow::anyhow!("Ticket '{id}' is already at the last status ('{}')", ticket.status)
                 })?;
-            let new_dir = work_dir.join(new_status);
-            std::fs::create_dir_all(&new_dir)?;
-            let new_path = new_dir.join(ticket.path.file_name().unwrap());
-            std::fs::rename(&ticket.path, &new_path)?;
-            server.db.delete_ticket(id, &branch)?;
-            let updated = ticketry_core::parser::parse_ticket_file(&new_path, &work_dir, &branch, &server.config)?;
+            parser::set_status_in_frontmatter(&ticket.path, new_status)?;
+            let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
             Ok(json!({ "id": id, "status": new_status }))
         }
@@ -297,12 +314,8 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
                 .ok_or_else(|| {
                     anyhow::anyhow!("Ticket '{id}' is already at the first status ('{}')", ticket.status)
                 })?;
-            let new_dir = work_dir.join(new_status);
-            std::fs::create_dir_all(&new_dir)?;
-            let new_path = new_dir.join(ticket.path.file_name().unwrap());
-            std::fs::rename(&ticket.path, &new_path)?;
-            server.db.delete_ticket(id, &branch)?;
-            let updated = ticketry_core::parser::parse_ticket_file(&new_path, &work_dir, &branch, &server.config)?;
+            parser::set_status_in_frontmatter(&ticket.path, new_status)?;
+            let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
             Ok(json!({ "id": id, "status": new_status }))
         }
@@ -312,11 +325,9 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             let mut count = 0;
             for b in &branches {
                 server.db.clear_branch(b)?;
-                let paths = parser::scan_work_dir(&work_dir, &server.config)?;
+                let paths = parser::scan_repo(&server.repo_root)?;
                 for path in paths {
-                    if let Ok(ticket) =
-                        parser::parse_ticket_file(&path, &work_dir, b, &server.config)
-                    {
+                    if let Ok(ticket) = parser::parse_ticket_file(&path, b) {
                         server.db.upsert_ticket(&ticket)?;
                         count += 1;
                     }
@@ -346,7 +357,6 @@ fn ticket_summary(
         "milestones": t.milestones,
         "depends_on": t.depends_on,
     });
-    // R-BRANCH-2: flag tickets whose status differs across branches
     if divergent_ids.contains(&t.id) {
         v["divergent"] = json!(true);
     }
@@ -406,13 +416,17 @@ fn tools_manifest() -> Value {
                         "type": "array",
                         "items": { "type": "string" },
                         "description": "IDs of tickets that must be completed before this one"
+                    },
+                    "path": {
+                        "type": "string",
+                        "description": "Optional file path (absolute or relative to repo root) where the ticket should be created"
                     }
                 }
             }
         },
         {
             "name": "move_ticket",
-            "description": "Change the status of a ticket.",
+            "description": "Change the status of a ticket (edits frontmatter in-place, never moves the file).",
             "inputSchema": {
                 "type": "object",
                 "required": ["id", "status"],

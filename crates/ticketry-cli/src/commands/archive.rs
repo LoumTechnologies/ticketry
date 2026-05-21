@@ -17,7 +17,6 @@ pub struct ArchiveArgs {
 
 pub fn run(args: ArchiveArgs) -> Result<()> {
     let (repo_root, mut config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
 
     let filter = TicketFilter {
         branch: Some(branch.clone()),
@@ -43,7 +42,7 @@ pub fn run(args: ArchiveArgs) -> Result<()> {
 
     let mut count = 0;
     for t in &tickets {
-        super::move_::apply_move(t, ARCHIVED_STATUS, &work_dir, &config, &db, &branch)?;
+        super::move_::apply_move(t, ARCHIVED_STATUS, &db, &branch)?;
         println!("Archived {} — {}", t.id, t.title);
         count += 1;
     }
@@ -61,14 +60,8 @@ fn ensure_archived_status(
     }
 
     config.statuses.list.push(ARCHIVED_STATUS.to_string());
+    config.save(repo_root)?;
 
-    let work_dir = repo_root.join("work");
-    let config_path = work_dir.join("config.toml");
-    let content = toml::to_string_pretty(config)?;
-    std::fs::write(&config_path, content)?;
-
-    std::fs::create_dir_all(work_dir.join(ARCHIVED_STATUS))?;
-
-    println!("Added 'archived' status to work/config.toml");
+    println!("Added 'archived' status to .ticketry.toml");
     Ok(())
 }

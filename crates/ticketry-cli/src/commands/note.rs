@@ -22,8 +22,7 @@ pub enum NoteCmd {
 }
 
 pub fn run(args: NoteArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, _config, db, branch) = super::open_db()?;
 
     let ticket = match db.get_ticket(&args.id, &branch) {
         Ok(t) => t,
@@ -33,7 +32,7 @@ pub fn run(args: NoteArgs) -> Result<()> {
         Err(e) => return Err(e.into()),
     };
 
-    let mut ticket = parser::parse_ticket_file(&ticket.path, &work_dir, &branch, &config)?;
+    let mut ticket = parser::parse_ticket_file(&ticket.path, &branch)?;
 
     match args.cmd {
         NoteCmd::Append { text } => {

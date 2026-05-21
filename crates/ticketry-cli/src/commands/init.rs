@@ -9,15 +9,15 @@ pub fn run() -> Result<()> {
         Err(_) => bail!("Not inside a git repository. Run `git init` first."),
     };
 
-    let work_dir = repo_root.join("work");
     let ticketry_dir = repo_root.join(".ticketry");
 
     // Create .ticketry/ (gitignored, never committed)
     fs::create_dir_all(&ticketry_dir)?;
 
-    // Create work/ structure only if it doesn't already exist
-    if work_dir.exists() {
-        println!("work/ already exists — skipping scaffold");
+    // Create .ticketry.toml only if it doesn't already exist
+    let config_path = repo_root.join(".ticketry.toml");
+    if config_path.exists() {
+        println!(".ticketry.toml already exists — skipping scaffold");
     } else {
         let config_toml = r#"[statuses]
 list = ["todo", "in-progress", "done", "blocked"]
@@ -26,17 +26,18 @@ default = "todo"
 [ticket]
 id_prefix = "task"
 milestone_prefix = "milestone"
+default_location = "work"
+id_counter = 0
+milestone_counter = 0
 "#;
+        fs::write(&config_path, config_toml)?;
+
+        // Create the default work directory
+        let work_dir = repo_root.join("work");
         fs::create_dir_all(&work_dir)?;
-        fs::write(work_dir.join("config.toml"), config_toml)?;
+        fs::write(work_dir.join(".gitkeep"), "")?;
 
-        for status in &["todo", "in-progress", "done", "blocked"] {
-            let dir = work_dir.join(status);
-            fs::create_dir_all(&dir)?;
-            fs::write(dir.join(".gitkeep"), "")?;
-        }
-
-        println!("Created work/ with default status directories.");
+        println!("Created .ticketry.toml and work/ directory.");
     }
 
     // Ensure .ticketry/ is gitignored
@@ -59,7 +60,7 @@ milestone_prefix = "milestone"
     }
 
     // Load config (guaranteed to exist at this point)
-    let config = Config::load(&work_dir)?;
+    let config = Config::load(&repo_root)?;
 
     // Write AGENTS.md
     let agents_path = repo_root.join("AGENTS.md");
@@ -100,13 +101,15 @@ fn agents_md(config: &Config) -> String {
     let default_status = &config.statuses.default;
     let id_prefix = &config.ticket.id_prefix;
     let ms_prefix = &config.ticket.milestone_prefix;
+    let default_location = &config.ticket.default_location;
 
     format!(
         r#"## Ticketry — ticket management
 
 This repository uses **ticketry** for ticket tracking. Tickets are Markdown files
-committed to git under `work/`. A local SQLite index (`.ticketry/index.db`,
-never committed) enables fast queries across branches via the `ticketry` MCP server.
+committed to git anywhere in the repo (default: `{default_location}/`). A local SQLite
+index (`.ticketry/index.db`, never committed) enables fast queries across branches
+via the `ticketry` MCP server.
 
 ### MCP tools
 
@@ -116,26 +119,40 @@ Use these tools to manage tickets without touching the filesystem directly.
 |------|---------------|-------------|
 | `list_tickets` | `status`, `assignee`, `milestone`, `label`, `all_branches` | List tickets with optional filters |
 | `get_ticket` | `id` | Fetch full detail for one ticket |
-| `create_ticket` | `title`, `status`, `parent`, `milestones[]` | Create a ticket (auto-assigns next ID) |
-| `move_ticket` | `id`, `status` | Change a ticket's status (renames the file) |
+| `create_ticket` | `title`, `status`, `parent`, `milestones[]`, `path` | Create a ticket (auto-assigns next ID) |
+| `move_ticket` | `id`, `status` | Change a ticket's status (edits frontmatter in-place) |
 | `delete_ticket` | `id` | Delete a ticket |
 | `list_milestones` | — | List all milestones |
 | `create_milestone` | `title`, `status` | Create a milestone |
 | `sync` | — | Re-index all branches into the database |
 
-### File layout
+### File format
+
+Tickets use the `.task.md` extension, milestones use `.milestone.md`.
+All fields — including `id`, `status`, and `parent_id` — live in YAML frontmatter.
+Files can be placed anywhere in the repo; the indexer scans the whole tree.
 
 ```
-work/
-  config.toml          ← defines valid statuses and ID prefixes
-  <status>/
-    {id_prefix}-N.md   ← top-level ticket
-    {id_prefix}-N.M.md ← child ticket (sub-task of N)
-    {ms_prefix}-N.md   ← milestone
+{default_location}/
+  {id_prefix}-1.task.md   ← top-level ticket
+  {id_prefix}-1.1.task.md ← child ticket (sub-task of task-1)
+  {ms_prefix}-1.milestone.md ← milestone
 ```
 
 Valid statuses: **{statuses}**
 Default status for new tickets: **{default_status}**
+
+### Frontmatter fields
+
+| Field | Description |
+|-------|-------------|
+| `id` | Unique ticket ID (e.g. `{id_prefix}-1`) |
+| `status` | Current status (one of: {statuses}) |
+| `parent_id` | Parent ticket ID for sub-tasks |
+| `is_milestone` | `true` for milestone files |
+| `title` | Short title |
+| `assignee`, `labels`, `milestones`, `depends_on`, `priority` | Optional metadata |
+| `created_at`, `updated_at` | ISO-8601 timestamps |
 
 ### ID scheme
 
@@ -144,26 +161,10 @@ Default status for new tickets: **{default_status}**
 - `{id_prefix}-1.1.2` — second child of `{id_prefix}-1.1`
 - `{ms_prefix}-1` — milestone
 
-Parent is derived from the filename: the last `.N` segment is stripped.
-`{id_prefix}-1.2` → parent `{id_prefix}-1`. Milestones cannot have children.
-
-### Field ownership (hard rule)
-
-Every field comes from **either** the file path **or** YAML frontmatter — never both.
-Placing a path-derived field in frontmatter is a parse error.
-
-| Source | Fields |
-|--------|--------|
-| File path | `id`, `status`, `parent_id`, `is_milestone` |
-| YAML frontmatter | `title`, `assignee`, `labels`, `milestones`, `priority`, `created_at`, `updated_at` |
-| Markdown body | `description` |
-
 ### Milestones
 
 A ticket joins a milestone by listing the milestone's ID in its `milestones`
 frontmatter array. One ticket can belong to multiple milestones simultaneously.
-Milestones are just tickets with the `{ms_prefix}-` prefix; they have a status
-and a description like any other ticket.
 
 ### Workflow examples
 
@@ -172,13 +173,16 @@ and a description like any other ticket.
 create_ticket(title="Add login page", status="todo")
 create_ticket(title="Write login form HTML", parent="{id_prefix}-1", status="todo")
 
-# Move work forward
+# Move work forward (edits frontmatter in-place — file never moves)
 move_ticket(id="{id_prefix}-1.1", status="in-progress")
 move_ticket(id="{id_prefix}-1.1", status="done")
 
 # Group tasks under a milestone
 create_milestone(title="v1.0 launch")
 create_ticket(title="Deploy to prod", milestones=["{ms_prefix}-1"])
+
+# Place ticket in a non-default directory
+create_ticket(title="Ops runbook", path="ops/runbooks/deploy-checklist.task.md")
 
 # Query
 list_tickets(status="in-progress")
@@ -195,10 +199,22 @@ or edit files by hand, run:
 ticketry index   # current branch only
 ticketry sync    # all local branches
 ```
+
+### Migrating from the old format
+
+If this repo previously used the old `work/<status>/task-N.md` layout, run:
+
+```sh
+ticketry migrate
+```
+
+This injects `id`, `status`, and `parent_id` into frontmatter and renames files
+to `.task.md` / `.milestone.md` in-place.
 "#,
         statuses = statuses,
         default_status = default_status,
         id_prefix = id_prefix,
         ms_prefix = ms_prefix,
+        default_location = default_location,
     )
 }

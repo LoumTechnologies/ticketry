@@ -2,47 +2,25 @@ use chrono::Utc;
 use std::path::{Path, PathBuf};
 
 use crate::{
-    config::Config,
     error::{Error, Result},
     ticket::{AcItem, Frontmatter, Ticket},
 };
 
-/// Fields that are strictly derived from the file path and must not appear in frontmatter.
-const PATH_DERIVED_FIELDS: &[&str] = &["id", "status", "parent_id", "is_milestone"];
-
 // ── Public entry points ──────────────────────────────────────────────────────
 
-pub fn parse_ticket_file(
-    path: &Path,
-    work_dir: &Path,
-    branch: &str,
-    config: &Config,
-) -> Result<Ticket> {
+pub fn parse_ticket_file(path: &Path, branch: &str) -> Result<Ticket> {
     let content = std::fs::read_to_string(path)?;
-    parse_ticket_content(&content, path, work_dir, branch, config)
+    parse_ticket_content(&content, path, branch)
 }
 
-pub fn parse_ticket_content(
-    content: &str,
-    path: &Path,
-    work_dir: &Path,
-    branch: &str,
-    config: &Config,
-) -> Result<Ticket> {
-    validate_no_path_fields(content)?;
-
-    let id = derive_id(path)?;
-    let status = derive_status(path, work_dir, config)?;
-    let is_milestone = id.starts_with(&format!("{}-", config.ticket.milestone_prefix));
-    let parent_id = if is_milestone { None } else { derive_parent_id(&id) };
-
+pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<Ticket> {
     let (frontmatter, description) = split_frontmatter(content)?;
 
     Ok(Ticket {
-        id,
-        status,
-        parent_id,
-        is_milestone,
+        id: frontmatter.id,
+        status: frontmatter.status,
+        parent_id: frontmatter.parent_id,
+        is_milestone: frontmatter.is_milestone,
         path: path.to_path_buf(),
         branch: branch.to_string(),
         title: frontmatter.title,
@@ -65,6 +43,10 @@ pub fn parse_ticket_content(
 /// Render a ticket back to its on-disk markdown representation.
 pub fn render_ticket(ticket: &Ticket) -> String {
     let fm = Frontmatter {
+        id: ticket.id.clone(),
+        status: ticket.status.clone(),
+        parent_id: ticket.parent_id.clone(),
+        is_milestone: ticket.is_milestone,
         title: ticket.title.clone(),
         assignee: ticket.assignee.clone(),
         labels: ticket.labels.clone(),
@@ -88,8 +70,11 @@ pub fn render_ticket(ticket: &Ticket) -> String {
 }
 
 /// Generate the initial markdown content for a new ticket.
-/// `dod` items are pre-populated as unchecked acceptance-criteria.
 pub fn new_ticket_content(
+    id: &str,
+    status: &str,
+    parent_id: Option<&str>,
+    is_milestone: bool,
     title: &str,
     milestones: &[String],
     depends_on: &[String],
@@ -101,6 +86,10 @@ pub fn new_ticket_content(
         .map(|t| AcItem { text: t.clone(), done: false })
         .collect();
     let fm = Frontmatter {
+        id: id.to_string(),
+        status: status.to_string(),
+        parent_id: parent_id.map(str::to_string),
+        is_milestone,
         title: title.to_string(),
         assignee: None,
         labels: vec![],
@@ -119,128 +108,51 @@ pub fn new_ticket_content(
     format!("---\n{yaml}---\n\n")
 }
 
-/// Walk all status directories and return paths to every `.md` file.
-pub fn scan_work_dir(work_dir: &Path, config: &Config) -> Result<Vec<PathBuf>> {
+/// Edit the `status:` field in a ticket file in-place without moving or renaming the file.
+pub fn set_status_in_frontmatter(path: &Path, new_status: &str) -> Result<()> {
+    let content = std::fs::read_to_string(path)?;
+    let (mut fm, description) = split_frontmatter(&content)?;
+    fm.status = new_status.to_string();
+    let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
+    let new_content = if description.is_empty() {
+        format!("---\n{yaml}---\n")
+    } else {
+        format!("---\n{yaml}---\n\n{description}")
+    };
+    std::fs::write(path, new_content)?;
+    Ok(())
+}
+
+/// Walk the entire repository for `*.task.md` and `*.milestone.md` files,
+/// respecting `.gitignore` and `.ticketryignore`.
+pub fn scan_repo(repo_root: &Path) -> Result<Vec<PathBuf>> {
+    let walk = ignore::WalkBuilder::new(repo_root)
+        .hidden(false)
+        .add_custom_ignore_filename(".ticketryignore")
+        .build();
+
     let mut paths = vec![];
-    for status in &config.statuses.list {
-        let dir = work_dir.join(status);
-        if dir.is_dir() {
-            for entry in std::fs::read_dir(&dir)? {
-                let path = entry?.path();
-                if path.extension().and_then(|e| e.to_str()) == Some("md") {
+    for entry in walk {
+        match entry {
+            Ok(e) if e.file_type().map(|ft| ft.is_file()).unwrap_or(false) => {
+                let path = e.into_path();
+                let name = path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("");
+                if name.ends_with(".task.md") || name.ends_with(".milestone.md") {
                     paths.push(path);
                 }
             }
+            _ => {}
         }
     }
     Ok(paths)
 }
 
-/// Compute the next available top-level ticket ID by scanning the work directory.
-pub fn next_top_level_id(work_dir: &Path, config: &Config) -> Result<String> {
-    let prefix = format!("{}-", config.ticket.id_prefix);
-    let max = scan_work_dir(work_dir, config)?
-        .into_iter()
-        .filter_map(|p| {
-            let stem = p.file_stem()?.to_str()?.to_string();
-            let n_str = stem.strip_prefix(&prefix)?;
-            if n_str.contains('.') {
-                return None;
-            }
-            n_str.parse::<u32>().ok()
-        })
-        .max()
-        .unwrap_or(0);
-    Ok(format!("{}{}", prefix, max + 1))
-}
-
-/// Compute the next available child ID for a given parent.
-pub fn next_child_id(parent_id: &str, work_dir: &Path, config: &Config) -> Result<String> {
-    let child_prefix = format!("{}.", parent_id);
-    let max = scan_work_dir(work_dir, config)?
-        .into_iter()
-        .filter_map(|p| {
-            let stem = p.file_stem()?.to_str()?.to_string();
-            let suffix = stem.strip_prefix(&child_prefix)?;
-            if suffix.contains('.') {
-                return None;
-            }
-            suffix.parse::<u32>().ok()
-        })
-        .max()
-        .unwrap_or(0);
-    Ok(format!("{}.{}", parent_id, max + 1))
-}
-
-/// Compute the next available milestone ID.
-pub fn next_milestone_id(work_dir: &Path, config: &Config) -> Result<String> {
-    let prefix = format!("{}-", config.ticket.milestone_prefix);
-    let max = scan_work_dir(work_dir, config)?
-        .into_iter()
-        .filter_map(|p| {
-            let stem = p.file_stem()?.to_str()?.to_string();
-            let n_str = stem.strip_prefix(&prefix)?;
-            n_str.parse::<u32>().ok()
-        })
-        .max()
-        .unwrap_or(0);
-    Ok(format!("{}{}", prefix, max + 1))
-}
-
-// ── Path field derivation ────────────────────────────────────────────────────
-
-pub fn derive_id(path: &Path) -> Result<String> {
-    path.file_stem()
-        .and_then(|s| s.to_str())
-        .map(str::to_string)
-        .ok_or_else(|| Error::Parse(format!("Cannot derive ID from path: {}", path.display())))
-}
-
-pub fn derive_status(path: &Path, work_dir: &Path, config: &Config) -> Result<String> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| Error::Parse("Ticket file has no parent directory".into()))?;
-    let status_dir = if parent.is_absolute() {
-        parent
-            .strip_prefix(work_dir)
-            .map_err(|_| {
-                Error::Parse(format!(
-                    "Ticket {} is not inside work dir {}",
-                    path.display(),
-                    work_dir.display()
-                ))
-            })?
-            .components()
-            .next()
-            .and_then(|c| c.as_os_str().to_str())
-            .map(str::to_string)
-    } else {
-        parent
-            .components()
-            .next()
-            .and_then(|c| c.as_os_str().to_str())
-            .map(str::to_string)
-    }
-    .ok_or_else(|| Error::Parse("Cannot determine status directory".into()))?;
-
-    if !config.is_valid_status(&status_dir) {
-        return Err(Error::InvalidStatus {
-            status: status_dir,
-            valid: config.statuses.list.clone(),
-        });
-    }
-    Ok(status_dir)
-}
-
-/// Derive parent ID by stripping the last `.N` suffix.
-/// `task-1.2` → `Some("task-1")`, `task-1` → `None`.
-pub fn derive_parent_id(id: &str) -> Option<String> {
-    id.rfind('.').map(|i| id[..i].to_string())
-}
-
 // ── Frontmatter parsing ──────────────────────────────────────────────────────
 
-fn split_frontmatter(content: &str) -> Result<(Frontmatter, String)> {
+pub fn split_frontmatter(content: &str) -> Result<(Frontmatter, String)> {
     let content = content.trim_start_matches('\n');
 
     if !content.starts_with("---\n") {
@@ -268,59 +180,50 @@ fn split_frontmatter(content: &str) -> Result<(Frontmatter, String)> {
     Ok((frontmatter, body))
 }
 
-fn validate_no_path_fields(content: &str) -> Result<()> {
-    let Some(yaml_str) = extract_frontmatter_str(content) else {
-        return Ok(());
-    };
-    let Ok(value) = serde_yaml::from_str::<serde_yaml::Value>(yaml_str) else {
-        return Ok(());
-    };
-    if let Some(mapping) = value.as_mapping() {
-        for &field in PATH_DERIVED_FIELDS {
-            if mapping.contains_key(&serde_yaml::Value::String(field.to_string())) {
-                return Err(Error::PathFieldInFrontmatter(field.to_string()));
-            }
-        }
-    }
-    Ok(())
-}
-
-fn extract_frontmatter_str(content: &str) -> Option<&str> {
-    let content = content.trim_start_matches('\n');
-    if !content.starts_with("---\n") {
-        return None;
-    }
-    let rest = &content[4..];
-    let end = rest
-        .find("\n---\n")
-        .or_else(|| rest.ends_with("\n---").then(|| rest.len() - 4))?;
-    Some(&rest[..end])
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn test_derive_parent_id() {
-        assert_eq!(derive_parent_id("task-1"), None);
-        assert_eq!(derive_parent_id("task-1.1"), Some("task-1".into()));
-        assert_eq!(derive_parent_id("task-1.1.2"), Some("task-1.1".into()));
-        assert_eq!(derive_parent_id("milestone-1"), None);
-    }
-
-    #[test]
     fn test_split_frontmatter() {
-        let content = "---\ntitle: Test\nassignee: alice\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n\nBody text here.\n";
+        let content = "---\nid: task-1\nstatus: todo\ntitle: Test\nassignee: alice\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n\nBody text here.\n";
         let (fm, body) = split_frontmatter(content).unwrap();
+        assert_eq!(fm.id, "task-1");
+        assert_eq!(fm.status, "todo");
         assert_eq!(fm.title, "Test");
         assert_eq!(fm.assignee, Some("alice".into()));
         assert_eq!(body.trim_end(), "Body text here.");
     }
 
     #[test]
-    fn test_reject_path_fields_in_frontmatter() {
-        let content = "---\ntitle: Test\nstatus: done\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n";
-        assert!(validate_no_path_fields(content).is_err());
+    fn test_parse_roundtrip() {
+        let content = new_ticket_content(
+            "task-1",
+            "todo",
+            None,
+            false,
+            "My ticket",
+            &[],
+            &[],
+            &[],
+        );
+        let tmp = std::env::temp_dir().join("test_ticket.task.md");
+        std::fs::write(&tmp, &content).unwrap();
+        let ticket = parse_ticket_file(&tmp, "main").unwrap();
+        assert_eq!(ticket.id, "task-1");
+        assert_eq!(ticket.status, "todo");
+        assert_eq!(ticket.title, "My ticket");
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn test_set_status_in_frontmatter() {
+        let content = new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[]);
+        let tmp = std::env::temp_dir().join("test_status.task.md");
+        std::fs::write(&tmp, &content).unwrap();
+        set_status_in_frontmatter(&tmp, "done").unwrap();
+        let ticket = parse_ticket_file(&tmp, "main").unwrap();
+        assert_eq!(ticket.status, "done");
+        std::fs::remove_file(&tmp).ok();
     }
 }

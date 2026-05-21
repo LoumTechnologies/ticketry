@@ -8,8 +8,7 @@ pub struct PromoteArgs {
 }
 
 pub fn run(args: PromoteArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (_repo_root, config, db, branch) = super::open_db()?;
 
     let ticket = match db.get_ticket(&args.id, &branch) {
         Ok(t) => t,
@@ -32,7 +31,7 @@ pub fn run(args: PromoteArgs) -> Result<()> {
             ticket.status
         ),
         Some(s) => {
-            super::move_::apply_move(&ticket, s, &work_dir, &config, &db, &branch)?;
+            super::move_::apply_move(&ticket, s, &db, &branch)?;
             println!("Promoted {} from '{}' → '{}'", args.id, ticket.status, s);
         }
     }

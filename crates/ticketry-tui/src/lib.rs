@@ -29,7 +29,7 @@ use ratatui::{
 };
 use std::collections::HashMap;
 use std::sync::mpsc;
-use ticketry_core::{git, reindex_branch, Config, Database, Ticket, TicketFilter};
+use ticketry_core::{git, parser, reindex_branch, Config, Database, Ticket, TicketFilter};
 
 struct App {
     tickets: Vec<Ticket>,
@@ -42,9 +42,7 @@ struct App {
     filter_active: bool,
     message: String,
     cycle_ids: std::collections::HashSet<String>,
-    /// Ticket IDs whose status differs across branches (R-BRANCH-5)
     divergent_ids: std::collections::HashSet<String>,
-    /// Branch states for divergent tickets, keyed by ticket ID (R-BRANCH-4)
     branch_states: HashMap<String, Vec<(String, String)>>,
 }
 
@@ -52,8 +50,7 @@ impl App {
     fn open() -> Result<Self> {
         let cwd = std::env::current_dir()?;
         let repo_root = git::find_repo_root(&cwd)?;
-        let work_dir = repo_root.join("work");
-        let config = Config::load(&work_dir)?;
+        let config = Config::load(&repo_root)?;
         let db = Database::open(&repo_root.join(".ticketry").join("index.db"))?;
         let branch = git::current_branch(&repo_root)?;
 
@@ -120,33 +117,28 @@ impl App {
 }
 
 fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut App) -> Result<()> {
-    // Set up file watcher covering the work/ dir in every git worktree.
+    // Watch the whole repo root for ticket file changes.
     let (fs_tx, fs_rx) = mpsc::channel::<notify::Result<FsEvent>>();
     let mut watcher = recommended_watcher(fs_tx)?;
 
-    // Collect (work_dir, branch) pairs for every active worktree.
+    // Collect (repo_root, branch) pairs for every active worktree.
     let mut watched: Vec<(std::path::PathBuf, String)> = Vec::new();
-    let main_work = app.repo_root.join("work");
-    if main_work.exists() {
-        let _ = watcher.watch(&main_work, RecursiveMode::Recursive);
-        watched.push((main_work, app.branch.clone()));
-    }
+    let _ = watcher.watch(&app.repo_root, RecursiveMode::Recursive);
+    watched.push((app.repo_root.clone(), app.branch.clone()));
+
     let worktrees = git::list_worktrees(&app.repo_root).unwrap_or_default();
     for (branch, wt_root) in &worktrees {
         if *branch == app.branch {
             continue;
         }
-        let wt_work = wt_root.join("work");
-        if wt_work.exists() {
-            let _ = watcher.watch(&wt_work, RecursiveMode::Recursive);
-            watched.push((wt_work, branch.clone()));
-        }
+        let _ = watcher.watch(wt_root, RecursiveMode::Recursive);
+        watched.push((wt_root.clone(), branch.clone()));
     }
 
     loop {
         terminal.draw(|f| ui(f, app))?;
 
-        // Drain FS events and re-index any affected worktree branch.
+        // Drain FS events and re-index any affected worktree.
         let mut needs_reload = false;
         while let Ok(Ok(event)) = fs_rx.try_recv() {
             match event.kind {
@@ -154,11 +146,9 @@ fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut Ap
                 | notify::EventKind::Modify(_)
                 | notify::EventKind::Remove(_) => {
                     for changed_path in &event.paths {
-                        for (wt_work, branch) in &watched {
-                            if changed_path.starts_with(wt_work) {
-                                let cfg = Config::load(wt_work)
-                                    .unwrap_or_else(|_| app.config.clone());
-                                let _ = reindex_branch(&app.db, wt_work, branch, &cfg);
+                        for (wt_root, branch) in &watched {
+                            if changed_path.starts_with(wt_root) {
+                                let _ = reindex_branch(&app.db, wt_root, branch);
                                 needs_reload = true;
                                 break;
                             }
@@ -178,10 +168,7 @@ fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut Ap
 
                 if app.filter_active {
                     match key.code {
-                        KeyCode::Esc => {
-                            app.filter_active = false;
-                        }
-                        KeyCode::Enter => {
+                        KeyCode::Esc | KeyCode::Enter => {
                             app.filter_active = false;
                         }
                         KeyCode::Backspace => {
@@ -228,30 +215,20 @@ fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut Ap
                                 .position(|s| s == &ticket.status)
                                 .unwrap_or(0);
                             let next_status = &statuses[(cur_idx + 1) % statuses.len()];
-                            let work_dir = app.repo_root.join("work");
-                            let new_dir = work_dir.join(next_status);
-                            let _ = std::fs::create_dir_all(&new_dir);
-                            let new_path =
-                                new_dir.join(ticket.path.file_name().unwrap());
-                            if std::fs::rename(&ticket.path, &new_path).is_ok() {
-                                let _ = app.db.delete_ticket(&ticket.id, &app.branch);
-                                if let Ok(updated) = ticketry_core::parser::parse_ticket_file(
-                                    &new_path,
-                                    &work_dir,
+                            if parser::set_status_in_frontmatter(&ticket.path, next_status).is_ok() {
+                                if let Ok(updated) = parser::parse_ticket_file(
+                                    &ticket.path,
                                     &app.branch,
-                                    &app.config,
                                 ) {
                                     let _ = app.db.upsert_ticket(&updated);
                                 }
-                                app.message =
-                                    format!("Moved {} → {next_status}", ticket.id);
+                                app.message = format!("Moved {} → {next_status}", ticket.id);
                             }
                             let _ = app.reload();
                         }
                     }
 
                     KeyCode::Char('d') => {
-                        // Simple inline delete without a popup (real impl would show a confirm dialog)
                         if let Some(ticket) = app.selected_ticket().cloned() {
                             if std::fs::remove_file(&ticket.path).is_ok() {
                                 let _ = app.db.delete_ticket(&ticket.id, &app.branch);
@@ -289,7 +266,6 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
             let indent = if t.parent_id.is_some() { "  └ " } else { "" };
             let prefix = if t.is_milestone { "◆ " } else { "" };
             let cycle_marker = if app.cycle_ids.contains(&t.id) { "⚠ " } else { "" };
-            // R-BRANCH-5: mark tickets whose status differs across branches
             let divergent_marker = if app.divergent_ids.contains(&t.id) { "≠ " } else { "" };
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
@@ -341,6 +317,10 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
             ]),
             Line::from(""),
             Line::from(format!("Status:    {}", t.status)),
+            Line::from(vec![
+                Span::styled("File:      ", Style::default().add_modifier(Modifier::DIM)),
+                Span::raw(t.path.display().to_string()),
+            ]),
         ];
         if let Some(ref a) = t.assignee {
             lines.push(Line::from(format!("Assignee:  {a}")));
@@ -366,7 +346,6 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
                 ),
             ]));
         }
-        // R-BRANCH-4: show per-branch statuses for divergent tickets
         if let Some(states) = app.branch_states.get(&t.id) {
             lines.push(Line::from(""));
             lines.push(Line::from(vec![

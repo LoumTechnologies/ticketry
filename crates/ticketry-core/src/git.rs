@@ -123,12 +123,11 @@ pub fn find_main_repo_root(repo_root: &Path) -> Result<PathBuf> {
     Ok(repo_root.to_path_buf())
 }
 
-/// Read all `.md` files under `work_subpath` from a specific branch.
+/// Read all `*.task.md` and `*.milestone.md` files from a specific branch.
 /// Returns `(relative_path_from_repo_root, content)` pairs.
 pub fn read_ticket_files_from_branch(
     repo_root: &Path,
     branch_name: &str,
-    work_subpath: &str,
 ) -> Result<Vec<(String, String)>> {
     let repo = Repository::open(repo_root)?;
     let branch = repo
@@ -148,15 +147,17 @@ pub fn read_ticket_files_from_branch(
             Some(n) => n,
             None => return git2::TreeWalkResult::Ok,
         };
+
+        // Skip .git and .ticketry directories
+        if name == ".git" || name == ".ticketry" {
+            return git2::TreeWalkResult::Skip;
+        }
+
+        if !name.ends_with(".task.md") && !name.ends_with(".milestone.md") {
+            return git2::TreeWalkResult::Ok;
+        }
+
         let full_path = format!("{full_root}{name}");
-
-        if !full_path.starts_with(work_subpath) {
-            return git2::TreeWalkResult::Ok;
-        }
-        if !name.ends_with(".md") {
-            return git2::TreeWalkResult::Ok;
-        }
-
         if let Ok(obj) = entry.to_object(&repo) {
             if let Some(blob) = obj.as_blob() {
                 if let Ok(content) = std::str::from_utf8(blob.content()) {

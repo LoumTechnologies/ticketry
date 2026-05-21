@@ -1,5 +1,6 @@
 use anyhow::{bail, Result};
 use clap::Args;
+use std::path::PathBuf;
 use ticketry_core::parser;
 
 #[derive(Args)]
@@ -23,14 +24,19 @@ pub struct NewArgs {
     #[arg(short, long, value_delimiter = ',')]
     pub depends_on: Vec<String>,
 
+    /// Directory or file path where the ticket file should be created.
+    /// Defaults to the `default_location` in .ticketry.toml.
+    /// If a directory is given, the file is named `{id}.task.md` inside it.
+    #[arg(long)]
+    pub path: Option<PathBuf>,
+
     /// Open the new ticket in $EDITOR immediately
     #[arg(short, long)]
     pub edit: bool,
 }
 
 pub fn run(args: NewArgs) -> Result<()> {
-    let (repo_root, config, db, branch) = super::open_db()?;
-    let work_dir = repo_root.join("work");
+    let (repo_root, mut config, db, branch) = super::open_db()?;
 
     let status = args
         .status
@@ -44,15 +50,18 @@ pub fn run(args: NewArgs) -> Result<()> {
         );
     }
 
-    let id = match args.parent {
+    let (id, parent_id) = match args.parent {
         Some(ref parent_id) => {
-            // Validate parent exists
             if db.get_ticket(parent_id, &branch).is_err() {
                 bail!("Parent ticket '{}' not found on branch '{}'", parent_id, branch);
             }
-            parser::next_child_id(parent_id, &work_dir, &config)?
+            let child_id = db.next_child_id(parent_id, &branch)?;
+            (child_id, Some(parent_id.as_str()))
         }
-        None => parser::next_top_level_id(&work_dir, &config)?,
+        None => {
+            let id = config.next_task_id();
+            (id, None)
+        }
     };
 
     if !args.depends_on.is_empty() {
@@ -61,31 +70,74 @@ pub fn run(args: NewArgs) -> Result<()> {
         }
     }
 
-    let status_dir = work_dir.join(&status);
-    std::fs::create_dir_all(&status_dir)?;
-    let file_path = status_dir.join(format!("{id}.md"));
+    let file_path = resolve_ticket_path(&args.path, &repo_root, &config, &id, false)?;
+
+    if let Some(parent) = file_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
 
     if file_path.exists() {
         bail!("File already exists: {}", file_path.display());
     }
 
-    let content = parser::new_ticket_content(&args.title, &args.milestone, &args.depends_on, &config.ticket.definition_of_done);
+    let content = parser::new_ticket_content(
+        &id,
+        &status,
+        parent_id,
+        false,
+        &args.title,
+        &args.milestone,
+        &args.depends_on,
+        &config.ticket.definition_of_done,
+    );
     std::fs::write(&file_path, &content)?;
 
-    // Parse and index the new ticket
-    let ticket = parser::parse_ticket_file(&file_path, &work_dir, &branch, &config)?;
+    // Bump counter only for top-level tickets (children use DB-derived IDs)
+    if parent_id.is_none() {
+        config.save(&repo_root)?;
+    }
+
+    let ticket = parser::parse_ticket_file(&file_path, &branch)?;
     db.upsert_ticket(&ticket)?;
 
     println!("Created {} — {}", id, file_path.display());
 
     if args.edit {
         open_in_editor(&file_path)?;
-        // Re-parse and re-index after editing
-        let updated = parser::parse_ticket_file(&file_path, &work_dir, &branch, &config)?;
+        let updated = parser::parse_ticket_file(&file_path, &branch)?;
         db.upsert_ticket(&updated)?;
     }
 
     Ok(())
+}
+
+/// Resolve the output file path for a ticket.
+/// If `path_arg` is given and is a directory, the file is `{dir}/{id}.task.md`.
+/// If `path_arg` is given and is a file path (has `.md` suffix), use it directly.
+/// Otherwise use `{default_location}/{id}.task.md`.
+pub fn resolve_ticket_path(
+    path_arg: &Option<PathBuf>,
+    repo_root: &std::path::Path,
+    config: &ticketry_core::Config,
+    id: &str,
+    is_milestone: bool,
+) -> Result<PathBuf> {
+    let ext = if is_milestone { ".milestone.md" } else { ".task.md" };
+    let filename = format!("{id}{ext}");
+
+    if let Some(p) = path_arg {
+        let resolved = if p.is_absolute() {
+            p.clone()
+        } else {
+            std::env::current_dir()?.join(p)
+        };
+        if resolved.is_dir() {
+            return Ok(resolved.join(&filename));
+        }
+        return Ok(resolved);
+    }
+
+    Ok(config.default_ticket_dir(repo_root).join(&filename))
 }
 
 pub fn open_in_editor(path: &std::path::Path) -> Result<()> {
