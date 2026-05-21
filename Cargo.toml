@@ -27,3 +27,11 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 clap = { version = "4", features = ["derive", "env"] }
 comfy-table = "7"
 colored = "2"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# allow common patterns that pedantic flags but are fine in practice
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+module_name_repetitions = "allow"
