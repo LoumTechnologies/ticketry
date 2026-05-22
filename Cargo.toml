@@ -4,6 +4,7 @@ members = [
     "crates/ticketry-cli",
     "crates/ticketry-mcp",
     "crates/ticketry-tui",
+    "crates/ticketry-web",
 ]
 resolver = "2"
 
@@ -15,6 +16,7 @@ authors = ["Nate Loum <nate@loumtechnologies.com>"]
 [workspace.dependencies]
 ticketry-core = { path = "crates/ticketry-core" }
 ticketry-tui = { path = "crates/ticketry-tui" }
+ticketry-web = { path = "crates/ticketry-web" }
 anyhow = "1"
 thiserror = "1"
 serde = { version = "1", features = ["derive"] }

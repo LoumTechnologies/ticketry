@@ -1,0 +1,880 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ticketry</title>
+<style>
+:root {
+  --bg: #0d1117;
+  --surface: #161b22;
+  --surface2: #1c2128;
+  --border: #30363d;
+  --text: #e6edf3;
+  --dim: #8b949e;
+  --blue: #58a6ff;
+  --green: #3fb950;
+  --yellow: #d29922;
+  --red: #f85149;
+  --orange: #f0883e;
+  --purple: #bc8cff;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, sans-serif;
+  font-size: 14px;
+  background: var(--bg);
+  color: var(--text);
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ── Header ────────────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.logo {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--blue);
+  letter-spacing: -0.3px;
+}
+
+.branch-badge {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 8px;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.filter-wrap {
+  flex: 1;
+  max-width: 280px;
+  position: relative;
+}
+
+.filter-wrap svg {
+  position: absolute;
+  left: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--dim);
+  pointer-events: none;
+}
+
+.filter-input {
+  width: 100%;
+  padding: 5px 10px 5px 28px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.filter-input:focus { border-color: var(--blue); }
+.filter-input::placeholder { color: var(--dim); }
+
+.spacer { flex: 1; }
+
+.btn {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface2);
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.btn:hover { border-color: var(--blue); color: var(--blue); }
+
+.btn-primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #000;
+  font-weight: 600;
+}
+.btn-primary:hover { background: #79b8ff; border-color: #79b8ff; color: #000; }
+
+.btn-danger { color: var(--red); border-color: var(--border); background: var(--surface2); }
+.btn-danger:hover { border-color: var(--red); }
+
+.btn-sm { padding: 3px 8px; font-size: 12px; }
+
+/* ── Layout ────────────────────────────────────────────────── */
+.main {
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+}
+
+/* ── Kanban board ──────────────────────────────────────────── */
+.board {
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 16px;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.column {
+  flex-shrink: 0;
+  width: 230px;
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+}
+
+.column-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 4px 8px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+}
+
+.col-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.col-count {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--dim);
+}
+
+.column-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 2px;
+  flex: 1;
+}
+
+.col-empty {
+  text-align: center;
+  color: var(--dim);
+  font-size: 12px;
+  padding: 20px 0;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+}
+
+/* ── Cards ─────────────────────────────────────────────────── */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 3px solid transparent;
+  border-radius: 6px;
+  padding: 10px;
+  cursor: pointer;
+  transition: box-shadow 0.12s, transform 0.08s;
+}
+.card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.4); transform: translateY(-1px); }
+.card.selected { outline: 2px solid var(--blue); outline-offset: -2px; }
+
+.card-top {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+
+.card-id {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 11px;
+  color: var(--dim);
+  flex-shrink: 0;
+}
+
+.card-milestone-icon { color: var(--purple); font-size: 10px; }
+
+.card-title {
+  font-size: 13px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+.card-parent {
+  font-size: 11px;
+  color: var(--dim);
+  margin-top: 4px;
+}
+
+.card-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.chip {
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 9px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  color: var(--dim);
+}
+
+.pri { border-radius: 9px; font-size: 11px; padding: 1px 6px; font-weight: 600; }
+.pri-critical { background: rgba(248,81,73,0.15); color: var(--red); border: 1px solid rgba(248,81,73,0.3); }
+.pri-high     { background: rgba(240,136,62,0.15); color: var(--orange); border: 1px solid rgba(240,136,62,0.3); }
+.pri-medium   { background: rgba(210,153,34,0.15); color: var(--yellow); border: 1px solid rgba(210,153,34,0.3); }
+.pri-low      { background: var(--surface2); color: var(--dim); border: 1px solid var(--border); }
+
+/* ── Detail panel ──────────────────────────────────────────── */
+.detail {
+  width: 360px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.detail-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--dim);
+  font-size: 13px;
+  gap: 8px;
+}
+
+.detail-empty svg { opacity: 0.3; }
+
+.detail-header {
+  padding: 16px 16px 12px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.detail-id {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 11px;
+  color: var(--dim);
+  margin-bottom: 5px;
+}
+
+.detail-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.detail-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field-label {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.6px;
+  color: var(--dim);
+}
+.field-value { font-size: 13px; line-height: 1.5; }
+
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.desc-block {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 10px;
+  font-size: 12px;
+  font-family: 'SF Mono', Consolas, monospace;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 160px;
+  overflow-y: auto;
+  color: var(--dim);
+}
+
+.ac-list { display: flex; flex-direction: column; gap: 5px; }
+.ac-item { display: flex; align-items: flex-start; gap: 7px; font-size: 13px; line-height: 1.4; }
+.ac-item input[type=checkbox] { margin-top: 2px; cursor: default; accent-color: var(--green); }
+.ac-done { color: var(--dim); text-decoration: line-through; }
+
+.path-text {
+  font-family: 'SF Mono', Consolas, monospace;
+  font-size: 11px;
+  color: var(--dim);
+  word-break: break-all;
+}
+
+.ref-item {
+  font-size: 12px;
+  color: var(--dim);
+  word-break: break-all;
+  padding: 2px 0;
+}
+
+.detail-footer {
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.status-nav { display: flex; gap: 6px; flex: 1; }
+
+/* ── Modal ──────────────────────────────────────────────────── */
+.overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+}
+
+.modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  width: 460px;
+  max-width: 94vw;
+  padding: 22px 24px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.modal-title { font-size: 17px; font-weight: 600; }
+
+.form-group { display: flex; flex-direction: column; gap: 5px; }
+.form-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--dim);
+}
+
+.form-input, .form-select, .form-textarea {
+  padding: 7px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+  font-family: inherit;
+}
+.form-input:focus, .form-select:focus, .form-textarea:focus { border-color: var(--blue); }
+.form-select option { background: var(--surface); }
+.form-textarea { resize: vertical; min-height: 72px; }
+
+.modal-actions { display: flex; gap: 8px; justify-content: flex-end; padding-top: 4px; }
+
+/* ── Toast ──────────────────────────────────────────────────── */
+#toast {
+  position: fixed;
+  bottom: 20px;
+  right: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 9px 14px;
+  font-size: 13px;
+  z-index: 200;
+  opacity: 0;
+  transform: translateY(6px);
+  transition: opacity 0.18s, transform 0.18s;
+  pointer-events: none;
+}
+#toast.show { opacity: 1; transform: translateY(0); }
+#toast.error { border-color: var(--red); color: var(--red); }
+#toast.ok    { border-color: var(--green); color: var(--green); }
+
+/* ── Link style ─────────────────────────────────────────────── */
+a.ticket-link { color: var(--blue); text-decoration: none; }
+a.ticket-link:hover { text-decoration: underline; }
+
+/* ── Scrollbars ─────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--dim); }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">◆ Ticketry</span>
+  <span class="branch-badge" id="branchBadge">…</span>
+  <div class="filter-wrap">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor">
+      <path d="M11.742 10.344a6.5 6.5 0 1 0-1.397 1.398l3.85 3.85a1 1 0 0 0 1.415-1.414l-3.868-3.834zm-5.242 1.15a5 5 0 1 1 0-10 5 5 0 0 1 0 10z"/>
+    </svg>
+    <input class="filter-input" id="filterInput" type="text" placeholder="Filter tickets…" />
+  </div>
+  <span class="spacer"></span>
+  <button class="btn" onclick="doSync()">↺ Sync</button>
+  <button class="btn btn-primary" onclick="openNewModal()">+ New</button>
+</header>
+
+<div class="main">
+  <div class="board" id="board">
+    <div style="color:var(--dim);padding:32px">Loading…</div>
+  </div>
+
+  <div class="detail" id="detail">
+    <div class="detail-empty">
+      <svg width="40" height="40" viewBox="0 0 16 16" fill="currentColor">
+        <path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v9A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-9zM2.5 3a.5.5 0 0 0-.5.5V6h12V3.5a.5.5 0 0 0-.5-.5h-11zM14 7H2v5.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V7z"/>
+      </svg>
+      <span>Select a ticket to view details</span>
+    </div>
+  </div>
+</div>
+
+<!-- New ticket modal -->
+<div id="overlay" class="overlay" style="display:none" onclick="maybeCloseModal(event)">
+  <div class="modal">
+    <div class="modal-title">New Ticket</div>
+    <div class="form-group">
+      <label class="form-label">Title *</label>
+      <input class="form-input" id="newTitle" type="text" placeholder="What needs to be done?" autocomplete="off" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Status</label>
+      <select class="form-select" id="newStatus"></select>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Parent ID <span style="font-weight:400;text-transform:none">(optional)</span></label>
+      <input class="form-input" id="newParent" type="text" placeholder="e.g. task-3" autocomplete="off" />
+    </div>
+    <div class="form-group">
+      <label class="form-label">Description <span style="font-weight:400;text-transform:none">(optional)</span></label>
+      <textarea class="form-textarea" id="newDesc" placeholder="Add context or acceptance criteria…"></textarea>
+    </div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="submitNew()">Create Ticket</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────
+const S = {
+  config: null,       // ConfigResponse
+  tickets: [],        // Ticket[]
+  milestones: [],     // Ticket[] (milestone tickets)
+  selectedId: null,
+  filter: '',
+  refreshTimer: null,
+};
+
+// ── Status color map ──────────────────────────────────────────
+const STATUS_COLOR = {
+  draft:       '#8b949e',
+  todo:        '#58a6ff',
+  'in-progress': '#d29922',
+  blocked:     '#f85149',
+  done:        '#3fb950',
+};
+function scolor(s) { return STATUS_COLOR[s] || '#8b949e'; }
+
+// ── HTML escaping ─────────────────────────────────────────────
+function e(v) {
+  if (v == null) return '';
+  return String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Toast ─────────────────────────────────────────────────────
+let _toastTimer;
+function toast(msg, type = 'ok') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = `show ${type}`;
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => { el.className = ''; }, 3000);
+}
+
+// ── API helpers ───────────────────────────────────────────────
+async function apiFetch(method, url, body, params) {
+  let fullUrl = url;
+  if (params) {
+    const qs = new URLSearchParams(Object.entries(params).filter(([,v]) => v != null));
+    if (qs.toString()) fullUrl += '?' + qs;
+  }
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(fullUrl, opts);
+  if (r.status === 204) return null;
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
+const GET    = (url, params) => apiFetch('GET',    url, undefined, params);
+const POST   = (url, body)   => apiFetch('POST',   url, body);
+const PATCH  = (url, body)   => apiFetch('PATCH',  url, body);
+const DELETE = (url)         => apiFetch('DELETE', url);
+
+// ── Data loading ──────────────────────────────────────────────
+async function loadAll() {
+  try {
+    const [config, tickets, milestones] = await Promise.all([
+      GET('/api/config'),
+      GET('/api/tickets'),
+      GET('/api/milestones'),
+    ]);
+    S.config = config;
+    S.tickets = tickets;
+    S.milestones = milestones;
+
+    document.getElementById('branchBadge').textContent = '⎇ ' + config.branch;
+
+    const sel = document.getElementById('newStatus');
+    sel.innerHTML = config.statuses.map(s =>
+      `<option value="${e(s)}"${s === config.default_status ? ' selected' : ''}>${e(s)}</option>`
+    ).join('');
+
+    render();
+  } catch (err) {
+    toast('Load failed: ' + err.message, 'error');
+  }
+}
+
+async function doSync() {
+  try {
+    const r = await POST('/api/sync', {});
+    toast(`Synced — ${r.indexed} tickets indexed`);
+    await loadAll();
+  } catch (err) {
+    toast('Sync failed: ' + err.message, 'error');
+  }
+}
+
+// ── Actions ───────────────────────────────────────────────────
+async function moveStatus(id, status) {
+  try {
+    const updated = await PATCH(`/api/tickets/${encodeURIComponent(id)}/status`, { status });
+    S.tickets = S.tickets.map(t => t.id === id ? updated : t);
+    renderBoard();
+    if (S.selectedId === id) renderDetail(updated);
+    toast(`${id} → ${status}`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+async function doDelete(id) {
+  if (!confirm(`Delete ${id}?\nThis cannot be undone.`)) return;
+  try {
+    await DELETE(`/api/tickets/${encodeURIComponent(id)}`);
+    S.tickets = S.tickets.filter(t => t.id !== id);
+    if (S.selectedId === id) { S.selectedId = null; renderDetail(null); }
+    renderBoard();
+    toast(`Deleted ${id}`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+// ── Modal ─────────────────────────────────────────────────────
+function openNewModal() {
+  document.getElementById('newTitle').value = '';
+  document.getElementById('newParent').value = '';
+  document.getElementById('newDesc').value = '';
+  document.getElementById('overlay').style.display = 'flex';
+  setTimeout(() => document.getElementById('newTitle').focus(), 40);
+}
+function closeModal() { document.getElementById('overlay').style.display = 'none'; }
+function maybeCloseModal(ev) { if (ev.target === document.getElementById('overlay')) closeModal(); }
+
+async function submitNew() {
+  const title = document.getElementById('newTitle').value.trim();
+  if (!title) { toast('Title is required', 'error'); return; }
+
+  const body = {
+    title,
+    status: document.getElementById('newStatus').value,
+    parent_id: document.getElementById('newParent').value.trim() || null,
+    description: document.getElementById('newDesc').value.trim() || null,
+  };
+
+  try {
+    const ticket = await POST('/api/tickets', body);
+    S.tickets.push(ticket);
+    closeModal();
+    S.selectedId = ticket.id;
+    renderBoard();
+    renderDetail(ticket);
+    toast(`Created ${ticket.id}`);
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') closeModal();
+  if (ev.key === 'Enter' && document.getElementById('overlay').style.display === 'flex') {
+    if (document.activeElement.tagName !== 'TEXTAREA') submitNew();
+  }
+});
+
+// ── Filtering ─────────────────────────────────────────────────
+document.getElementById('filterInput').addEventListener('input', ev => {
+  S.filter = ev.target.value;
+  renderBoard();
+});
+
+function visibleTickets() {
+  const q = S.filter.toLowerCase();
+  if (!q) return S.tickets;
+  return S.tickets.filter(t =>
+    t.id.toLowerCase().includes(q) ||
+    t.title.toLowerCase().includes(q) ||
+    t.status.toLowerCase().includes(q) ||
+    (t.assignee || '').toLowerCase().includes(q) ||
+    (t.labels || []).some(l => l.toLowerCase().includes(q))
+  );
+}
+
+// ── Rendering: board ──────────────────────────────────────────
+function render() {
+  renderBoard();
+  renderDetail(S.tickets.find(t => t.id === S.selectedId) || null);
+}
+
+function renderBoard() {
+  if (!S.config) return;
+  const board = document.getElementById('board');
+  const visible = visibleTickets();
+  board.innerHTML = S.config.statuses.map(status => {
+    const col = visible.filter(t => t.status === status);
+    return renderColumn(status, col);
+  }).join('');
+}
+
+function renderColumn(status, tickets) {
+  const color = scolor(status);
+  const label = status.replace(/-/g, ' ');
+  const body = tickets.length
+    ? tickets.map(renderCard).join('')
+    : '<div class="col-empty">No tickets</div>';
+
+  return `<div class="column">
+  <div class="column-header">
+    <div class="col-dot" style="background:${color}"></div>
+    <span style="color:${color}">${label}</span>
+    <span class="col-count">${tickets.length}</span>
+  </div>
+  <div class="column-body">${body}</div>
+</div>`;
+}
+
+function renderCard(t) {
+  const color = scolor(t.status);
+  const sel = t.id === S.selectedId ? ' selected' : '';
+  const msIcon = t.is_milestone ? ' <span class="card-milestone-icon">◆</span>' : '';
+  const parentLine = t.parent_id
+    ? `<div class="card-parent">↳ ${e(t.parent_id)}</div>` : '';
+
+  const chips = [];
+  if (t.priority) chips.push(`<span class="pri pri-${e(t.priority)}">${e(t.priority)}</span>`);
+  if (t.milestones && t.milestones.length) chips.push(`<span class="chip">◆ ${t.milestones.length}</span>`);
+  const acTotal = (t.acceptance_criteria || []).length;
+  if (acTotal) {
+    const acDone = (t.acceptance_criteria || []).filter(a => a.done).length;
+    chips.push(`<span class="chip">✓ ${acDone}/${acTotal}</span>`);
+  }
+  (t.labels || []).slice(0, 2).forEach(l => chips.push(`<span class="chip">${e(l)}</span>`));
+
+  const chipsHtml = chips.length ? `<div class="card-chips">${chips.join('')}</div>` : '';
+
+  return `<div class="card${sel}" style="border-left-color:${color}"
+  onclick="selectTicket(${JSON.stringify(t.id)})">
+  <div class="card-top">
+    <span class="card-id">${e(t.id)}${msIcon}</span>
+  </div>
+  <div class="card-title">${e(t.title)}</div>
+  ${parentLine}
+  ${chipsHtml}
+</div>`;
+}
+
+function selectTicket(id) {
+  S.selectedId = id;
+  renderBoard();
+  renderDetail(S.tickets.find(t => t.id === id) || null);
+}
+
+// ── Rendering: detail ──────────────────────────────────────────
+function renderDetail(t) {
+  const panel = document.getElementById('detail');
+
+  if (!t) {
+    panel.innerHTML = `<div class="detail-empty">
+      <svg width="40" height="40" viewBox="0 0 16 16" fill="currentColor">
+        <path d="M1 3.5A1.5 1.5 0 0 1 2.5 2h11A1.5 1.5 0 0 1 15 3.5v9A1.5 1.5 0 0 1 13.5 14h-11A1.5 1.5 0 0 1 1 12.5v-9zM2.5 3a.5.5 0 0 0-.5.5V6h12V3.5a.5.5 0 0 0-.5-.5h-11zM14 7H2v5.5a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 .5-.5V7z"/>
+      </svg>
+      <span>Select a ticket to view details</span>
+    </div>`;
+    return;
+  }
+
+  const color = scolor(t.status);
+  const statuses = S.config ? S.config.statuses : [];
+  const idx = statuses.indexOf(t.status);
+  const prevS = idx > 0 ? statuses[idx - 1] : null;
+  const nextS = idx < statuses.length - 1 ? statuses[idx + 1] : null;
+
+  const prevBtn = prevS
+    ? `<button class="btn btn-sm" onclick="moveStatus(${JSON.stringify(t.id)}, ${JSON.stringify(prevS)})">← ${e(prevS)}</button>` : '';
+  const nextBtn = nextS
+    ? `<button class="btn btn-sm" onclick="moveStatus(${JSON.stringify(t.id)}, ${JSON.stringify(nextS)})">→ ${e(nextS)}</button>` : '';
+
+  const fields = [];
+
+  // Status
+  fields.push(field('Status', `<span class="status-pill" style="background:${color}22;border-color:${color};color:${color}">
+    <span style="width:7px;height:7px;border-radius:50%;background:${color};display:inline-block;flex-shrink:0"></span>
+    ${e(t.status)}
+  </span>`));
+
+  if (t.assignee)  fields.push(field('Assignee', e(t.assignee)));
+  if (t.priority)  fields.push(field('Priority', `<span class="pri pri-${e(t.priority)}">${e(t.priority)}</span>`));
+  if (t.parent_id) fields.push(field('Parent', `<a class="ticket-link" href="#" onclick="selectTicket(${JSON.stringify(t.parent_id)});return false">${e(t.parent_id)}</a>`));
+
+  if (t.labels && t.labels.length) {
+    fields.push(field('Labels', t.labels.map(l => `<span class="chip">${e(l)}</span>`).join(' ')));
+  }
+  if (t.milestones && t.milestones.length) {
+    fields.push(field('Milestones', t.milestones.map(m => `<span class="chip">◆ ${e(m)}</span>`).join(' ')));
+  }
+  if (t.depends_on && t.depends_on.length) {
+    const links = t.depends_on.map(d =>
+      `<a class="ticket-link" href="#" onclick="selectTicket(${JSON.stringify(d)});return false">${e(d)}</a>`
+    ).join(', ');
+    fields.push(field('Depends On', links));
+  }
+
+  // Acceptance criteria
+  if (t.acceptance_criteria && t.acceptance_criteria.length) {
+    const items = t.acceptance_criteria.map(ac => {
+      const cls = ac.done ? 'ac-done' : '';
+      return `<div class="ac-item"><input type="checkbox" ${ac.done ? 'checked' : ''} disabled /><span class="${cls}">${e(ac.text)}</span></div>`;
+    }).join('');
+    fields.push(field('Acceptance Criteria', `<div class="ac-list">${items}</div>`));
+  }
+
+  if (t.description && t.description.trim()) {
+    fields.push(field('Description', `<div class="desc-block">${e(t.description)}</div>`));
+  }
+  if (t.plan && t.plan.trim()) {
+    fields.push(field('Plan', `<div class="desc-block">${e(t.plan)}</div>`));
+  }
+  if (t.final_summary && t.final_summary.trim()) {
+    fields.push(field('Final Summary', `<div class="desc-block">${e(t.final_summary)}</div>`));
+  }
+  if (t.notes && t.notes.length) {
+    const notesHtml = t.notes.map(n => `<div class="desc-block" style="margin-bottom:4px">${e(n)}</div>`).join('');
+    fields.push(field('Notes', notesHtml));
+  }
+  if (t.references && t.references.length) {
+    const refsHtml = t.references.map(r => `<div class="ref-item">${e(r)}</div>`).join('');
+    fields.push(field('References', refsHtml));
+  }
+
+  fields.push(field('File', `<span class="path-text">${e(t.path)}</span>`));
+  fields.push(field('Created', new Date(t.created_at).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' })));
+  fields.push(field('Updated', new Date(t.updated_at).toLocaleDateString(undefined, { year:'numeric', month:'short', day:'numeric' })));
+
+  panel.innerHTML = `
+    <div class="detail-header">
+      <div class="detail-id">${e(t.id)}${t.is_milestone ? ' <span style="color:var(--purple)">◆ milestone</span>' : ''}</div>
+      <div class="detail-title">${e(t.title)}</div>
+    </div>
+    <div class="detail-body">${fields.join('')}</div>
+    <div class="detail-footer">
+      <div class="status-nav">${prevBtn}${nextBtn}</div>
+      <button class="btn btn-danger btn-sm" onclick="doDelete(${JSON.stringify(t.id)})">Delete</button>
+    </div>
+  `;
+}
+
+function field(label, valueHtml) {
+  return `<div class="field">
+    <div class="field-label">${label}</div>
+    <div class="field-value">${valueHtml}</div>
+  </div>`;
+}
+
+// ── Auto-refresh ──────────────────────────────────────────────
+function startAutoRefresh() {
+  S.refreshTimer = setInterval(async () => {
+    try {
+      const [tickets, milestones] = await Promise.all([
+        GET('/api/tickets'),
+        GET('/api/milestones'),
+      ]);
+      S.tickets = tickets;
+      S.milestones = milestones;
+      render();
+    } catch (_) { /* silent */ }
+  }, 10000);
+}
+
+// ── Boot ──────────────────────────────────────────────────────
+loadAll().then(startAutoRefresh);
+</script>
+</body>
+</html>

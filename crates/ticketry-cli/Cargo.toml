@@ -11,6 +11,7 @@ path = "src/main.rs"
 [dependencies]
 ticketry-core.workspace = true
 ticketry-tui.workspace = true
+ticketry-web.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 comfy-table.workspace = true
