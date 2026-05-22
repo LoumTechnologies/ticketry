@@ -123,6 +123,25 @@ pub fn find_main_repo_root(repo_root: &Path) -> Result<PathBuf> {
     Ok(repo_root.to_path_buf())
 }
 
+/// Stage a file and create a git commit in the given repo.
+pub fn stage_and_commit(repo_root: &Path, rel_path: &str, message: &str) -> Result<()> {
+    let add = std::process::Command::new("git")
+        .args(["add", rel_path])
+        .current_dir(repo_root)
+        .status()?;
+    if !add.success() {
+        return Err(Error::Git(git2::Error::from_str("git add failed")));
+    }
+    let commit = std::process::Command::new("git")
+        .args(["commit", "-m", message])
+        .current_dir(repo_root)
+        .status()?;
+    if !commit.success() {
+        return Err(Error::Git(git2::Error::from_str("git commit failed")));
+    }
+    Ok(())
+}
+
 /// Read all `*.task.md` and `*.milestone.md` files from a specific branch.
 /// Returns `(relative_path_from_repo_root, content)` pairs.
 pub fn read_ticket_files_from_branch(

@@ -145,6 +145,25 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     Ok(value)
 }
 
+/// Fetch a ticket by ID, importing it from another branch if absent from current branch.
+fn get_or_import(
+    db: &ticketry_core::Database,
+    repo_root: &std::path::Path,
+    id: &str,
+    branch: &str,
+) -> Result<ticketry_core::Ticket> {
+    match db.get_ticket(id, branch) {
+        Ok(t) => Ok(t),
+        Err(ticketry_core::Error::NotFound(_)) => {
+            let path = ticketry_core::import_ticket_from_branch(db, repo_root, id, branch)?;
+            let ticket = parser::parse_ticket_file(&path, branch)?;
+            db.upsert_ticket(&ticket)?;
+            Ok(ticket)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
 fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Result<Value> {
     match name {
         "list_tickets" => {
@@ -275,7 +294,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 anyhow::bail!("Invalid status '{new_status}'");
             }
 
-            let ticket = server.db.get_ticket(id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
             parser::set_status_in_frontmatter(&ticket.path, new_status)?;
             let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
@@ -285,7 +304,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "delete_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
-            let ticket = server.db.get_ticket(id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
             std::fs::remove_file(&ticket.path)?;
             server.db.delete_ticket(id, &branch)?;
             Ok(json!({ "deleted": id }))
@@ -328,7 +347,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "promote_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
-            let ticket = server.db.get_ticket(id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
             let statuses = &server.config.statuses.list;
             let pos = statuses.iter().position(|s| s == &ticket.status);
             let new_status = pos
@@ -345,7 +364,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "demote_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
-            let ticket = server.db.get_ticket(id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
             let statuses = &server.config.statuses.list;
             let pos = statuses.iter().position(|s| s == &ticket.status);
             let new_status = pos

@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::Result;
 use chrono::Utc;
 use clap::{Args, Subcommand};
 use ticketry_core::parser;
@@ -22,17 +22,11 @@ pub enum NoteCmd {
 }
 
 pub fn run(args: NoteArgs) -> Result<()> {
-    let (_repo_root, _config, db, branch) = super::open_db()?;
+    let (repo_root, _config, db, branch) = super::open_db()?;
 
-    let ticket = match db.get_ticket(&args.id, &branch) {
-        Ok(t) => t,
-        Err(ticketry_core::Error::NotFound(_)) => {
-            bail!("Ticket '{}' not found on branch '{}'", args.id, branch)
-        }
-        Err(e) => return Err(e.into()),
-    };
-
-    let mut ticket = parser::parse_ticket_file(&ticket.path, &branch)?;
+    let t = super::get_ticket_or_import(&db, &repo_root, &args.id, &branch)
+        .map_err(|_| anyhow::anyhow!("Ticket '{}' not found on branch '{}'", args.id, branch))?;
+    let mut ticket = parser::parse_ticket_file(&t.path, &branch)?;
 
     match args.cmd {
         NoteCmd::Append { text } => {

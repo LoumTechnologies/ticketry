@@ -11,6 +11,51 @@ pub use db::{Database, TicketFilter};
 pub use error::{Error, Result};
 pub use ticket::{Frontmatter, Priority, Ticket};
 
+/// Import a ticket file from another branch into the current working tree,
+/// stage it, and commit it. Returns the absolute path of the imported file.
+///
+/// Looks up all branches for `ticket_id`, picks the most-recently-updated
+/// snapshot, copies its file into the working tree at the same relative path,
+/// then runs `git add` + `git commit`.
+pub fn import_ticket_from_branch(
+    db: &Database,
+    repo_root: &std::path::Path,
+    ticket_id: &str,
+    current_branch: &str,
+) -> Result<std::path::PathBuf> {
+    let ghost_tickets = db.get_tickets_not_on_branch(current_branch)?;
+    let source = ghost_tickets
+        .iter()
+        .find(|t| t.id == ticket_id)
+        .ok_or_else(|| Error::NotFound(format!("Ticket '{ticket_id}' not found on any branch")))?;
+
+    let rel_path = source
+        .path
+        .strip_prefix(repo_root)
+        .map_err(|_| Error::Git(git2::Error::from_str("ticket path is not within repo root")))?;
+    let rel_str = rel_path
+        .to_str()
+        .ok_or_else(|| Error::Git(git2::Error::from_str("non-UTF-8 ticket path")))?;
+
+    let content = git::read_file_from_branch(repo_root, &source.branch, rel_str)?.ok_or_else(
+        || Error::NotFound(format!("File not found on branch '{}'", source.branch)),
+    )?;
+
+    let dest = repo_root.join(rel_path);
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&dest, &content)?;
+
+    git::stage_and_commit(
+        repo_root,
+        rel_str,
+        &format!("Import {ticket_id} from '{}'", source.branch),
+    )?;
+
+    Ok(dest)
+}
+
 /// Re-index all `*.task.md` / `*.milestone.md` files in `repo_root` for `branch`.
 ///
 /// The operation is atomic: if it fails partway through (e.g. DB locked by another

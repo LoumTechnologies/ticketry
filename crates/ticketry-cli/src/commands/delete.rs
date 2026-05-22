@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::Result;
 use clap::Args;
 
 #[derive(Args)]
@@ -12,15 +12,10 @@ pub struct DeleteArgs {
 }
 
 pub fn run(args: DeleteArgs) -> Result<()> {
-    let (_, _, db, branch) = super::open_db()?;
+    let (repo_root, _, db, branch) = super::open_db()?;
 
-    let ticket = match db.get_ticket(&args.id, &branch) {
-        Ok(t) => t,
-        Err(ticketry_core::Error::NotFound(_)) => {
-            bail!("Ticket '{}' not found on branch '{}'", args.id, branch)
-        }
-        Err(e) => return Err(e.into()),
-    };
+    let ticket = super::get_ticket_or_import(&db, &repo_root, &args.id, &branch)
+        .map_err(|_| anyhow::anyhow!("Ticket '{}' not found on branch '{}'", args.id, branch))?;
 
     if !args.yes {
         eprint!(

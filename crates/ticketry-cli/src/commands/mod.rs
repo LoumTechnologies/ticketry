@@ -20,7 +20,29 @@ pub mod sync;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
-use ticketry_core::{Config, Database};
+use ticketry_core::{Config, Database, Ticket};
+
+/// Fetch a ticket by ID, automatically importing it from another branch if it
+/// is absent from the current branch. Prints a message when an import occurs.
+pub fn get_ticket_or_import(
+    db: &Database,
+    repo_root: &std::path::Path,
+    id: &str,
+    branch: &str,
+) -> Result<Ticket> {
+    match db.get_ticket(id, branch) {
+        Ok(t) => Ok(t),
+        Err(ticketry_core::Error::NotFound(_)) => {
+            let path = ticketry_core::import_ticket_from_branch(db, repo_root, id, branch)
+                .map_err(|e| anyhow::anyhow!("Ticket '{id}' not found on branch '{branch}' and could not be imported: {e}"))?;
+            eprintln!("Imported '{id}' from another branch.");
+            let ticket = ticketry_core::parser::parse_ticket_file(&path, branch)?;
+            db.upsert_ticket(&ticket)?;
+            Ok(ticket)
+        }
+        Err(e) => Err(e.into()),
+    }
+}
 
 /// Locate the repo root and open (or create) the ticketry database.
 /// The database always lives in the main worktree root so all linked
