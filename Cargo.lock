@@ -1650,7 +1650,6 @@ dependencies = [
  "serde_yaml",
  "ticketry-core",
  "ticketry-tui",
- "ticketry-web",
  "toml",
  "tracing",
 ]
@@ -1694,6 +1693,7 @@ dependencies = [
  "notify",
  "ratatui",
  "ticketry-core",
+ "ticketry-web",
  "tracing",
 ]
 

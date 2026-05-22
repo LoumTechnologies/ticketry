@@ -263,12 +263,33 @@ async fn sync_handler(
 
 // ── Server entry point ────────────────────────────────────────────────────────
 
+pub const PORT: u16 = 7890;
+
 pub fn run() -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(run_async())
+    rt.block_on(async {
+        let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+        println!("Ticketry web UI → http://{addr}");
+        println!("Press Ctrl+C to stop");
+        let _ = open::that(format!("http://{addr}"));
+        serve(addr).await
+    })
 }
 
-async fn run_async() -> Result<()> {
+/// Start the web server in a background thread. Returns immediately.
+/// The server runs until the process exits.
+pub fn start_background() {
+    std::thread::spawn(|| {
+        let rt = match tokio::runtime::Runtime::new() {
+            Ok(rt) => rt,
+            Err(_) => return,
+        };
+        let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+        let _ = rt.block_on(serve(addr));
+    });
+}
+
+async fn serve(addr: SocketAddr) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let repo_root = git::find_repo_root(&cwd)?;
     let main_root = git::find_main_repo_root(&repo_root)?;
@@ -292,14 +313,6 @@ async fn run_async() -> Result<()> {
         .route("/api/milestones", get(list_milestones))
         .route("/api/sync", post(sync_handler))
         .with_state(state);
-
-    let addr = SocketAddr::from(([127, 0, 0, 1], 7890));
-    let url = format!("http://{addr}");
-
-    println!("Ticketry web UI → {url}");
-    println!("Press Ctrl+C to stop");
-
-    let _ = open::that(&url);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;

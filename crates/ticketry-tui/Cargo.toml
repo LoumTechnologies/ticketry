@@ -10,6 +10,7 @@ path = "src/lib.rs"
 
 [dependencies]
 ticketry-core.workspace = true
+ticketry-web.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
 

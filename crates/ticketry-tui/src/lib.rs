@@ -15,7 +15,7 @@
 ///   q            — quit
 use anyhow::Result;
 use crossterm::{
-    event::{self, Event, KeyCode},
+    event::{self, Event, KeyCode, KeyModifiers},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
@@ -71,6 +71,7 @@ impl App {
         if let Err(e) = ticketry_core::reindex_branch(&app.db, &app.repo_root, &app.branch) {
             app.message = format!("⚠ reindex failed: {e}");
         }
+        ticketry_web::start_background();
         app.reload()?;
         Ok(app)
     }
@@ -185,6 +186,12 @@ fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut Ap
                     continue;
                 }
 
+                if key.code == KeyCode::Char('c')
+                    && key.modifiers.contains(KeyModifiers::CONTROL)
+                {
+                    return Ok(());
+                }
+
                 match key.code {
                     KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
 
@@ -293,7 +300,7 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
     } else if !app.filter.is_empty() {
         format!(" Filter: {} ", app.filter)
     } else {
-        format!(" {} — {} ", app.branch, visible.len())
+        format!(" {} — {}  http://localhost:{} ", app.branch, visible.len(), ticketry_web::PORT)
     };
 
     let list = List::new(items)
