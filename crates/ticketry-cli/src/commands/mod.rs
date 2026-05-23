@@ -1,4 +1,5 @@
 pub mod ac;
+pub mod mcp_setup;
 pub mod archive;
 pub mod board;
 pub mod delete;

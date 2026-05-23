@@ -54,6 +54,8 @@ enum Command {
     Board(commands::board::BoardArgs),
     /// Launch the terminal UI (also starts web UI on http://127.0.0.1:7890)
     Ui,
+    /// Configure the ticketry MCP server for AI coding agents
+    McpSetup(commands::mcp_setup::McpSetupArgs),
     /// Migrate tickets from old work/<status>/task-N.md format to new .task.md format
     Migrate,
 }
@@ -82,6 +84,7 @@ fn main() -> Result<()> {
         Command::Archive(args) => commands::archive::run(args),
         Command::Board(args) => commands::board::run(args),
         Command::Ui => ticketry_tui::run(),
+        Command::McpSetup(args) => commands::mcp_setup::run(args),
         Command::Migrate => commands::migrate::run(),
     }
 }

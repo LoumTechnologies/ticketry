@@ -1647,6 +1647,7 @@ dependencies = [
  "clap",
  "colored",
  "comfy-table",
+ "serde_json",
  "serde_yaml",
  "ticketry-core",
  "ticketry-tui",
