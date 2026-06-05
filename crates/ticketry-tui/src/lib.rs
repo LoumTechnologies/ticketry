@@ -541,14 +541,14 @@ fn render_list(f: &mut Frame, area: Rect, app: &App) {
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
                 Span::raw(prefix),
-                Span::styled(format!("{:<20}", t.id), Style::default().fg(Color::Cyan)),
+                Span::styled(format!("{:<20}", t.id), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
                 Span::styled(
                     format!("[{:^11}]", t.status),
-                    Style::default().fg(status_color),
+                    Style::default().fg(status_color).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(cycle_marker, Style::default().fg(Color::Red)),
                 Span::styled(divergent_marker, Style::default().fg(Color::Magenta)),
-                Span::raw(format!(" {}", t.title)),
+                Span::styled(format!(" {}", t.title), Style::default().add_modifier(Modifier::ITALIC)),
             ]))
         })
         .collect();
@@ -577,6 +577,13 @@ fn render_list(f: &mut Frame, area: Rect, app: &App) {
     let mut state = app.list_state.clone();
     f.render_stateful_widget(list, area, &mut state);
 }
+
+// ── Shared style presets ──────────────────────────────────────────────────────
+
+const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
+const ITALIC: Style = Style::new().add_modifier(Modifier::ITALIC);
+const DIM: Style = Style::new().add_modifier(Modifier::DIM);
+const UNDERLINE: Style = Style::new().add_modifier(Modifier::UNDERLINED);
 
 // ── Right pane: ticket detail ─────────────────────────────────────────────────
 
@@ -625,20 +632,17 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         return vec![Line::from("No ticket selected.")];
     };
 
+    // ── Header: ID (bold cyan) + title ───────────────────────────────
     let mut lines = vec![
         Line::from(vec![
-            Span::styled(
-                t.id.clone(),
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
-            ),
-            Span::raw(format!("  {}", t.title)),
+            Span::styled(t.id.clone(), BOLD.fg(Color::Cyan)),
+            Span::styled(format!("  {}", t.title), ITALIC),
         ]),
         Line::from(""),
     ];
 
-    // Status with color
+    // ── Metadata fields (labels dim+italic, values normal or bold) ───
+    let label_style = DIM.add_modifier(Modifier::ITALIC);
     let status_color = match t.status.as_str() {
         "done" => Color::Green,
         "in-progress" => Color::Yellow,
@@ -647,54 +651,61 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         _ => Color::Gray,
     };
     lines.push(Line::from(vec![
-        Span::raw("Status:    "),
-        Span::styled(&t.status, Style::default().fg(status_color)),
+        Span::styled("Status:    ", label_style),
+        Span::styled(&t.status, BOLD.fg(status_color)),
     ]));
 
     lines.push(Line::from(vec![
-        Span::styled("File:      ", Style::default().add_modifier(Modifier::DIM)),
-        Span::raw(t.path.display().to_string()),
+        Span::styled("File:      ", label_style),
+        Span::styled(t.path.display().to_string(), DIM),
     ]));
 
     if let Some(ref a) = t.assignee {
-        lines.push(Line::from(format!("Assignee:  {a}")));
+        lines.push(Line::from(vec![
+            Span::styled("Assignee:  ", label_style),
+            Span::raw(a.clone()),
+        ]));
     }
     if let Some(ref p) = t.priority {
-        lines.push(Line::from(format!("Priority:  {p}")));
+        lines.push(Line::from(vec![
+            Span::styled("Priority:  ", label_style),
+            Span::raw(p.to_string()),
+        ]));
     }
     if !t.labels.is_empty() {
-        lines.push(Line::from(format!("Labels:    {}", t.labels.join(", "))));
+        lines.push(Line::from(vec![
+            Span::styled("Labels:    ", label_style),
+            Span::raw(t.labels.join(", ")),
+        ]));
     }
     if !t.milestones.is_empty() {
-        lines.push(Line::from(format!(
-            "Milestones: {}",
-            t.milestones.join(", ")
-        )));
+        lines.push(Line::from(vec![
+            Span::styled("Milestones: ", label_style),
+            Span::raw(t.milestones.join(", ")),
+        ]));
     }
     if !t.depends_on.is_empty() {
-        lines.push(Line::from(format!(
-            "Depends on: {}",
-            t.depends_on.join(", ")
-        )));
+        lines.push(Line::from(vec![
+            Span::styled("Depends on: ", label_style),
+            Span::raw(t.depends_on.join(", ")),
+        ]));
     }
 
-    // Cycle warning
+    // ── Cycle warning ───────────────────────────────────────────────
     if app.cycle_ids.contains(&t.id) {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(
             "⚠ Circular dependency detected",
-            Style::default()
-                .fg(Color::Red)
-                .add_modifier(Modifier::BOLD),
+            BOLD.fg(Color::Red),
         )]));
     }
 
-    // Divergent branch states
+    // ── Divergent branch states ──────────────────────────────────────
     if let Some(states) = app.branch_states.get(&t.id) {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(
-            "Branch States:",
-            Style::default().add_modifier(Modifier::BOLD),
+            "Branch States",
+            UNDERLINE.add_modifier(Modifier::BOLD),
         )]));
         for (b, s) in states {
             let is_current = b == &app.branch;
@@ -710,20 +721,24 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         }
     }
 
-    // Description
+    // ── Description ─────────────────────────────────────────────────
     if !t.description.is_empty() {
         lines.push(Line::from(""));
+        lines.push(Line::from(vec![Span::styled(
+            "Description",
+            UNDERLINE.add_modifier(Modifier::BOLD),
+        )]));
         for ln in t.description.lines() {
-            lines.push(Line::from(ln.to_string()));
+            lines.push(Line::from(Span::styled(ln.to_string(), ITALIC.add_modifier(Modifier::DIM))));
         }
     }
 
-    // Status message at bottom
+    // ── Status message ──────────────────────────────────────────────
     if !app.message.is_empty() {
         lines.push(Line::from(""));
         lines.push(Line::from(Span::styled(
             app.message.clone(),
-            Style::default().fg(Color::Green),
+            BOLD.fg(Color::Green),
         )));
     }
 
@@ -760,8 +775,8 @@ fn render_footer(f: &mut Frame, area: Rect, app: &App) {
 fn footer_normal(app: &App) -> Line<'static> {
     let mut parts: Vec<Span> = Vec::new();
 
-    let dim = Style::default().fg(Color::DarkGray);
-    let bright = Style::default().fg(Color::White);
+    let dim = Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC);
+    let bright = Style::default().fg(Color::White).add_modifier(Modifier::BOLD);
 
     parts.push(Span::styled(" ", dim));
     parts.push(Span::styled("↑↓", bright));
@@ -804,10 +819,11 @@ fn render_confirm_delete(f: &mut Frame, app: &App) {
             " Confirm Delete ",
             Style::default()
                 .fg(Color::Red)
-                .add_modifier(Modifier::BOLD),
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::UNDERLINED),
         )),
         Line::from(""),
-        Line::from(format!("  {ticket}")),
+        Line::from(Span::styled(format!("  {ticket}"), Style::default().add_modifier(Modifier::ITALIC))),
         Line::from(""),
         Line::from(Span::styled(
             "  [y / Enter] confirm    [any other key] cancel",
@@ -832,29 +848,42 @@ fn render_help(f: &mut Frame, app: &App) {
             " KEYBOARD SHORTCUTS ",
             Style::default()
                 .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::UNDERLINED),
         )),
         Line::from(""),
-        Line::from("  Navigation"),
+        Line::from(Span::styled(
+            " Navigation",
+            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+        )),
         Line::from("    ↑↓ / j k        move up / down"),
         Line::from("    ←→              scroll detail pane"),
         Line::from("    Home / End      go to top / bottom"),
         Line::from("    PgUp / PgDn     page up / down"),
         Line::from("    Ctrl+↑↓         scroll detail by page"),
         Line::from(""),
-        Line::from("  Actions"),
+        Line::from(Span::styled(
+            " Actions",
+            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+        )),
         Line::from("    Enter           confirm / apply filter"),
         Line::from("    m               move ticket (cycle status)"),
         Line::from("    Delete / d      delete ticket (asks to confirm)"),
         Line::from("    Backspace / Esc clear filter"),
         Line::from(""),
-        Line::from("  Filter & Help"),
+        Line::from(Span::styled(
+            " Filter & Help",
+            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+        )),
         Line::from("    /               filter by id, title, or status"),
         Line::from("    Enter           apply filter"),
         Line::from("    Esc             cancel filter"),
         Line::from("    ?               this help screen"),
         Line::from(""),
-        Line::from("  Quit"),
+        Line::from(Span::styled(
+            " Quit",
+            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+        )),
         Line::from("    q               quit"),
     ];
 
