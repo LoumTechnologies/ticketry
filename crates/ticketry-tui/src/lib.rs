@@ -6,18 +6,18 @@
 ///   Footer     — keybinding hints (context-sensitive)
 ///
 /// Keys:
-///   j / ↓       — next ticket
-///   k / ↑       — prev ticket
-///   J / Ctrl+D  — scroll detail down
-///   K / Ctrl+U  — scroll detail up
-///   g           — go to top of list
-///   G           — go to bottom of list
-///   Enter       — select / expand
-///   m           — move ticket (cycle status)
-///   d           — delete ticket (with confirmation)
-///   /           — filter tickets by title/id/status
-///   ?           — show help
-///   q / Esc     — quit
+///   ↑↓ / jk    — navigate list
+///   ←→         — scroll detail left/right
+///   Home/End   — top / bottom of list
+///   PgUp/PgDn  — page up / down in list
+///   Ctrl+↑↓    — scroll detail
+///   Enter      — select / confirm
+///   Delete     — delete selected ticket (with confirmation)
+///   Backspace  — back / cancel
+///   m          — move ticket (cycle status)
+///   /          — filter tickets by title/id/status
+///   ?          — show help
+///   q          — quit
 use anyhow::Result;
 use crossterm::{
     cursor,
@@ -175,9 +175,24 @@ impl App {
 // ── Key dispatch ──────────────────────────────────────────────────────────────
 
 fn handle_input(app: &mut App, key: KeyEvent) -> bool {
-    // Ctrl-C always quits
+    // Ctrl-C always quits.
     if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
         return true;
+    }
+
+    // If Ctrl is held but it's not Ctrl-C, check for detail-scroll chord.
+    if key.modifiers.contains(KeyModifiers::CONTROL) {
+        match key.code {
+            KeyCode::Up => {
+                app.detail_scroll = app.detail_scroll.saturating_sub(5);
+                return false;
+            }
+            KeyCode::Down => {
+                app.detail_scroll = app.detail_scroll.saturating_add(5);
+                return false;
+            }
+            _ => {}
+        }
     }
 
     match app.mode {
@@ -190,28 +205,44 @@ fn handle_input(app: &mut App, key: KeyEvent) -> bool {
 
 fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
     match key.code {
-        KeyCode::Char('q') | KeyCode::Esc => return true,
+        // ── Quit ───────────────────────────────────────────────────
+        KeyCode::Char('q') => return true,
 
-        KeyCode::Down | KeyCode::Char('j') if !key.modifiers.contains(KeyModifiers::SHIFT) => {
+        // ── List navigation (arrow keys + vim keys) ────────────────
+        KeyCode::Down => {
             let len = app.visible_count();
             if len > 0 {
-                let next = app
-                    .list_state
-                    .selected()
-                    .map(|i| (i + 1).min(len - 1))
-                    .unwrap_or(0);
-                app.list_state.select(Some(next));
+                let cur = app.list_state.selected().unwrap_or(0);
+                app.list_state.select(Some((cur + 1).min(len - 1)));
                 app.detail_scroll = 0;
             }
         }
-
-        KeyCode::Up | KeyCode::Char('k') if !key.modifiers.contains(KeyModifiers::SHIFT) => {
+        KeyCode::Up => {
             let cur = app.list_state.selected().unwrap_or(0);
             app.list_state.select(Some(cur.saturating_sub(1)));
             app.detail_scroll = 0;
         }
+        KeyCode::Right => {
+            app.detail_scroll = app.detail_scroll.saturating_add(1);
+        }
+        KeyCode::Left => {
+            app.detail_scroll = app.detail_scroll.saturating_sub(1);
+        }
 
-        // Scroll detail pane (Shift+J / Shift+K)
+        // ── Vim-style list navigation ──────────────────────────────
+        KeyCode::Char('j') => {
+            let len = app.visible_count();
+            if len > 0 {
+                let cur = app.list_state.selected().unwrap_or(0);
+                app.list_state.select(Some((cur + 1).min(len - 1)));
+                app.detail_scroll = 0;
+            }
+        }
+        KeyCode::Char('k') => {
+            let cur = app.list_state.selected().unwrap_or(0);
+            app.list_state.select(Some(cur.saturating_sub(1)));
+            app.detail_scroll = 0;
+        }
         KeyCode::Char('J') => {
             app.detail_scroll = app.detail_scroll.saturating_add(1);
         }
@@ -219,39 +250,14 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
             app.detail_scroll = app.detail_scroll.saturating_sub(1);
         }
 
-        // Ctrl+D / Ctrl+U: scroll detail
-        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.detail_scroll = app.detail_scroll.saturating_add(5);
-        }
-        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
-            app.detail_scroll = app.detail_scroll.saturating_sub(5);
-        }
-
-        // Page up/down in list
-        KeyCode::PageDown => {
-            let len = app.visible_count();
-            if len > 0 {
-                let cur = app.list_state.selected().unwrap_or(0);
-                app.list_state
-                    .select(Some((cur + 10).min(len - 1)));
-                app.detail_scroll = 0;
-            }
-        }
-        KeyCode::PageUp => {
-            let cur = app.list_state.selected().unwrap_or(0);
-            app.list_state
-                .select(Some(cur.saturating_sub(10)));
-            app.detail_scroll = 0;
-        }
-
-        // Go to top / bottom
-        KeyCode::Char('g') => {
+        // ── Jump to top / bottom ───────────────────────────────────
+        KeyCode::Home => {
             if app.visible_count() > 0 {
                 app.list_state.select(Some(0));
                 app.detail_scroll = 0;
             }
         }
-        KeyCode::Char('G') => {
+        KeyCode::End => {
             let len = app.visible_count();
             if len > 0 {
                 app.list_state.select(Some(len - 1));
@@ -259,16 +265,46 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
             }
         }
 
-        KeyCode::Char('/') => {
-            app.mode = Mode::Filter;
-            app.filter.clear();
+        // ── Page up / down ─────────────────────────────────────────
+        KeyCode::PageDown => {
+            let len = app.visible_count();
+            if len > 0 {
+                let cur = app.list_state.selected().unwrap_or(0);
+                app.list_state.select(Some((cur + 10).min(len - 1)));
+                app.detail_scroll = 0;
+            }
+        }
+        KeyCode::PageUp => {
+            let cur = app.list_state.selected().unwrap_or(0);
+            app.list_state.select(Some(cur.saturating_sub(10)));
+            app.detail_scroll = 0;
         }
 
-        KeyCode::Char('?') => {
-            app.mode = Mode::Help;
-            app.help_scroll = 0;
+        // ── Back / cancel ──────────────────────────────────────────
+        KeyCode::Esc | KeyCode::Backspace => {
+            // Clear filter if active, otherwise do nothing.
+            if !app.filter.is_empty() {
+                app.filter.clear();
+                if app.visible_count() > 0 {
+                    app.list_state.select(Some(0));
+                }
+                app.detail_scroll = 0;
+            }
         }
 
+        // ── Delete ─────────────────────────────────────────────────
+        KeyCode::Delete => {
+            if app.selected_ticket().is_some() {
+                app.mode = Mode::ConfirmDelete;
+            }
+        }
+        KeyCode::Char('d') => {
+            if app.selected_ticket().is_some() {
+                app.mode = Mode::ConfirmDelete;
+            }
+        }
+
+        // ── Move ticket ────────────────────────────────────────────
         KeyCode::Char('m') => {
             if let Some(ticket) = app.selected_ticket().cloned() {
                 if let Some(next_status) = app.move_status(&ticket) {
@@ -290,10 +326,16 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
             }
         }
 
-        KeyCode::Char('d') => {
-            if app.selected_ticket().is_some() {
-                app.mode = Mode::ConfirmDelete;
-            }
+        // ── Filter ─────────────────────────────────────────────────
+        KeyCode::Char('/') => {
+            app.mode = Mode::Filter;
+            app.filter.clear();
+        }
+
+        // ── Help ───────────────────────────────────────────────────
+        KeyCode::Char('?') => {
+            app.mode = Mode::Help;
+            app.help_scroll = 0;
         }
 
         _ => {}
@@ -303,12 +345,7 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
 
 fn handle_filter(app: &mut App, key: KeyEvent) -> bool {
     match key.code {
-        KeyCode::Esc => {
-            app.mode = Mode::Normal;
-            if app.filter.is_empty() && app.visible_count() > 0 {
-                app.list_state.select(Some(0));
-            }
-        }
+        // Confirm filter.
         KeyCode::Enter => {
             app.mode = Mode::Normal;
             app.detail_scroll = 0;
@@ -316,9 +353,20 @@ fn handle_filter(app: &mut App, key: KeyEvent) -> bool {
                 app.list_state.select(Some(0));
             }
         }
+        // Cancel filter.
+        KeyCode::Esc => {
+            app.mode = Mode::Normal;
+            app.filter.clear();
+            if app.visible_count() > 0 {
+                app.list_state.select(Some(0));
+            }
+            app.detail_scroll = 0;
+        }
+        // Erase last char.
         KeyCode::Backspace => {
             app.filter.pop();
         }
+        // Type a character.
         KeyCode::Char(c) => {
             app.filter.push(c);
         }
@@ -329,7 +377,8 @@ fn handle_filter(app: &mut App, key: KeyEvent) -> bool {
 
 fn handle_confirm_delete(app: &mut App, key: KeyEvent) -> bool {
     match key.code {
-        KeyCode::Char('y') | KeyCode::Char('Y') => {
+        // Confirm.
+        KeyCode::Enter | KeyCode::Char('y') | KeyCode::Char('Y') => {
             if let Some(ticket) = app.selected_ticket().cloned() {
                 if std::fs::remove_file(&ticket.path).is_ok() {
                     let _ = app.db.delete_ticket(&ticket.id, &app.branch);
@@ -341,6 +390,7 @@ fn handle_confirm_delete(app: &mut App, key: KeyEvent) -> bool {
             }
             app.mode = Mode::Normal;
         }
+        // Cancel.
         _ => {
             app.mode = Mode::Normal;
         }
@@ -350,19 +400,21 @@ fn handle_confirm_delete(app: &mut App, key: KeyEvent) -> bool {
 
 fn handle_help(app: &mut App, key: KeyEvent) -> bool {
     match key.code {
+        // Close help.
         KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter => {
             app.mode = Mode::Normal;
         }
-        KeyCode::Down | KeyCode::Char('j') => {
+        // Scroll help.
+        KeyCode::Down => {
             app.help_scroll = app.help_scroll.saturating_add(1);
         }
-        KeyCode::Up | KeyCode::Char('k') => {
+        KeyCode::Up => {
             app.help_scroll = app.help_scroll.saturating_sub(1);
         }
-        KeyCode::PageDown | KeyCode::Char('d') => {
+        KeyCode::PageDown => {
             app.help_scroll = app.help_scroll.saturating_add(10);
         }
-        KeyCode::PageUp | KeyCode::Char('u') => {
+        KeyCode::PageUp => {
             app.help_scroll = app.help_scroll.saturating_sub(10);
         }
         _ => {}
@@ -707,15 +759,15 @@ fn footer_normal(app: &App) -> Line<'static> {
     let bright = Style::default().fg(Color::White);
 
     parts.push(Span::styled(" ", dim));
-    parts.push(Span::styled("j/k", bright));
+    parts.push(Span::styled("↑↓", bright));
     parts.push(Span::styled(" nav  ", dim));
-    parts.push(Span::styled("g/G", bright));
+    parts.push(Span::styled("Home/End", bright));
     parts.push(Span::styled(" top/bot  ", dim));
     parts.push(Span::styled("/", bright));
     parts.push(Span::styled(" filter  ", dim));
     parts.push(Span::styled("m", bright));
     parts.push(Span::styled(" move  ", dim));
-    parts.push(Span::styled("d", bright));
+    parts.push(Span::styled("Del", bright));
     parts.push(Span::styled(" delete  ", dim));
     parts.push(Span::styled("?", bright));
     parts.push(Span::styled(" help  ", dim));
@@ -753,7 +805,7 @@ fn render_confirm_delete(f: &mut Frame, app: &App) {
         Line::from(format!("  {ticket}")),
         Line::from(""),
         Line::from(Span::styled(
-            "  [y] confirm    [any other key] cancel",
+            "  [y / Enter] confirm    [any other key] cancel",
             Style::default().add_modifier(Modifier::DIM),
         )),
     ];
@@ -779,17 +831,17 @@ fn render_help(f: &mut Frame, app: &App) {
         )),
         Line::from(""),
         Line::from("  Navigation"),
-        Line::from("    j / ↓           move down"),
-        Line::from("    k / ↑           move up"),
-        Line::from("    PgDn / PgUp     page down / up"),
-        Line::from("    g / G           go to top / bottom"),
-        Line::from(""),
-        Line::from("  Detail Pane Scrolling"),
-        Line::from("    Ctrl+D / Ctrl+U scroll detail down / up"),
+        Line::from("    ↑↓ / j k        move up / down"),
+        Line::from("    ←→              scroll detail pane"),
+        Line::from("    Home / End      go to top / bottom"),
+        Line::from("    PgUp / PgDn     page up / down"),
+        Line::from("    Ctrl+↑↓         scroll detail by page"),
         Line::from(""),
         Line::from("  Actions"),
+        Line::from("    Enter           confirm / apply filter"),
         Line::from("    m               move ticket (cycle status)"),
-        Line::from("    d               delete ticket (with confirmation)"),
+        Line::from("    Delete / d      delete ticket (asks to confirm)"),
+        Line::from("    Backspace / Esc clear filter"),
         Line::from(""),
         Line::from("  Filter & Help"),
         Line::from("    /               filter by id, title, or status"),
@@ -798,7 +850,7 @@ fn render_help(f: &mut Frame, app: &App) {
         Line::from("    ?               this help screen"),
         Line::from(""),
         Line::from("  Quit"),
-        Line::from("    q / Esc         quit"),
+        Line::from("    q               quit"),
     ];
 
     let popup = Paragraph::new(help_text)
