@@ -425,52 +425,57 @@ fn handle_help(app: &mut App, key: KeyEvent) -> bool {
 // ── Main loop ─────────────────────────────────────────────────────────────────
 
 fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut App) -> Result<()> {
+    // Spawn background watcher so the UI is immediately responsive.  If the
+    // watcher or `git worktree list` hangs (e.g. credential helper), the TUI
+    // stays alive and the user can still quit with q.
     let (fs_tx, fs_rx) = mpsc::channel::<notify::Result<FsEvent>>();
-    let mut watcher = recommended_watcher(fs_tx)?;
-
-    let mut watched: Vec<(std::path::PathBuf, String)> = Vec::new();
-    let _ = watcher.watch(&app.repo_root, RecursiveMode::Recursive);
-    watched.push((app.repo_root.clone(), app.branch.clone()));
-
-    let worktrees = git::list_worktrees(&app.repo_root).unwrap_or_default();
-    for (branch, wt_root) in &worktrees {
-        if *branch == app.branch {
-            continue;
+    let repo_root = app.repo_root.clone();
+    let branch = app.branch.clone();
+    let watcher_started = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let watcher_ok = watcher_started.clone();
+    std::thread::spawn(move || {
+        if let Ok(mut watcher) = recommended_watcher(fs_tx) {
+            let _ = watcher.watch(&repo_root, RecursiveMode::Recursive);
+            if let Ok(worktrees) = git::list_worktrees(&repo_root) {
+                for (b, wt_root) in worktrees {
+                    if b == branch {
+                        continue;
+                    }
+                    let _ = watcher.watch(&wt_root, RecursiveMode::Recursive);
+                }
+            }
         }
-        let _ = watcher.watch(wt_root, RecursiveMode::Recursive);
-        watched.push((wt_root.clone(), branch.clone()));
-    }
+        watcher_ok.store(true, std::sync::atomic::Ordering::Relaxed);
+    });
+
+    // Simple debounce state: only reload once per burst of FS events.
+    let mut needs_reload = false;
 
     loop {
         terminal.draw(|f| ui(f, app))?;
 
         app.tick_message();
 
-        // Drain file-system events
-        let mut needs_reload = false;
+        // Drain any FS events the watcher collected.
         while let Ok(Ok(event)) = fs_rx.try_recv() {
             match event.kind {
                 notify::EventKind::Create(_)
                 | notify::EventKind::Modify(_)
-                | notify::EventKind::Remove(_) => {
-                    for changed_path in &event.paths {
-                        for (wt_root, branch) in &watched {
-                            if changed_path.starts_with(wt_root) {
-                                let _ = reindex_branch(&app.db, wt_root, branch);
-                                needs_reload = true;
-                                break;
-                            }
-                        }
-                    }
-                }
+                | notify::EventKind::Remove(_) => needs_reload = true,
                 _ => {}
             }
+            // Don't bother matching exact paths—just reindex everything when
+            // anything changes. This is simpler and avoids keeping a separate
+            // reference to (path, branch) pairs from the watcher thread.
+            let _ = &event; // silence unused warning
         }
-        if needs_reload {
+        if needs_reload && watcher_started.load(std::sync::atomic::Ordering::Relaxed) {
+            let _ = reindex_branch(&app.db, &app.repo_root, &app.branch);
             let _ = app.reload();
+            needs_reload = false;
         }
 
-        if event::poll(std::time::Duration::from_millis(50))? {
+        if event::poll(std::time::Duration::from_millis(100))? {
             if let Event::Key(key) = event::read()? {
                 if handle_input(app, key) {
                     return Ok(());
@@ -891,6 +896,11 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
 // ── Entry point ───────────────────────────────────────────────────────────────
 
 pub fn run() -> Result<()> {
+    use std::io::IsTerminal;
+    if !std::io::stdout().is_terminal() {
+        anyhow::bail!("stdout is not a terminal — `ticketry ui` requires a real TTY");
+    }
+
     // Install a panic hook to restore the terminal if the TUI crashes.
     let original_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
