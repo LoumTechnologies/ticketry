@@ -3,48 +3,69 @@
 /// Layout:
 ///   Left pane  — ticket list (filterable)
 ///   Right pane — ticket detail / description
+///   Footer     — keybinding hints (context-sensitive)
 ///
 /// Keys:
-///   j/k or ↑/↓  — navigate list
-///   Enter        — select / expand
-///   n            — new ticket (opens $EDITOR)
-///   e            — edit selected ticket
-///   m            — move ticket (cycle status)
-///   d            — delete ticket (with confirmation)
-///   /            — filter by text
-///   q            — quit
+///   j / ↓       — next ticket
+///   k / ↑       — prev ticket
+///   J / Ctrl+D  — scroll detail down
+///   K / Ctrl+U  — scroll detail up
+///   g           — go to top of list
+///   G           — go to bottom of list
+///   Enter       — select / expand
+///   m           — move ticket (cycle status)
+///   d           — delete ticket (with confirmation)
+///   /           — filter tickets by title/id/status
+///   ?           — show help
+///   q / Esc     — quit
 use anyhow::Result;
 use crossterm::{
-    event::{self, Event, KeyCode, KeyModifiers},
+    cursor,
+    event::{self, Event, KeyCode, KeyEvent, KeyModifiers},
     execute,
     terminal::{disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen},
 };
 use notify::{recommended_watcher, Event as FsEvent, RecursiveMode, Watcher};
 use ratatui::{
-    layout::{Constraint, Direction, Layout},
+    layout::{Constraint, Direction, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, Borders, List, ListItem, ListState, Paragraph},
-    Terminal,
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
+    Frame, Terminal,
 };
 use std::collections::HashMap;
 use std::sync::mpsc;
 use ticketry_core::{git, parser, reindex_branch, Config, Database, Ticket, TicketFilter};
 
+// ── Application state ─────────────────────────────────────────────────────────
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Normal,
+    Filter,
+    ConfirmDelete,
+    Help,
+}
+
 struct App {
     tickets: Vec<Ticket>,
     list_state: ListState,
+    detail_scroll: u16,
     config: Config,
     db: Database,
     branch: String,
     repo_root: std::path::PathBuf,
     filter: String,
-    filter_active: bool,
+    mode: Mode,
     message: String,
+    message_ttl: u8, // ticks until the message auto-clears
     cycle_ids: std::collections::HashSet<String>,
     divergent_ids: std::collections::HashSet<String>,
     branch_states: HashMap<String, Vec<(String, String)>>,
+    help_scroll: u16,
 }
+
+const MESSAGE_TTL: u8 = 40; // ~10 s at 250ms poll
 
 impl App {
     fn open() -> Result<Self> {
@@ -57,23 +78,40 @@ impl App {
         let mut app = Self {
             tickets: vec![],
             list_state: ListState::default(),
+            detail_scroll: 0,
             config,
             db,
             branch,
             repo_root,
             filter: String::new(),
-            filter_active: false,
+            mode: Mode::Normal,
             message: String::new(),
+            message_ttl: 0,
             cycle_ids: std::collections::HashSet::new(),
             divergent_ids: std::collections::HashSet::new(),
             branch_states: HashMap::new(),
+            help_scroll: 0,
         };
         if let Err(e) = ticketry_core::reindex_branch(&app.db, &app.repo_root, &app.branch) {
-            app.message = format!("⚠ reindex failed: {e}");
+            app.set_message(&format!("⚠ reindex failed: {e}"));
         }
         ticketry_web::start_background();
         app.reload()?;
         Ok(app)
+    }
+
+    fn set_message(&mut self, msg: &str) {
+        self.message = msg.to_string();
+        self.message_ttl = MESSAGE_TTL;
+    }
+
+    fn tick_message(&mut self) {
+        if self.message_ttl > 0 {
+            self.message_ttl -= 1;
+            if self.message_ttl == 0 {
+                self.message.clear();
+            }
+        }
     }
 
     fn reload(&mut self) -> Result<()> {
@@ -96,11 +134,15 @@ impl App {
         } else if self.list_state.selected().is_none() {
             self.list_state.select(Some(0));
         }
+        // Reset detail scroll on reload to avoid showing off-screen content
+        self.detail_scroll = 0;
         Ok(())
     }
 
     fn selected_ticket(&self) -> Option<&Ticket> {
-        self.list_state.selected().and_then(|i| self.tickets.get(i))
+        self.list_state
+            .selected()
+            .and_then(|i| self.visible_tickets().get(i).copied())
     }
 
     fn visible_tickets(&self) -> Vec<&Ticket> {
@@ -118,14 +160,222 @@ impl App {
                 .collect()
         }
     }
+
+    fn visible_count(&self) -> usize {
+        self.visible_tickets().len()
+    }
+
+    fn move_status(&self, ticket: &Ticket) -> Option<&str> {
+        let statuses = &self.config.statuses.list;
+        let cur_idx = statuses.iter().position(|s| s == &ticket.status)?;
+        Some(&statuses[(cur_idx + 1) % statuses.len()])
+    }
 }
 
+// ── Key dispatch ──────────────────────────────────────────────────────────────
+
+fn handle_input(app: &mut App, key: KeyEvent) -> bool {
+    // Ctrl-C always quits
+    if key.code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL) {
+        return true;
+    }
+
+    match app.mode {
+        Mode::Normal => handle_normal(app, key),
+        Mode::Filter => handle_filter(app, key),
+        Mode::ConfirmDelete => handle_confirm_delete(app, key),
+        Mode::Help => handle_help(app, key),
+    }
+}
+
+fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Char('q') | KeyCode::Esc => return true,
+
+        KeyCode::Down | KeyCode::Char('j') if !key.modifiers.contains(KeyModifiers::SHIFT) => {
+            let len = app.visible_count();
+            if len > 0 {
+                let next = app
+                    .list_state
+                    .selected()
+                    .map(|i| (i + 1).min(len - 1))
+                    .unwrap_or(0);
+                app.list_state.select(Some(next));
+                app.detail_scroll = 0;
+            }
+        }
+
+        KeyCode::Up | KeyCode::Char('k') if !key.modifiers.contains(KeyModifiers::SHIFT) => {
+            let cur = app.list_state.selected().unwrap_or(0);
+            app.list_state.select(Some(cur.saturating_sub(1)));
+            app.detail_scroll = 0;
+        }
+
+        // Scroll detail pane (Shift+J / Shift+K)
+        KeyCode::Char('J') => {
+            app.detail_scroll = app.detail_scroll.saturating_add(1);
+        }
+        KeyCode::Char('K') => {
+            app.detail_scroll = app.detail_scroll.saturating_sub(1);
+        }
+
+        // Ctrl+D / Ctrl+U: scroll detail
+        KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.detail_scroll = app.detail_scroll.saturating_add(5);
+        }
+        KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+            app.detail_scroll = app.detail_scroll.saturating_sub(5);
+        }
+
+        // Page up/down in list
+        KeyCode::PageDown => {
+            let len = app.visible_count();
+            if len > 0 {
+                let cur = app.list_state.selected().unwrap_or(0);
+                app.list_state
+                    .select(Some((cur + 10).min(len - 1)));
+                app.detail_scroll = 0;
+            }
+        }
+        KeyCode::PageUp => {
+            let cur = app.list_state.selected().unwrap_or(0);
+            app.list_state
+                .select(Some(cur.saturating_sub(10)));
+            app.detail_scroll = 0;
+        }
+
+        // Go to top / bottom
+        KeyCode::Char('g') => {
+            if app.visible_count() > 0 {
+                app.list_state.select(Some(0));
+                app.detail_scroll = 0;
+            }
+        }
+        KeyCode::Char('G') => {
+            let len = app.visible_count();
+            if len > 0 {
+                app.list_state.select(Some(len - 1));
+                app.detail_scroll = 0;
+            }
+        }
+
+        KeyCode::Char('/') => {
+            app.mode = Mode::Filter;
+            app.filter.clear();
+        }
+
+        KeyCode::Char('?') => {
+            app.mode = Mode::Help;
+            app.help_scroll = 0;
+        }
+
+        KeyCode::Char('m') => {
+            if let Some(ticket) = app.selected_ticket().cloned() {
+                if let Some(next_status) = app.move_status(&ticket) {
+                    let next_status = next_status.to_string();
+                    if parser::set_status_in_frontmatter(&ticket.path, &next_status).is_ok() {
+                        if let Ok(updated) =
+                            parser::parse_ticket_file(&ticket.path, &app.branch)
+                        {
+                            let _ = app.db.upsert_ticket(&updated);
+                        }
+                        app.set_message(&format!(
+                            "Moved {} → {}",
+                            ticket.id, next_status
+                        ));
+                        app.detail_scroll = 0;
+                    }
+                    let _ = app.reload();
+                }
+            }
+        }
+
+        KeyCode::Char('d') => {
+            if app.selected_ticket().is_some() {
+                app.mode = Mode::ConfirmDelete;
+            }
+        }
+
+        _ => {}
+    }
+    false
+}
+
+fn handle_filter(app: &mut App, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Esc => {
+            app.mode = Mode::Normal;
+            if app.filter.is_empty() && app.visible_count() > 0 {
+                app.list_state.select(Some(0));
+            }
+        }
+        KeyCode::Enter => {
+            app.mode = Mode::Normal;
+            app.detail_scroll = 0;
+            if app.visible_count() > 0 {
+                app.list_state.select(Some(0));
+            }
+        }
+        KeyCode::Backspace => {
+            app.filter.pop();
+        }
+        KeyCode::Char(c) => {
+            app.filter.push(c);
+        }
+        _ => {}
+    }
+    false
+}
+
+fn handle_confirm_delete(app: &mut App, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Char('y') | KeyCode::Char('Y') => {
+            if let Some(ticket) = app.selected_ticket().cloned() {
+                if std::fs::remove_file(&ticket.path).is_ok() {
+                    let _ = app.db.delete_ticket(&ticket.id, &app.branch);
+                    app.set_message(&format!("Deleted {}", ticket.id));
+                    let _ = app.reload();
+                } else {
+                    app.set_message(&format!("Failed to delete {}", ticket.id));
+                }
+            }
+            app.mode = Mode::Normal;
+        }
+        _ => {
+            app.mode = Mode::Normal;
+        }
+    }
+    false
+}
+
+fn handle_help(app: &mut App, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter => {
+            app.mode = Mode::Normal;
+        }
+        KeyCode::Down | KeyCode::Char('j') => {
+            app.help_scroll = app.help_scroll.saturating_add(1);
+        }
+        KeyCode::Up | KeyCode::Char('k') => {
+            app.help_scroll = app.help_scroll.saturating_sub(1);
+        }
+        KeyCode::PageDown | KeyCode::Char('d') => {
+            app.help_scroll = app.help_scroll.saturating_add(10);
+        }
+        KeyCode::PageUp | KeyCode::Char('u') => {
+            app.help_scroll = app.help_scroll.saturating_sub(10);
+        }
+        _ => {}
+    }
+    false
+}
+
+// ── Main loop ─────────────────────────────────────────────────────────────────
+
 fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut App) -> Result<()> {
-    // Watch the whole repo root for ticket file changes.
     let (fs_tx, fs_rx) = mpsc::channel::<notify::Result<FsEvent>>();
     let mut watcher = recommended_watcher(fs_tx)?;
 
-    // Collect (repo_root, branch) pairs for every active worktree.
     let mut watched: Vec<(std::path::PathBuf, String)> = Vec::new();
     let _ = watcher.watch(&app.repo_root, RecursiveMode::Recursive);
     watched.push((app.repo_root.clone(), app.branch.clone()));
@@ -142,7 +392,9 @@ fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut Ap
     loop {
         terminal.draw(|f| ui(f, app))?;
 
-        // Drain FS events and re-index any affected worktree.
+        app.tick_message();
+
+        // Drain file-system events
         let mut needs_reload = false;
         while let Ok(Ok(event)) = fs_rx.try_recv() {
             match event.kind {
@@ -166,102 +418,46 @@ fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut Ap
             let _ = app.reload();
         }
 
-        if event::poll(std::time::Duration::from_millis(250))? {
+        if event::poll(std::time::Duration::from_millis(50))? {
             if let Event::Key(key) = event::read()? {
-                app.message.clear();
-
-                if app.filter_active {
-                    match key.code {
-                        KeyCode::Esc | KeyCode::Enter => {
-                            app.filter_active = false;
-                        }
-                        KeyCode::Backspace => {
-                            app.filter.pop();
-                        }
-                        KeyCode::Char(c) => {
-                            app.filter.push(c);
-                        }
-                        _ => {}
-                    }
-                    continue;
-                }
-
-                if key.code == KeyCode::Char('c')
-                    && key.modifiers.contains(KeyModifiers::CONTROL)
-                {
+                if handle_input(app, key) {
                     return Ok(());
-                }
-
-                match key.code {
-                    KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
-
-                    KeyCode::Down | KeyCode::Char('j') => {
-                        let visible = app.visible_tickets().len();
-                        if visible > 0 {
-                            let next = app
-                                .list_state
-                                .selected()
-                                .map(|i| (i + 1).min(visible - 1))
-                                .unwrap_or(0);
-                            app.list_state.select(Some(next));
-                        }
-                    }
-
-                    KeyCode::Up | KeyCode::Char('k') => {
-                        let cur = app.list_state.selected().unwrap_or(0);
-                        app.list_state.select(Some(cur.saturating_sub(1)));
-                    }
-
-                    KeyCode::Char('/') => {
-                        app.filter_active = true;
-                        app.filter.clear();
-                    }
-
-                    KeyCode::Char('m') => {
-                        if let Some(ticket) = app.selected_ticket().cloned() {
-                            let statuses = &app.config.statuses.list;
-                            let cur_idx = statuses
-                                .iter()
-                                .position(|s| s == &ticket.status)
-                                .unwrap_or(0);
-                            let next_status = &statuses[(cur_idx + 1) % statuses.len()];
-                            if parser::set_status_in_frontmatter(&ticket.path, next_status).is_ok() {
-                                if let Ok(updated) = parser::parse_ticket_file(
-                                    &ticket.path,
-                                    &app.branch,
-                                ) {
-                                    let _ = app.db.upsert_ticket(&updated);
-                                }
-                                app.message = format!("Moved {} → {next_status}", ticket.id);
-                            }
-                            let _ = app.reload();
-                        }
-                    }
-
-                    KeyCode::Char('d') => {
-                        if let Some(ticket) = app.selected_ticket().cloned() {
-                            if std::fs::remove_file(&ticket.path).is_ok() {
-                                let _ = app.db.delete_ticket(&ticket.id, &app.branch);
-                                app.message = format!("Deleted {}", ticket.id);
-                                let _ = app.reload();
-                            }
-                        }
-                    }
-
-                    _ => {}
                 }
             }
         }
     }
 }
 
-fn ui(f: &mut ratatui::Frame, app: &App) {
-    let chunks = Layout::default()
-        .direction(Direction::Horizontal)
-        .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
+// ── Rendering ─────────────────────────────────────────────────────────────────
+
+fn ui(f: &mut Frame, app: &App) {
+    let main_chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([Constraint::Min(1), Constraint::Length(1)])
         .split(f.size());
 
-    // ── Left: ticket list ────────────────────────────────────────────────
+    // ── Panes ─────────────────────────────────────────────────────────────
+    let panes = Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([Constraint::Percentage(35), Constraint::Percentage(65)])
+        .split(main_chunks[0]);
+
+    render_list(f, panes[0], app);
+    render_detail(f, panes[1], app);
+    render_footer(f, main_chunks[1], app);
+
+    // ── Modal overlays ────────────────────────────────────────────────────
+    if app.mode == Mode::ConfirmDelete {
+        render_confirm_delete(f, app);
+    }
+    if app.mode == Mode::Help {
+        render_help(f, app);
+    }
+}
+
+// ── Left pane: ticket list ────────────────────────────────────────────────────
+
+fn render_list(f: &mut Frame, area: Rect, app: &App) {
     let visible = app.visible_tickets();
     let items: Vec<ListItem> = visible
         .iter()
@@ -275,15 +471,20 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
             };
             let indent = if t.parent_id.is_some() { "  └ " } else { "" };
             let prefix = if t.is_milestone { "◆ " } else { "" };
-            let cycle_marker = if app.cycle_ids.contains(&t.id) { "⚠ " } else { "" };
-            let divergent_marker = if app.divergent_ids.contains(&t.id) { "≠ " } else { "" };
+            let cycle_marker = if app.cycle_ids.contains(&t.id) {
+                "⚠ "
+            } else {
+                ""
+            };
+            let divergent_marker = if app.divergent_ids.contains(&t.id) {
+                "≠ "
+            } else {
+                ""
+            };
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
                 Span::raw(prefix),
-                Span::styled(
-                    format!("{:<20}", t.id),
-                    Style::default().fg(Color::Cyan),
-                ),
+                Span::styled(format!("{:<20}", t.id), Style::default().fg(Color::Cyan)),
                 Span::styled(
                     format!("[{:^11}]", t.status),
                     Style::default().fg(status_color),
@@ -295,16 +496,21 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
         })
         .collect();
 
-    let filter_label = if app.filter_active {
-        format!(" Filter: {}█ ", app.filter)
-    } else if !app.filter.is_empty() {
-        format!(" Filter: {} ", app.filter)
-    } else {
-        format!(" {} — {}  http://localhost:{} ", app.branch, visible.len(), ticketry_web::PORT)
+    let title = match app.mode {
+        Mode::Filter => format!(" Filter: {}█ ", app.filter),
+        _ if !app.filter.is_empty() => {
+            format!(" {} — {} (filtered) ", app.branch, visible.len())
+        }
+        _ => format!(
+            " {} — {}    http://localhost:{} ",
+            app.branch,
+            visible.len(),
+            ticketry_web::PORT
+        ),
     };
 
     let list = List::new(items)
-        .block(Block::default().borders(Borders::ALL).title(filter_label))
+        .block(Block::default().borders(Borders::ALL).title(title))
         .highlight_style(
             Style::default()
                 .bg(Color::DarkGray)
@@ -312,93 +518,336 @@ fn ui(f: &mut ratatui::Frame, app: &App) {
         );
 
     let mut state = app.list_state.clone();
-    f.render_stateful_widget(list, chunks[0], &mut state);
-
-    // ── Right: ticket detail ──────────────────────────────────────────────
-    let detail = if let Some(t) = app
-        .list_state
-        .selected()
-        .and_then(|i| visible.get(i).copied())
-    {
-        let mut lines = vec![
-            Line::from(vec![
-                Span::styled(t.id.clone(), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
-                Span::raw(format!("  {}", t.title)),
-            ]),
-            Line::from(""),
-            Line::from(format!("Status:    {}", t.status)),
-            Line::from(vec![
-                Span::styled("File:      ", Style::default().add_modifier(Modifier::DIM)),
-                Span::raw(t.path.display().to_string()),
-            ]),
-        ];
-        if let Some(ref a) = t.assignee {
-            lines.push(Line::from(format!("Assignee:  {a}")));
-        }
-        if let Some(ref p) = t.priority {
-            lines.push(Line::from(format!("Priority:  {p}")));
-        }
-        if !t.labels.is_empty() {
-            lines.push(Line::from(format!("Labels:    {}", t.labels.join(", "))));
-        }
-        if !t.milestones.is_empty() {
-            lines.push(Line::from(format!("Milestones: {}", t.milestones.join(", "))));
-        }
-        if !t.depends_on.is_empty() {
-            lines.push(Line::from(format!("Depends on: {}", t.depends_on.join(", "))));
-        }
-        if app.cycle_ids.contains(&t.id) {
-            lines.push(Line::from(""));
-            lines.push(Line::from(vec![
-                Span::styled(
-                    "⚠ Circular dependency detected",
-                    Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-                ),
-            ]));
-        }
-        if let Some(states) = app.branch_states.get(&t.id) {
-            lines.push(Line::from(""));
-            lines.push(Line::from(vec![
-                Span::styled("Branch States:", Style::default().add_modifier(Modifier::BOLD)),
-            ]));
-            for (b, s) in states {
-                let is_current = b == &app.branch;
-                let label = if is_current {
-                    format!("  {b}: {s}  ◀ current")
-                } else {
-                    format!("  {b}: {s}")
-                };
-                lines.push(Line::from(vec![
-                    Span::styled(label, Style::default().fg(Color::Magenta)),
-                ]));
-            }
-        }
-        if !t.description.is_empty() {
-            lines.push(Line::from(""));
-            for ln in t.description.lines() {
-                lines.push(Line::from(ln.to_string()));
-            }
-        }
-        if !app.message.is_empty() {
-            lines.push(Line::from(""));
-            lines.push(Line::from(Span::styled(
-                app.message.clone(),
-                Style::default().fg(Color::Green),
-            )));
-        }
-        lines
-    } else {
-        vec![Line::from("No ticket selected.")]
-    };
-
-    let detail_widget = Paragraph::new(detail)
-        .block(Block::default().borders(Borders::ALL).title(" Detail "))
-        .wrap(ratatui::widgets::Wrap { trim: false });
-
-    f.render_widget(detail_widget, chunks[1]);
+    f.render_stateful_widget(list, area, &mut state);
 }
 
+// ── Right pane: ticket detail ─────────────────────────────────────────────────
+
+fn render_detail(f: &mut Frame, area: Rect, app: &App) {
+    let detail_lines = detail_lines(app);
+    let line_count = detail_lines.len() as u16;
+
+    let title = if let Some(t) = app.selected_ticket() {
+        format!(" {} ", t.id)
+    } else {
+        " Detail ".to_string()
+    };
+
+    let detail = Paragraph::new(detail_lines)
+        .block(Block::default().borders(Borders::ALL).title(title))
+        .wrap(Wrap { trim: false })
+        .scroll((app.detail_scroll, 0));
+
+    f.render_widget(detail, area);
+
+    // Scroll indicator
+    let inner_height = area.height.saturating_sub(2); // minus borders
+    if line_count > inner_height && inner_height > 0 {
+        let max_scroll = line_count.saturating_sub(inner_height);
+        let pct = if max_scroll == 0 {
+            0
+        } else {
+            (app.detail_scroll as u64 * 100 / max_scroll as u64).min(100)
+        };
+        let indicator = format!(" {pct}% ");
+        let ilen = indicator.len() as u16;
+        let x = area.x + area.width.saturating_sub(ilen + 1);
+        let y = area.y + area.height.saturating_sub(1);
+        f.render_widget(
+            Paragraph::new(Span::styled(
+                indicator,
+                Style::default().bg(Color::DarkGray).fg(Color::Gray),
+            )),
+            Rect::new(x, y, ilen, 1),
+        );
+    }
+}
+
+fn detail_lines(app: &App) -> Vec<Line<'_>> {
+    let Some(t) = app.selected_ticket() else {
+        return vec![Line::from("No ticket selected.")];
+    };
+
+    let mut lines = vec![
+        Line::from(vec![
+            Span::styled(
+                t.id.clone(),
+                Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            ),
+            Span::raw(format!("  {}", t.title)),
+        ]),
+        Line::from(""),
+    ];
+
+    // Status with color
+    let status_color = match t.status.as_str() {
+        "done" => Color::Green,
+        "in-progress" => Color::Yellow,
+        "blocked" => Color::Red,
+        "draft" => Color::DarkGray,
+        _ => Color::Gray,
+    };
+    lines.push(Line::from(vec![
+        Span::raw("Status:    "),
+        Span::styled(&t.status, Style::default().fg(status_color)),
+    ]));
+
+    lines.push(Line::from(vec![
+        Span::styled("File:      ", Style::default().add_modifier(Modifier::DIM)),
+        Span::raw(t.path.display().to_string()),
+    ]));
+
+    if let Some(ref a) = t.assignee {
+        lines.push(Line::from(format!("Assignee:  {a}")));
+    }
+    if let Some(ref p) = t.priority {
+        lines.push(Line::from(format!("Priority:  {p}")));
+    }
+    if !t.labels.is_empty() {
+        lines.push(Line::from(format!("Labels:    {}", t.labels.join(", "))));
+    }
+    if !t.milestones.is_empty() {
+        lines.push(Line::from(format!(
+            "Milestones: {}",
+            t.milestones.join(", ")
+        )));
+    }
+    if !t.depends_on.is_empty() {
+        lines.push(Line::from(format!(
+            "Depends on: {}",
+            t.depends_on.join(", ")
+        )));
+    }
+
+    // Cycle warning
+    if app.cycle_ids.contains(&t.id) {
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![Span::styled(
+            "⚠ Circular dependency detected",
+            Style::default()
+                .fg(Color::Red)
+                .add_modifier(Modifier::BOLD),
+        )]));
+    }
+
+    // Divergent branch states
+    if let Some(states) = app.branch_states.get(&t.id) {
+        lines.push(Line::from(""));
+        lines.push(Line::from(vec![Span::styled(
+            "Branch States:",
+            Style::default().add_modifier(Modifier::BOLD),
+        )]));
+        for (b, s) in states {
+            let is_current = b == &app.branch;
+            let label = if is_current {
+                format!("  {b}: {s}  ◀ current")
+            } else {
+                format!("  {b}: {s}")
+            };
+            lines.push(Line::from(vec![Span::styled(
+                label,
+                Style::default().fg(Color::Magenta),
+            )]));
+        }
+    }
+
+    // Description
+    if !t.description.is_empty() {
+        lines.push(Line::from(""));
+        for ln in t.description.lines() {
+            lines.push(Line::from(ln.to_string()));
+        }
+    }
+
+    // Status message at bottom
+    if !app.message.is_empty() {
+        lines.push(Line::from(""));
+        lines.push(Line::from(Span::styled(
+            app.message.clone(),
+            Style::default().fg(Color::Green),
+        )));
+    }
+
+    lines
+}
+
+// ── Footer ────────────────────────────────────────────────────────────────────
+
+fn render_footer(f: &mut Frame, area: Rect, app: &App) {
+    let line = match app.mode {
+        Mode::Normal => footer_normal(app),
+        Mode::Filter => Line::from(Span::styled(
+            format!(" FILTER: type to filter, Enter to apply, Esc to cancel  ▏{}█ ", app.filter),
+            Style::default().bg(Color::Yellow).fg(Color::Black),
+        )),
+        Mode::ConfirmDelete => Line::from(Span::styled(
+            " DELETE: press y to confirm, any other key to cancel ",
+            Style::default().bg(Color::Red).fg(Color::White),
+        )),
+        Mode::Help => Line::from(Span::styled(
+            " HELP: j/k ↑↓ scroll  q/Esc/Enter close ",
+            Style::default().bg(Color::Blue).fg(Color::White),
+        )),
+    };
+
+    let footer = Paragraph::new(line).style(
+        Style::default()
+            .bg(Color::Rgb(30, 30, 30))
+            .fg(Color::Gray),
+    );
+    f.render_widget(footer, area);
+}
+
+fn footer_normal(app: &App) -> Line<'static> {
+    let mut parts: Vec<Span> = Vec::new();
+
+    let dim = Style::default().fg(Color::DarkGray);
+    let bright = Style::default().fg(Color::White);
+
+    parts.push(Span::styled(" ", dim));
+    parts.push(Span::styled("j/k", bright));
+    parts.push(Span::styled(" nav  ", dim));
+    parts.push(Span::styled("g/G", bright));
+    parts.push(Span::styled(" top/bot  ", dim));
+    parts.push(Span::styled("/", bright));
+    parts.push(Span::styled(" filter  ", dim));
+    parts.push(Span::styled("m", bright));
+    parts.push(Span::styled(" move  ", dim));
+    parts.push(Span::styled("d", bright));
+    parts.push(Span::styled(" delete  ", dim));
+    parts.push(Span::styled("?", bright));
+    parts.push(Span::styled(" help  ", dim));
+    parts.push(Span::styled("q", bright));
+    parts.push(Span::styled(" quit ", dim));
+
+    let selected = app.selected_ticket();
+    if let Some(t) = selected {
+        if let Some(next_status) = app.move_status(t) {
+            parts.push(Span::styled("│ ", dim));
+            parts.push(Span::styled(format!("m → {next_status}"), dim));
+        }
+    }
+
+    Line::from(parts)
+}
+
+// ── Confirm-delete modal ──────────────────────────────────────────────────────
+
+fn render_confirm_delete(f: &mut Frame, app: &App) {
+    let ticket = app
+        .selected_ticket()
+        .map(|t| format!("{} — {}", t.id, t.title))
+        .unwrap_or_else(|| "unknown".to_string());
+
+    let text = vec![
+        Line::from(""),
+        Line::from(Span::styled(
+            " Confirm Delete ",
+            Style::default()
+                .fg(Color::Red)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from(format!("  {ticket}")),
+        Line::from(""),
+        Line::from(Span::styled(
+            "  [y] confirm    [any other key] cancel",
+            Style::default().add_modifier(Modifier::DIM),
+        )),
+    ];
+
+    let popup = Paragraph::new(text)
+        .block(Block::default().borders(Borders::ALL).style(Style::default().bg(Color::Rgb(20, 20, 20))))
+        .style(Style::default().fg(Color::White));
+
+    let area = centered_rect(50, 8, f.size());
+    f.render_widget(Clear, area);
+    f.render_widget(popup, area);
+}
+
+// ── Help modal ────────────────────────────────────────────────────────────────
+
+fn render_help(f: &mut Frame, app: &App) {
+    let help_text = vec![
+        Line::from(Span::styled(
+            " KEYBOARD SHORTCUTS ",
+            Style::default()
+                .fg(Color::Cyan)
+                .add_modifier(Modifier::BOLD),
+        )),
+        Line::from(""),
+        Line::from("  Navigation"),
+        Line::from("    j / ↓           move down"),
+        Line::from("    k / ↑           move up"),
+        Line::from("    PgDn / PgUp     page down / up"),
+        Line::from("    g / G           go to top / bottom"),
+        Line::from(""),
+        Line::from("  Detail Pane Scrolling"),
+        Line::from("    Ctrl+D / Ctrl+U scroll detail down / up"),
+        Line::from(""),
+        Line::from("  Actions"),
+        Line::from("    m               move ticket (cycle status)"),
+        Line::from("    d               delete ticket (with confirmation)"),
+        Line::from(""),
+        Line::from("  Filter & Help"),
+        Line::from("    /               filter by id, title, or status"),
+        Line::from("    Enter           apply filter"),
+        Line::from("    Esc             cancel filter"),
+        Line::from("    ?               this help screen"),
+        Line::from(""),
+        Line::from("  Quit"),
+        Line::from("    q / Esc         quit"),
+    ];
+
+    let popup = Paragraph::new(help_text)
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .title(" Help ")
+                .style(Style::default().bg(Color::Rgb(20, 20, 20))),
+        )
+        .style(Style::default().fg(Color::White))
+        .scroll((app.help_scroll, 0));
+
+    let area = centered_rect(50, 70, f.size());
+    f.render_widget(Clear, area);
+    f.render_widget(popup, area);
+}
+
+fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
+    let popup_layout = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Percentage((100 - percent_y) / 2),
+            Constraint::Percentage(percent_y),
+            Constraint::Percentage((100 - percent_y) / 2),
+        ])
+        .split(r);
+
+    Layout::default()
+        .direction(Direction::Horizontal)
+        .constraints([
+            Constraint::Percentage((100 - percent_x) / 2),
+            Constraint::Percentage(percent_x),
+            Constraint::Percentage((100 - percent_x) / 2),
+        ])
+        .split(popup_layout[1])[1]
+}
+
+// ── Entry point ───────────────────────────────────────────────────────────────
+
 pub fn run() -> Result<()> {
+    // Install a panic hook to restore the terminal if the TUI crashes.
+    let original_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = disable_raw_mode();
+        let _ = execute!(std::io::stderr(), LeaveAlternateScreen);
+        let _ = execute!(std::io::stderr(), cursor::Show);
+        original_hook(info);
+    }));
+
     let mut app = App::open()?;
 
     enable_raw_mode()?;
@@ -409,9 +858,9 @@ pub fn run() -> Result<()> {
 
     let result = run_app(&mut terminal, &mut app);
 
-    disable_raw_mode()?;
-    execute!(terminal.backend_mut(), LeaveAlternateScreen)?;
-    terminal.show_cursor()?;
+    let _ = disable_raw_mode();
+    let _ = execute!(terminal.backend_mut(), LeaveAlternateScreen);
+    let _ = terminal.show_cursor();
 
     result
 }
