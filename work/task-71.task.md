@@ -1,9 +1,10 @@
 ---
-id: task-71
+id: 13d38cba-d08e-48c9-93e1-7a35cbee31b3
+slug: task-71
 status: todo
-title: 'Add auto-derive hook to set_status code path (CLI and MCP)'
+title: Add auto-derive hook to set_status code path (CLI and MCP)
 milestones:
-- milestone-13
-created_at: 2026-06-06T11:32:00.000000Z
-updated_at: 2026-06-06T11:32:00.000000Z
+- deb573ea-6d3c-46f3-95e3-98f593fef93c
+created_at: 2026-06-06T11:32:00Z
+updated_at: 2026-06-06T11:54:13.228242Z
 ---

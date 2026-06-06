@@ -67,7 +67,7 @@ pub fn run(args: ListArgs) -> Result<()> {
     let mut table = Table::new();
     table.load_preset(UTF8_BORDERS_ONLY);
     table.set_header(vec![
-        Cell::new("ID").fg(Color::Cyan),
+        Cell::new("SLUG").fg(Color::Cyan),
         Cell::new("STATUS").fg(Color::Cyan),
         Cell::new("TITLE").fg(Color::Cyan),
         Cell::new("ASSIGNEE").fg(Color::Cyan),
@@ -77,6 +77,7 @@ pub fn run(args: ListArgs) -> Result<()> {
     if args.all_branches {
         table.set_header(vec![
             Cell::new("BRANCH").fg(Color::Cyan),
+            Cell::new("SLUG").fg(Color::Cyan),
             Cell::new("ID").fg(Color::Cyan),
             Cell::new("STATUS").fg(Color::Cyan),
             Cell::new("TITLE").fg(Color::Cyan),
@@ -92,6 +93,7 @@ pub fn run(args: ListArgs) -> Result<()> {
             table.add_row(vec![
                 Cell::new(&t.branch),
                 Cell::new(id_cell(t)),
+                Cell::new(&t.id),
                 Cell::new(status_colored(&t.status)),
                 Cell::new(&t.title),
                 Cell::new(t.assignee.as_deref().unwrap_or("-")),
@@ -127,11 +129,11 @@ pub fn run(args: ListArgs) -> Result<()> {
 
 pub fn id_cell(t: &ticketry_core::Ticket) -> String {
     if t.is_milestone {
-        format!("◆ {}", t.id)
+        format!("◆ {}", t.slug)
     } else if t.parent_id.is_some() {
-        format!("  └ {}", t.id)
+        format!("  └ {}", t.slug)
     } else {
-        t.id.clone()
+        t.slug.clone()
     }
 }
 

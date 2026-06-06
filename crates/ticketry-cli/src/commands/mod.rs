@@ -18,6 +18,7 @@ pub mod refs;
 pub mod search;
 pub mod set;
 pub mod show;
+pub mod status;
 pub mod sync;
 
 use anyhow::{Context, Result};

@@ -12,6 +12,7 @@ pub struct MoveArgs {
 }
 
 pub fn run(args: MoveArgs) -> Result<()> {
+    eprintln!("⚠ `ticketry move` is deprecated, use `ticketry status` instead.");
     let (repo_root, config, db, branch) = super::open_db()?;
 
     if !config.is_valid_status(&args.status) {
@@ -22,16 +23,15 @@ pub fn run(args: MoveArgs) -> Result<()> {
         );
     }
 
-    let ticket = super::get_ticket_or_import(&db, &repo_root, &args.id, &branch)
-        .map_err(|_| anyhow::anyhow!("Ticket '{}' not found on branch '{}'", args.id, branch))?;
+    let ticket = super::status::resolve_ticket(&db, &repo_root, &args.id, &branch)?;
 
     if ticket.status == args.status {
-        println!("Ticket '{}' is already in status '{}'", args.id, args.status);
+        println!("Ticket '{}' is already in status '{}'", ticket.slug, args.status);
         return Ok(());
     }
 
     apply_move(&ticket, &args.status, &db, &branch)?;
-    println!("Moved {} from '{}' → '{}'", args.id, ticket.status, args.status);
+    println!("Moved {} from '{}' → '{}'", ticket.slug, ticket.status, args.status);
     Ok(())
 }
 

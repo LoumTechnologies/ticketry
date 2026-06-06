@@ -1,7 +1,7 @@
 /// MCP server for ticketry — speaks JSON-RPC 2.0 over stdin/stdout.
 ///
 /// Tools exposed:
-///   list_tickets, get_ticket, create_ticket, move_ticket, delete_ticket,
+///   list_tickets, get_ticket, create_ticket, set_status, get_status, delete_ticket,
 ///   list_milestones, create_milestone, promote_ticket, demote_ticket, sync
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -206,26 +206,50 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
         }
 
         "get_ticket" => {
-            let id = args["id"].as_str().unwrap_or("");
-            let t = match server.db.get_ticket(id, &branch) {
-                Ok(t) => t,
+            let query = args["id"].as_str().unwrap_or("");
+            // Try UUID lookup first
+            let t = match server.db.get_ticket(query, &branch) {
+                Ok(t) => Some(t),
                 Err(ticketry_core::Error::NotFound(_)) => {
-                    let states = server.db.get_ticket_branch_states(id)?;
-                    if states.is_empty() {
-                        anyhow::bail!("Ticket {id} not found");
+                    // Try slug lookup
+                    let slug_matches = server.db.get_tickets_by_slug(query, &branch)?;
+                    match slug_matches.len() {
+                        0 => {
+                            // Not found by UUID or slug — try cross-branch states
+                            let states = server.db.get_ticket_branch_states(query)?;
+                            if states.is_empty() {
+                                anyhow::bail!("Ticket {query} not found");
+                            }
+                            return Ok(json!({
+                                "id": query,
+                                "present_on_current_branch": false,
+                                "branch_states": states.iter().map(|(b, s)| json!({"branch": b, "status": s})).collect::<Vec<_>>(),
+                                "_info": format!("Ticket {query} does not exist on branch '{branch}' but is present on other branches")
+                            }));
+                        }
+                        1 => Some(slug_matches.into_iter().next().unwrap()),
+                        n => {
+                            // Ambiguous slug — return all matches
+                            return Ok(json!({
+                                "query": query,
+                                "ambiguous": true,
+                                "matches": slug_matches.iter().map(|t| json!({
+                                    "id": t.id,
+                                    "slug": t.slug,
+                                    "title": t.title,
+                                    "status": t.status
+                                })).collect::<Vec<_>>(),
+                                "_info": format!("{n} tickets share slug '{query}'. Use the full UUID to disambiguate.")
+                            }));
+                        }
                     }
-                    return Ok(json!({
-                        "id": id,
-                        "present_on_current_branch": false,
-                        "branch_states": states.iter().map(|(b, s)| json!({"branch": b, "status": s})).collect::<Vec<_>>(),
-                        "_info": format!("Ticket {id} does not exist on branch '{branch}' but is present on other branches")
-                    }));
                 }
                 Err(e) => return Err(e.into()),
             };
+            let t = t.unwrap();
             let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
             let warning = cycle_warning(&t.id, &cycle_ids);
-            let states = server.db.get_ticket_branch_states(id)?;
+            let states = server.db.get_ticket_branch_states(query)?;
             let mut val = serde_json::to_value(&t)?;
             if states.len() > 1 {
                 val["branch_states"] = json!(states.iter().map(|(b, s)| json!({"branch": b, "status": s})).collect::<Vec<_>>());
@@ -296,7 +320,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             Ok(json!({ "id": id, "slug": slug, "path": file_path.display().to_string() }))
         }
 
-        "move_ticket" => {
+        "move_ticket" | "set_status" => {
             let id = args["id"].as_str().unwrap_or("");
             let new_status = args["status"].as_str().unwrap_or("");
 
@@ -354,6 +378,12 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             Ok(json!({ "id": id, "slug": slug, "path": path.display().to_string() }))
         }
 
+        "get_status" => {
+            let id = args["id"].as_str().unwrap_or("");
+            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
+            Ok(json!({ "id": ticket.id, "slug": ticket.slug, "status": ticket.status }))
+        }
+
         "promote_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
             let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
@@ -409,6 +439,7 @@ fn ticket_summary(
 ) -> Value {
     let mut v = json!({
         "id": t.id,
+        "slug": t.slug,
         "title": t.title,
         "status": t.status,
         "is_milestone": t.is_milestone,
@@ -487,7 +518,7 @@ fn tools_manifest() -> Value {
             }
         },
         {
-            "name": "move_ticket",
+            "name": "set_status",
             "description": "Change the status of a ticket (edits frontmatter in-place, never moves the file).",
             "inputSchema": {
                 "type": "object",
@@ -495,6 +526,17 @@ fn tools_manifest() -> Value {
                 "properties": {
                     "id": { "type": "string" },
                     "status": { "type": "string" }
+                }
+            }
+        },
+        {
+            "name": "get_status",
+            "description": "Get the current status of a ticket.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string" }
                 }
             }
         },

@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
 use ticketry_core::TicketFilter;
@@ -18,17 +18,11 @@ pub struct ShowArgs {
 }
 
 pub fn run(args: ShowArgs) -> Result<()> {
-    let (_, _, db, current_branch) = super::open_db()?;
+    let (repo_root, _, db, current_branch) = super::open_db()?;
 
     let branch = args.branch.unwrap_or(current_branch);
 
-    let ticket = match db.get_ticket(&args.id, &branch) {
-        Ok(t) => t,
-        Err(ticketry_core::Error::NotFound(_)) => {
-            bail!("Ticket '{}' not found on branch '{}'", args.id, branch)
-        }
-        Err(e) => return Err(e.into()),
-    };
+    let ticket = super::status::resolve_ticket(&db, &repo_root, &args.id, &branch)?;
 
     // Fetch children
     let children = db.query_tickets(&TicketFilter {
@@ -43,6 +37,7 @@ pub fn run(args: ShowArgs) -> Result<()> {
     if args.plain {
         // Plain text — no ANSI, structured for AI consumption.
         println!("id: {}", ticket.id);
+        println!("slug: {}", ticket.slug);
         println!("title: {}", ticket.title);
         if ticket.is_milestone {
             println!("type: milestone");
@@ -125,10 +120,10 @@ pub fn run(args: ShowArgs) -> Result<()> {
         println!(
             "  {} {}",
             "◆ MILESTONE".bold().magenta(),
-            ticket.id.cyan()
+            ticket.slug.cyan()
         );
     } else {
-        print!("  {} {}", ticket.id.cyan().bold(), ticket.title.bold());
+        print!("  {} {}", ticket.slug.cyan().bold(), ticket.title.bold());
         if let Some(ref parent) = ticket.parent_id {
             print!("  (child of {})", parent.cyan());
         }
@@ -141,6 +136,7 @@ pub fn run(args: ShowArgs) -> Result<()> {
     };
 
     row("Status", &status_colored(&ticket.status).to_string());
+    row("UUID", &ticket.id);
     row("Branch", &branch);
 
     if let Some(ref assignee) = ticket.assignee {

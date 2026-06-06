@@ -512,6 +512,18 @@ impl Database {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
+    /// Look up tickets by slug on a given branch. Returns all matches (may be >1 if
+    /// slugs collide — e.g. after importing from another branch).
+    pub fn get_tickets_by_slug(&self, slug: &str, branch: &str) -> Result<Vec<Ticket>> {
+        let filter = TicketFilter {
+            branch: Some(branch.to_string()),
+            ..Default::default()
+        };
+        let mut tickets = self.query_tickets(&filter)?;
+        tickets.retain(|t| t.slug == slug);
+        Ok(tickets)
+    }
+
     /// Returns (branch, status) pairs for a ticket ID across all indexed branches.
     pub fn get_ticket_branch_states(&self, id: &str) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(

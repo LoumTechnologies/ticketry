@@ -13,5 +13,3 @@ default = "todo"
 id_prefix = "task"
 milestone_prefix = "milestone"
 default_location = "work"
-id_counter = 1
-milestone_counter = 0

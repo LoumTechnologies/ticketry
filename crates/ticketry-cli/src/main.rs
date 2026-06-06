@@ -22,11 +22,14 @@ enum Command {
     List(commands::list::ListArgs),
     /// Show a ticket
     Show(commands::show::ShowArgs),
+    /// Show or change the status of a ticket
+    Status(commands::status::StatusArgs),
     /// Create a new ticket
     New(commands::new::NewArgs),
     /// Open a ticket in $EDITOR
     Edit(commands::edit::EditArgs),
-    /// Move a ticket to a different status
+    /// Move a ticket to a different status (deprecated: use `status`)
+    #[command(hide = true)]
     Move(commands::move_::MoveArgs),
     /// Delete a ticket
     Delete(commands::delete::DeleteArgs),
@@ -70,6 +73,7 @@ fn main() -> Result<()> {
         Command::Init => commands::init::run(),
         Command::List(args) => commands::list::run(args),
         Command::Show(args) => commands::show::run(args),
+        Command::Status(args) => commands::status::run(args),
         Command::New(args) => commands::new::run(args),
         Command::Edit(args) => commands::edit::run(args),
         Command::Move(args) => commands::move_::run(args),
