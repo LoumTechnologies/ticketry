@@ -1,7 +1,7 @@
 ---
 id: 6ebb5740-2fad-48df-a30d-1a2f6919d261
 slug: task-73
-status: todo
+status: done
 title: Auto-close milestone when all its tickets are done
 milestones:
 - deb573ea-6d3c-46f3-95e3-98f593fef93c

@@ -1,7 +1,7 @@
 ---
 id: bb770e6d-2e10-4030-8c72-a7a42dabf23e
 slug: task-72
-status: todo
+status: done
 title: Auto-close parent ticket when all children are done
 milestones:
 - deb573ea-6d3c-46f3-95e3-98f593fef93c
