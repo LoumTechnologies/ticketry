@@ -636,6 +636,292 @@ impl Database {
         Ok(count)
     }
 
+    /// Auto-derive parent and milestone states after a child ticket is set to "done".
+    /// Returns (auto_closed_parent_ids, auto_closed_milestone_ids).
+    /// Does nothing if the ticket is not in "done" status.
+    pub fn auto_derive_parent_and_milestone(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+    ) -> Result<(Vec<String>, Vec<String>)> {
+        let ticket = match self.get_ticket(ticket_id, branch) {
+            Ok(t) => t,
+            Err(_) => return Ok((vec![], vec![])),
+        };
+
+        // Only trigger auto-derive when moving to "done"
+        if ticket.status != "done" {
+            return Ok((vec![], vec![]));
+        }
+
+        let parent_ids = self.auto_close_parent(branch, ticket_id)?;
+        let milestone_ids = self.auto_close_milestones(branch, ticket_id)?;
+
+        Ok((parent_ids, milestone_ids))
+    }
+
+    /// Check if all children of a ticket's parent are done. If so, auto-close the parent
+    /// and recurse upward. Returns the IDs of all parents that were auto-closed.
+    fn auto_close_parent(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+    ) -> Result<Vec<String>> {
+        let mut closed = Vec::new();
+        let ticket = match self.get_ticket(ticket_id, branch) {
+            Ok(t) => t,
+            Err(_) => return Ok(closed),
+        };
+
+        let parent_id = match &ticket.parent_id {
+            Some(pid) => pid.clone(),
+            None => return Ok(closed),
+        };
+
+        // Get the parent ticket.
+        let parent = match self.get_ticket(&parent_id, branch) {
+            Ok(p) => p,
+            Err(_) => return Ok(closed),
+        };
+
+        // If parent is already done, skip (but still recurse upward).
+        if parent.status == "done" {
+            let upper = self.auto_close_parent(branch, &parent_id)?;
+            closed.extend(upper);
+            return Ok(closed);
+        }
+
+        // Get all children of the parent.
+        let children = self.query_tickets(&TicketFilter {
+            branch: Some(branch.to_string()),
+            parent_id: Some(parent_id.clone()),
+            ..Default::default()
+        })?;
+
+        // Archive/draft statuses don't count as "pending" — only done matters.
+        let all_done = !children.is_empty()
+            && children.iter().all(|c| c.status == "done" || c.status == "archived");
+
+        if all_done {
+            // Auto-close the parent.
+            parser::set_status_in_frontmatter(&parent.path, "done")?;
+            let updated = parser::parse_ticket_file(&parent.path, branch)?;
+            self.upsert_ticket(&updated)?;
+            closed.push(parent_id.clone());
+
+            // Recurse upward.
+            let upper = self.auto_close_parent(branch, &parent_id)?;
+            closed.extend(upper);
+        }
+
+        Ok(closed)
+    }
+
+    /// Check all milestones the ticket belongs to. For each, if all tickets
+    /// in that milestone are done, auto-close the milestone.
+    /// Returns the IDs of milestones that were auto-closed.
+    fn auto_close_milestones(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+    ) -> Result<Vec<String>> {
+        let mut closed = Vec::new();
+        let ticket = match self.get_ticket(ticket_id, branch) {
+            Ok(t) => t,
+            Err(_) => return Ok(closed),
+        };
+
+        for ms_id in &ticket.milestones {
+            // Get the milestone ticket.
+            let milestone = match self.get_ticket(ms_id, branch) {
+                Ok(m) if m.is_milestone => m,
+                _ => continue,
+            };
+
+            if milestone.status == "done" {
+                continue;
+            }
+
+            // Get all tickets in this milestone.
+            let tickets_in_ms = self.query_tickets(&TicketFilter {
+                branch: Some(branch.to_string()),
+                milestone_id: Some(ms_id.clone()),
+                is_milestone: Some(false),
+                ..Default::default()
+            })?;
+
+            let all_done = !tickets_in_ms.is_empty()
+                && tickets_in_ms
+                    .iter()
+                    .all(|t| t.status == "done" || t.status == "archived");
+
+            if all_done {
+                parser::set_status_in_frontmatter(&milestone.path, "done")?;
+                let updated = parser::parse_ticket_file(&milestone.path, branch)?;
+                self.upsert_ticket(&updated)?;
+                closed.push(ms_id.clone());
+            }
+        }
+
+        Ok(closed)
+    }
+
+    /// Return tickets that have no unfinished dependencies and are not milestones.
+    /// Includes tickets with status in (draft, todo, in-progress, blocked) whose
+    /// all depends_on tickets are done, and tickets with no dependencies at all.
+    pub fn query_unblocked(
+        &self,
+        branch: &str,
+        milestone_id: Option<&str>,
+    ) -> Result<Vec<Ticket>> {
+        let mut sql = String::from(
+            "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
+                    t.title, t.description, t.assignee, t.priority,
+                    t.created_at, t.updated_at, t.path,
+                    t.plan, t.final_summary,
+                    GROUP_CONCAT(DISTINCT tl.label)         AS labels,
+                    GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
+                    GROUP_CONCAT(DISTINCT td2.depends_on_id) AS dep_ids
+             FROM tickets t
+             LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
+             LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
+             LEFT JOIN ticket_dependencies td2 ON td2.ticket_id=t.id AND td2.branch=t.branch
+             WHERE t.branch = ?1
+               AND t.is_milestone = 0
+               AND t.status IN ('draft','todo','in-progress','blocked')
+               AND NOT EXISTS (
+                 SELECT 1 FROM ticket_dependencies td
+                 JOIN tickets dep ON dep.id = td.depends_on_id AND dep.branch = t.branch
+                 WHERE td.ticket_id = t.id AND td.branch = t.branch
+                   AND dep.status != 'done'
+               )",
+        );
+
+        let mut params_vec: Vec<Value> = vec![Value::Text(branch.to_string())];
+
+        if let Some(ms_id) = milestone_id {
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM ticket_milestones tm2 WHERE tm2.ticket_id=t.id AND tm2.branch=t.branch AND tm2.milestone_id=?{})",
+                params_vec.len() + 1
+            ));
+            params_vec.push(Value::Text(ms_id.to_string()));
+        }
+
+        sql.push_str(" GROUP BY t.id, t.branch ORDER BY t.slug");
+
+        self.query_tickets_raw(&sql, &params_vec)
+    }
+
+    /// Return tickets that are blocked: either in 'blocked' status, or have at
+    /// least one dependency that is not done. Excludes milestones.
+    pub fn query_blocked(
+        &self,
+        branch: &str,
+        milestone_id: Option<&str>,
+    ) -> Result<Vec<Ticket>> {
+        let mut sql = String::from(
+            "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
+                    t.title, t.description, t.assignee, t.priority,
+                    t.created_at, t.updated_at, t.path,
+                    t.plan, t.final_summary,
+                    GROUP_CONCAT(DISTINCT tl.label)         AS labels,
+                    GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
+                    GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
+             FROM tickets t
+             LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
+             LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
+             LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
+             WHERE t.branch = ?1
+               AND t.is_milestone = 0
+               AND (
+                 t.status = 'blocked'
+                 OR EXISTS (
+                   SELECT 1 FROM ticket_dependencies td2
+                   JOIN tickets dep ON dep.id = td2.depends_on_id AND dep.branch = t.branch
+                   WHERE td2.ticket_id = t.id AND td2.branch = t.branch
+                     AND dep.status != 'done'
+                 )
+               )",
+        );
+
+        let mut params_vec: Vec<Value> = vec![Value::Text(branch.to_string())];
+
+        if let Some(ms_id) = milestone_id {
+            sql.push_str(&format!(
+                " AND EXISTS (SELECT 1 FROM ticket_milestones tm2 WHERE tm2.ticket_id=t.id AND tm2.branch=t.branch AND tm2.milestone_id=?{})",
+                params_vec.len() + 1
+            ));
+            params_vec.push(Value::Text(ms_id.to_string()));
+        }
+
+        sql.push_str(" GROUP BY t.id, t.branch ORDER BY t.slug");
+
+        self.query_tickets_raw(&sql, &params_vec)
+    }
+
+    /// Execute a raw SELECT that returns ticket rows, using the same column layout
+    /// as query_tickets. Internal helper for query_unblocked/query_blocked.
+    fn query_tickets_raw(&self, sql: &str, params: &[Value]) -> Result<Vec<Ticket>> {
+        let mut stmt = self.conn.prepare(sql)?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
+            let priority_str: Option<String> = row.get(9)?;
+            let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
+            let created_str: String = row.get(10)?;
+            let updated_str: String = row.get(11)?;
+            let path_str: String = row.get(12)?;
+            let plan: Option<String> = row.get(13)?;
+            let final_summary: Option<String> = row.get(14)?;
+            let labels_str: Option<String> = row.get(15)?;
+            let ms_str: Option<String> = row.get(16)?;
+            let dep_str: Option<String> = row.get(17)?;
+            let created_at = DateTime::parse_from_rfc3339(&created_str)
+                .map(|d| d.with_timezone(&chrono::Utc))
+                .unwrap_or_else(|_| chrono::Utc::now());
+            let updated_at = DateTime::parse_from_rfc3339(&updated_str)
+                .map(|d| d.with_timezone(&chrono::Utc))
+                .unwrap_or_else(|_| chrono::Utc::now());
+            Ok(Ticket {
+                id: row.get(0)?,
+                slug: row.get(1)?,
+                branch: row.get(2)?,
+                status: row.get(3)?,
+                parent_id: row.get(4)?,
+                is_milestone: row.get::<_, i32>(5)? != 0,
+                title: row.get(6)?,
+                description: row.get(7)?,
+                assignee: row.get(8)?,
+                priority,
+                plan,
+                final_summary,
+                created_at,
+                updated_at,
+                path: std::path::PathBuf::from(path_str),
+                labels: labels_str.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
+                milestones: ms_str.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
+                depends_on: dep_str.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
+                acceptance_criteria: vec![],
+                notes: vec![],
+                references: vec![],
+            })
+        })?;
+        let mut tickets = vec![];
+        for row in rows {
+            tickets.push(row?);
+        }
+        Ok(tickets)
+    }
+
+    /// Resolve a milestone slug (e.g. "milestone-10") to its UUID.
+    /// Returns `Some(uuid)` if a milestone with that slug exists on the branch,
+    /// `None` otherwise.
+    pub fn resolve_milestone_slug(&self, branch: &str, slug: &str) -> Result<Option<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id FROM tickets WHERE branch=?1 AND slug=?2 AND is_milestone=1",
+        )?;
+        let mut rows = stmt.query_map(params![branch, slug], |row| row.get::<_, String>(0))?;
+        Ok(rows.find_map(|r| r.ok()))
+    }
+
     /// Returns (ticket_id, milestone_id) pairs where a ticket references a milestone
     /// that is not present in the DB on the same branch. An empty result means the DB
     /// is consistent; a non-empty result means a milestone is missing — either the DB

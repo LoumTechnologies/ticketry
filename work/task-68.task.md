@@ -1,7 +1,7 @@
 ---
 id: 3baf6d6d-d140-4988-b2ce-064d0e36e160
 slug: task-68
-status: todo
+status: done
 title: Add `ticketry blocked` CLI command — show blocked tickets
 milestones:
 - f3536956-d3ed-42c4-9310-87e7d292b5cc

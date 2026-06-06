@@ -1,7 +1,7 @@
 ---
 id: 43a9e6af-1dc1-40a9-901b-d28eff0af7ae
 slug: task-69
-status: todo
+status: done
 title: 'MCP: add list_unblocked and list_blocked tools'
 milestones:
 - f3536956-d3ed-42c4-9310-87e7d292b5cc

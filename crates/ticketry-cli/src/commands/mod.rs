@@ -1,6 +1,7 @@
 pub mod ac;
 pub mod mcp_setup;
 pub mod archive;
+pub mod blocked;
 pub mod board;
 pub mod delete;
 pub mod demote;
@@ -12,6 +13,7 @@ pub mod migrate;
 pub mod milestone;
 pub mod move_;
 pub mod new;
+pub mod next;
 pub mod note;
 pub mod promote;
 pub mod refs;

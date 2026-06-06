@@ -181,11 +181,12 @@ fn get_or_import(
 fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Result<Value> {
     match name {
         "list_tickets" => {
+            let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
             let filter = TicketFilter {
                 branch: Some(branch.to_string()),
                 status: args["status"].as_str().map(str::to_string),
                 assignee: args["assignee"].as_str().map(str::to_string),
-                milestone_id: args["milestone"].as_str().map(str::to_string),
+                milestone_id,
                 label: args["label"].as_str().map(str::to_string),
                 is_milestone: Some(false),
                 all_branches: args["all_branches"].as_bool().unwrap_or(false),
@@ -333,7 +334,20 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
 
-            Ok(json!({ "id": id, "status": new_status }))
+            // Auto-derive parent and milestone state.
+            let mut auto_closed = json!({ "parents": [], "milestones": [] });
+            if new_status == "done" {
+                if let Ok((parents, milestones)) = server.db.auto_derive_parent_and_milestone(
+                    &branch, &ticket.id,
+                ) {
+                    auto_closed = json!({
+                        "parents": parents,
+                        "milestones": milestones,
+                    });
+                }
+            }
+
+            Ok(json!({ "id": id, "status": new_status, "auto_closed": auto_closed }))
         }
 
         "delete_ticket" => {
@@ -398,7 +412,20 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             parser::set_status_in_frontmatter(&ticket.path, new_status)?;
             let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
-            Ok(json!({ "id": id, "status": new_status }))
+
+            let mut auto_closed = json!({ "parents": [], "milestones": [] });
+            if new_status == "done" {
+                if let Ok((parents, milestones)) = server.db.auto_derive_parent_and_milestone(
+                    &branch, &ticket.id,
+                ) {
+                    auto_closed = json!({
+                        "parents": parents,
+                        "milestones": milestones,
+                    });
+                }
+            }
+
+            Ok(json!({ "id": id, "status": new_status, "auto_closed": auto_closed }))
         }
 
         "demote_ticket" => {
@@ -417,6 +444,26 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
             server.db.upsert_ticket(&updated)?;
             Ok(json!({ "id": id, "status": new_status }))
+        }
+
+        "list_unblocked" => {
+            let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
+            let tickets = server.db.query_unblocked(branch, milestone_id.as_deref())?;
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
+            let divergent_ids = server.db.find_divergent_ticket_ids()?;
+            Ok(json!({
+                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
+            }))
+        }
+
+        "list_blocked" => {
+            let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
+            let tickets = server.db.query_blocked(branch, milestone_id.as_deref())?;
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
+            let divergent_ids = server.db.find_divergent_ticket_ids()?;
+            Ok(json!({
+                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
+            }))
         }
 
         "sync" => {
@@ -467,6 +514,31 @@ fn cycle_warning(id: &str, cycle_ids: &std::collections::HashSet<String>) -> Opt
     } else {
         None
     }
+}
+
+/// Resolve a milestone value that may be a UUID or a slug.
+/// Returns the milestone UUID if found, or the raw value if it looks like a UUID,
+/// or None if not provided.
+fn resolve_milestone_optional(
+    db: &ticketry_core::Database,
+    branch: &str,
+    raw: Option<&str>,
+) -> Result<Option<String>> {
+    let raw = match raw {
+        Some(s) if !s.is_empty() => s,
+        _ => return Ok(None),
+    };
+    // Try direct UUID lookup first
+    match db.get_ticket(raw, branch) {
+        Ok(t) if t.is_milestone => return Ok(Some(t.id)),
+        _ => {},
+    }
+    // Try slug resolution
+    if let Some(uuid) = db.resolve_milestone_slug(branch, raw)? {
+        return Ok(Some(uuid));
+    }
+    // Pass through as-is (might be a UUID not in DB yet)
+    Ok(Some(raw.to_string()))
 }
 
 fn tools_manifest() -> Value {
@@ -582,6 +654,26 @@ fn tools_manifest() -> Value {
                 "type": "object",
                 "required": ["id"],
                 "properties": { "id": { "type": "string" } }
+            }
+        },
+        {
+            "name": "list_unblocked",
+            "description": "Show tickets with no unfinished dependencies.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "milestone": { "type": "string", "description": "Filter by milestone (slug or UUID)" }
+                }
+            }
+        },
+        {
+            "name": "list_blocked",
+            "description": "Show tickets waiting on dependencies.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "milestone": { "type": "string", "description": "Filter by milestone (slug or UUID)" }
+                }
             }
         },
         {

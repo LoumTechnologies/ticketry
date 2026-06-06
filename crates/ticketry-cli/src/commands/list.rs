@@ -38,6 +38,16 @@ pub struct ListArgs {
 pub fn run(args: ListArgs) -> Result<()> {
     let (_, _, db, branch) = super::open_db()?;
 
+    // Resolve milestone slug to UUID if provided
+    let milestone_id = if let Some(ref ms) = args.milestone {
+        match db.get_ticket(ms, &branch) {
+            Ok(t) if t.is_milestone => Some(t.id),
+            _ => db.resolve_milestone_slug(&branch, ms)?,
+        }
+    } else {
+        None
+    };
+
     let is_milestone = if args.milestones_only {
         Some(true)
     } else if args.tickets_only {
@@ -51,7 +61,7 @@ pub fn run(args: ListArgs) -> Result<()> {
         all_branches: args.all_branches,
         status: args.status,
         assignee: args.assignee,
-        milestone_id: args.milestone,
+        milestone_id,
         label: args.label,
         is_milestone,
         ..Default::default()

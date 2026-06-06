@@ -62,6 +62,39 @@ pub fn run(args: StatusArgs) -> Result<()> {
                 ticket.status,
                 new_status
             );
+
+            // Auto-derive parent and milestone state.
+            if new_status == "done" {
+                match db.auto_derive_parent_and_milestone(&branch, &ticket.id) {
+                    Ok((parents, milestones)) => {
+                        for pid in &parents {
+                            // Look up slug for the message.
+                            if let Ok(pt) = db.get_ticket(pid, &branch) {
+                                let child_count = db.query_tickets(&ticketry_core::TicketFilter {
+                                    branch: Some(branch.clone()),
+                                    parent_id: Some(pid.clone()),
+                                    ..Default::default()
+                                }).map(|c| c.len()).unwrap_or(0);
+                                println!(
+                                    "  ↳ Parent {} auto-closed (all {} children done)",
+                                    pt.slug, child_count
+                                );
+                            }
+                        }
+                        for mid in &milestones {
+                            if let Ok(mt) = db.get_ticket(mid, &branch) {
+                                println!(
+                                    "  ↳ Milestone {} auto-closed (all tickets done)",
+                                    mt.slug
+                                );
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Warning: auto-derive failed: {}", e);
+                    }
+                }
+            }
         }
     }
 

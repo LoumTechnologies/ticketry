@@ -41,6 +41,10 @@ enum Command {
     Ac(commands::ac::AcArgs),
     /// Append a note to a ticket
     Note(commands::note::NoteArgs),
+    /// Show tickets with no unfinished dependencies
+    Next(commands::next::NextArgs),
+    /// Show blocked tickets
+    Blocked(commands::blocked::BlockedArgs),
     /// Manage references on a ticket
     Ref(commands::refs::RefArgs),
     /// Set plan or final-summary on a ticket
@@ -82,6 +86,8 @@ fn main() -> Result<()> {
         Command::Index => commands::sync::run(),
         Command::Ac(args) => commands::ac::run(args),
         Command::Note(args) => commands::note::run(args),
+        Command::Next(args) => commands::next::run(args),
+        Command::Blocked(args) => commands::blocked::run(args),
         Command::Ref(args) => commands::refs::run(args),
         Command::Set(args) => commands::set::run(args),
         Command::Promote(args) => commands::promote::run(args),
