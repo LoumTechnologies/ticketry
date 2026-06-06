@@ -2,6 +2,7 @@ pub mod config;
 pub mod db;
 pub mod error;
 pub mod git;
+pub mod health;
 pub mod log;
 pub mod parser;
 pub mod ticket;

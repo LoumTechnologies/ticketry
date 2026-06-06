@@ -40,24 +40,13 @@ milestone_counter = 0
         println!("Created .ticketry.toml and work/ directory.");
     }
 
-    // Ensure .ticketry/ is gitignored
-    let gitignore = repo_root.join(".gitignore");
-    let entry = "/.ticketry/\n";
-    if gitignore.exists() {
-        let existing = fs::read_to_string(&gitignore)?;
-        if !existing.contains(".ticketry") {
-            let mut content = existing;
-            if !content.ends_with('\n') {
-                content.push('\n');
-            }
-            content.push_str(entry);
-            fs::write(&gitignore, content)?;
-            println!("Added .ticketry/ to .gitignore");
-        }
-    } else {
-        fs::write(&gitignore, entry)?;
-        println!("Created .gitignore with .ticketry/");
-    }
+    // Ensure .ticketry/ (and its index.db) is gitignored.
+    ensure_gitignore(&repo_root)?;
+    // If .ticketry/ was accidentally committed before, untrack it now.
+    let _ = std::process::Command::new("git")
+        .args(["rm", "--cached", "-r", "-q", ".ticketry/"])
+        .current_dir(&repo_root)
+        .status();
 
     // Load config (guaranteed to exist at this point)
     let config = Config::load(&repo_root)?;
@@ -93,6 +82,33 @@ milestone_counter = 0
     }
 
     println!("ticketry initialized. Run `ticketry index` to build the database.");
+    Ok(())
+}
+
+fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
+    let gitignore = repo_root.join(".gitignore");
+    // Use the directory pattern — covers index.db and everything else under .ticketry/.
+    let entry = "/.ticketry/\n";
+
+    if gitignore.exists() {
+        let existing = fs::read_to_string(&gitignore)?;
+        // Match the exact line rather than a substring to avoid false positives
+        // (e.g. a comment mentioning ".ticketry").
+        if existing.lines().any(|l| l.trim() == "/.ticketry/" || l.trim() == ".ticketry/") {
+            println!(".ticketry/ already gitignored — skipping");
+            return Ok(());
+        }
+        let mut content = existing;
+        if !content.ends_with('\n') {
+            content.push('\n');
+        }
+        content.push_str(entry);
+        fs::write(&gitignore, content)?;
+        println!("Added .ticketry/ to .gitignore");
+    } else {
+        fs::write(&gitignore, entry)?;
+        println!("Created .gitignore with .ticketry/");
+    }
     Ok(())
 }
 

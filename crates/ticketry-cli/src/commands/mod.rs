@@ -5,6 +5,7 @@ pub mod board;
 pub mod delete;
 pub mod demote;
 pub mod edit;
+pub mod fix;
 pub mod init;
 pub mod list;
 pub mod migrate;
@@ -48,6 +49,9 @@ pub fn get_ticket_or_import(
 /// Locate the repo root and open (or create) the ticketry database.
 /// The database always lives in the main worktree root so all linked
 /// worktrees share one index.
+///
+/// Runs health checks after opening the DB and prints any errors/warnings
+/// to stderr.
 pub fn open_db() -> Result<(PathBuf, Config, Database, String)> {
     let repo_root = ticketry_core::git::find_repo_root(&std::env::current_dir()?)?;
     let main_root = ticketry_core::git::find_main_repo_root(&repo_root)?;
@@ -57,5 +61,34 @@ pub fn open_db() -> Result<(PathBuf, Config, Database, String)> {
     let db = Database::open(&db_path)?;
     let branch = ticketry_core::git::current_branch(&repo_root)?;
     let _ = ticketry_core::reindex_branch(&db, &repo_root, &branch);
+
+    // Run health checks and report to stderr.
+    let issues = ticketry_core::health::run_checks(&db, &repo_root, &branch);
+    if !issues.is_empty() {
+        let error_count = issues.iter().filter(|i| i.severity == ticketry_core::health::Severity::Error).count();
+        let warn_count = issues.iter().filter(|i| i.severity == ticketry_core::health::Severity::Warning).count();
+        let mut prefix = String::from("ticketry: ");
+        if error_count > 0 {
+            prefix.push_str(&format!("{error_count} error(s)"));
+        }
+        if warn_count > 0 {
+            if error_count > 0 { prefix.push_str(", "); }
+            prefix.push_str(&format!("{warn_count} warning(s)"));
+        }
+        eprintln!("{}", prefix);
+        for issue in &issues {
+            let icon = match issue.severity {
+                ticketry_core::health::Severity::Error => "✖",
+                ticketry_core::health::Severity::Warning => "⚠",
+                ticketry_core::health::Severity::Info => "ℹ",
+            };
+            eprintln!("  {icon} [{code}] {title}", code = issue.code, title = issue.title);
+            if issue.fixable {
+                eprintln!("    💡 Run `ticketry fix` to fix this.");
+            }
+        }
+        eprintln!();
+    }
+
     Ok((repo_root, config, db, branch))
 }

@@ -116,14 +116,28 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
 
     let mut value = dispatch_tool(server, name, args, &branch)?;
 
-    // ── Consistency checks ────────────────────────────────────────────────────
+    // ── Consistency and health checks ────────────────────────────────────
     let mut warnings: Vec<String> = Vec::new();
 
+    // Reindex failure warning.
     if let Some(e) = reindex_err {
         warnings.push(e);
     }
 
-    // Tickets that reference a milestone not present in the DB on this branch.
+    // Health checks.
+    let health_issues = ticketry_core::health::run_checks(&server.db, &server.repo_root, &branch);
+    for issue in &health_issues {
+        let severity = match issue.severity {
+            ticketry_core::health::Severity::Error => "ERROR",
+            ticketry_core::health::Severity::Warning => "WARNING",
+            ticketry_core::health::Severity::Info => "INFO",
+        };
+        let fixable = if issue.fixable { " (fixable with `ticketry fix`)" } else { "" };
+        warnings.push(format!("HEALTH_{severity} [{code}]: {title}{fixable} — {detail}",
+            code = issue.code, title = issue.title, detail = issue.detail));
+    }
+
+    // Orphaned milestone references.
     if let Ok(orphans) = server.db.find_orphaned_milestone_refs(&branch) {
         for (ticket_id, ms_id) in &orphans {
             warnings.push(format!(
