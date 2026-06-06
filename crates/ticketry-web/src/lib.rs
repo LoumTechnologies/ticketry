@@ -127,36 +127,35 @@ async fn create_ticket(
     State(state): State<SharedState>,
     Json(body): Json<CreateTicketRequest>,
 ) -> Result<(StatusCode, Json<Ticket>), ApiError> {
-    let (id, parent_id, file_path, dod, status) = {
-        let mut inner = state.inner.lock().unwrap();
+    let (slug, parent_id, file_path, dod, status) = {
+        let inner = state.inner.lock().unwrap();
         let status = body.status.clone().unwrap_or_else(|| inner.config.statuses.default.clone());
 
         if !inner.config.is_valid_status(&status) {
             return Err(bad_request(format!("Invalid status '{status}'")));
         }
 
-        let (id, parent_id) = match body.parent_id.as_deref() {
+        let (slug, parent_id) = match body.parent_id.as_deref() {
             Some(pid) => {
-                let child_id = inner.db.next_child_id(pid, &state.branch).map_err(server_err)?;
-                (child_id, Some(pid.to_string()))
+                let child_slug = inner.db.next_child_id(pid, &state.branch).map_err(server_err)?;
+                (child_slug, Some(pid.to_string()))
             }
             None => {
-                let id = inner.config.next_task_id();
-                inner.config.save(&state.repo_root).map_err(server_err)?;
-                (id, None)
+                let slug = inner.config.next_slug(&inner.db, &state.branch, false).map_err(server_err)?;
+                (slug, None)
             }
         };
 
         let file_path = inner
             .config
             .default_ticket_dir(&state.repo_root)
-            .join(format!("{id}.task.md"));
+            .join(format!("{slug}.task.md"));
         let dod = inner.config.ticket.definition_of_done.clone();
-        (id, parent_id, file_path, dod, status)
+        (slug, parent_id, file_path, dod, status)
     };
 
     let mut content = parser::new_ticket_content(
-        &id,
+        &slug,
         &status,
         parent_id.as_deref(),
         false,

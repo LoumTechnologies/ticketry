@@ -46,6 +46,7 @@ impl Database {
             "
             CREATE TABLE IF NOT EXISTS tickets (
                 id           TEXT NOT NULL,
+                slug         TEXT NOT NULL DEFAULT '',
                 branch       TEXT NOT NULL,
                 status       TEXT NOT NULL,
                 parent_id    TEXT,
@@ -113,6 +114,8 @@ impl Database {
         // Migrate existing databases that predate the plan/final_summary columns.
         self.add_column_if_missing("tickets", "plan", "TEXT")?;
         self.add_column_if_missing("tickets", "final_summary", "TEXT")?;
+        // Migrate for slug column (added for UUID/slug scheme).
+        self.add_column_if_missing("tickets", "slug", "TEXT")?;
         Ok(())
     }
 
@@ -135,11 +138,12 @@ impl Database {
     pub fn upsert_ticket(&self, ticket: &Ticket) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO tickets
-             (id, branch, status, parent_id, is_milestone, title, description,
+             (id, slug, branch, status, parent_id, is_milestone, title, description,
               assignee, priority, created_at, updated_at, path, plan, final_summary)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
             params![
                 ticket.id,
+                ticket.slug,
                 ticket.branch,
                 ticket.status,
                 ticket.parent_id,
@@ -354,7 +358,7 @@ impl Database {
         };
 
         let sql = format!(
-            "SELECT t.id, t.branch, t.status, t.parent_id, t.is_milestone,
+            "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
                     t.plan, t.final_summary,
@@ -372,19 +376,19 @@ impl Database {
 
         let mut stmt = self.conn.prepare(&sql)?;
         let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
-            let priority_str: Option<String> = row.get(8)?;
+            let priority_str: Option<String> = row.get(9)?;
             let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
 
-            let created_str: String = row.get(9)?;
-            let updated_str: String = row.get(10)?;
-            let path_str: String = row.get(11)?;
+            let created_str: String = row.get(10)?;
+            let updated_str: String = row.get(11)?;
+            let path_str: String = row.get(12)?;
 
-            let plan: Option<String> = row.get(12)?;
-            let final_summary: Option<String> = row.get(13)?;
+            let plan: Option<String> = row.get(13)?;
+            let final_summary: Option<String> = row.get(14)?;
 
-            let labels_str: Option<String> = row.get(14)?;
-            let ms_str: Option<String> = row.get(15)?;
-            let dep_str: Option<String> = row.get(16)?;
+            let labels_str: Option<String> = row.get(15)?;
+            let ms_str: Option<String> = row.get(16)?;
+            let dep_str: Option<String> = row.get(17)?;
 
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
@@ -395,13 +399,14 @@ impl Database {
 
             Ok(Ticket {
                 id: row.get(0)?,
-                branch: row.get(1)?,
-                status: row.get(2)?,
-                parent_id: row.get(3)?,
-                is_milestone: row.get::<_, i32>(4)? != 0,
-                title: row.get(5)?,
-                description: row.get(6)?,
-                assignee: row.get(7)?,
+                slug: row.get(1)?,
+                branch: row.get(2)?,
+                status: row.get(3)?,
+                parent_id: row.get(4)?,
+                is_milestone: row.get::<_, i32>(5)? != 0,
+                title: row.get(6)?,
+                description: row.get(7)?,
+                assignee: row.get(8)?,
                 priority,
                 plan,
                 final_summary,
@@ -462,22 +467,32 @@ impl Database {
         Ok(path)
     }
 
-    /// Compute the next child ID for a given parent by scanning the DB.
-    /// E.g. parent `task-1` with children `task-1.1`, `task-1.2` → returns `task-1.3`.
+    /// Compute the next child slug for a given parent by scanning the DB.
+    /// Looks up the parent's slug first, then finds children with pattern `{parent_slug}.N`.
     pub fn next_child_id(&self, parent_id: &str, branch: &str) -> Result<String> {
+        // Get parent slug from parent ticket
         let mut stmt = self.conn.prepare(
-            "SELECT id FROM tickets WHERE branch=?1 AND parent_id=?2",
+            "SELECT slug FROM tickets WHERE id=?1 AND branch=?2",
         )?;
-        let ids: Vec<String> = stmt
-            .query_map(params![branch, parent_id], |row| row.get(0))?
+        let parent_slug: String = stmt
+            .query_map(params![parent_id, branch], |row| row.get(0))?
             .filter_map(|r| r.ok())
-            .collect();
+            .next()
+            .ok_or_else(|| {
+                crate::error::Error::NotFound(format!(
+                    "Parent ticket '{parent_id}' not found on branch '{branch}'"
+                ))
+            })?;
 
-        let prefix = format!("{}.", parent_id);
-        let max = ids
+        let pattern = format!("{parent_slug}.%");
+        let child_slugs = self.get_slugs_matching(branch, &pattern)?;
+
+        let prefix = format!("{parent_slug}.");
+        let max = child_slugs
             .iter()
-            .filter_map(|id| {
-                let suffix = id.strip_prefix(&prefix)?;
+            .filter_map(|s| {
+                let suffix = s.strip_prefix(&prefix)?;
+                // Only direct children (no further dots)
                 if suffix.contains('.') {
                     return None;
                 }
@@ -485,7 +500,16 @@ impl Database {
             })
             .max()
             .unwrap_or(0);
-        Ok(format!("{}.{}", parent_id, max + 1))
+        Ok(format!("{}.{}", parent_slug, max + 1))
+    }
+
+    /// Return all slugs matching a LIKE pattern on a given branch.
+    pub fn get_slugs_matching(&self, branch: &str, pattern: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT slug FROM tickets WHERE branch=?1 AND slug LIKE ?2",
+        )?;
+        let rows = stmt.query_map(params![branch, pattern], |row| row.get::<_, String>(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
     /// Returns (branch, status) pairs for a ticket ID across all indexed branches.

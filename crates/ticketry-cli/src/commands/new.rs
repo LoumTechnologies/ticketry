@@ -36,7 +36,7 @@ pub struct NewArgs {
 }
 
 pub fn run(args: NewArgs) -> Result<()> {
-    let (repo_root, mut config, db, branch) = super::open_db()?;
+    let (repo_root, config, db, branch) = super::open_db()?;
 
     let status = args
         .status
@@ -50,27 +50,27 @@ pub fn run(args: NewArgs) -> Result<()> {
         );
     }
 
-    let (id, parent_id) = match args.parent {
+    let (slug, parent_id) = match args.parent {
         Some(ref parent_id) => {
             if db.get_ticket(parent_id, &branch).is_err() {
                 bail!("Parent ticket '{}' not found on branch '{}'", parent_id, branch);
             }
-            let child_id = db.next_child_id(parent_id, &branch)?;
-            (child_id, Some(parent_id.as_str()))
+            let child_slug = db.next_child_id(parent_id, &branch)?;
+            (child_slug, Some(parent_id.as_str()))
         }
         None => {
-            let id = config.next_task_id();
-            (id, None)
+            let slug = config.next_slug(&db, &branch, false)?;
+            (slug, None)
         }
     };
 
     if !args.depends_on.is_empty() {
-        if let Some(cycle) = db.check_would_create_cycle(&branch, &id, &args.depends_on)? {
+        if let Some(cycle) = db.check_would_create_cycle(&branch, &slug, &args.depends_on)? {
             bail!("Circular dependency detected: {}", cycle.join(" → "));
         }
     }
 
-    let file_path = resolve_ticket_path(&args.path, &repo_root, &config, &id, false)?;
+    let file_path = resolve_ticket_path(&args.path, &repo_root, &config, &slug, false)?;
 
     if let Some(parent) = file_path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -81,7 +81,7 @@ pub fn run(args: NewArgs) -> Result<()> {
     }
 
     let content = parser::new_ticket_content(
-        &id,
+        &slug,
         &status,
         parent_id,
         false,
@@ -92,15 +92,11 @@ pub fn run(args: NewArgs) -> Result<()> {
     );
     std::fs::write(&file_path, &content)?;
 
-    // Bump counter only for top-level tickets (children use DB-derived IDs)
-    if parent_id.is_none() {
-        config.save(&repo_root)?;
-    }
-
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
     db.upsert_ticket(&ticket)?;
 
-    println!("Created {} — {}", id, file_path.display());
+    let id = &ticket.id;
+    println!("Created {} ({}) — {}", slug, id, file_path.display());
 
     if args.edit {
         open_in_editor(&file_path)?;

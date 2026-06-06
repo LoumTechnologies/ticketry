@@ -57,7 +57,7 @@ pub fn run(args: MilestoneArgs) -> Result<()> {
 }
 
 fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
-    let (repo_root, mut config, db, branch) = super::open_db()?;
+    let (repo_root, config, db, branch) = super::open_db()?;
 
     let status = args
         .status
@@ -67,20 +67,19 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
         bail!("Invalid status '{}'", status);
     }
 
-    let id = config.next_milestone_id();
+    let slug = config.next_slug(&db, &branch, true)?;
     let dir = config.default_ticket_dir(&repo_root);
     std::fs::create_dir_all(&dir)?;
-    let file_path = dir.join(format!("{id}.milestone.md"));
+    let file_path = dir.join(format!("{slug}.milestone.md"));
 
-    let content = parser::new_ticket_content(&id, &status, None, true, &args.title, &[], &[], &[]);
+    let content = parser::new_ticket_content(&slug, &status, None, true, &args.title, &[], &[], &[]);
     std::fs::write(&file_path, &content)?;
-
-    config.save(&repo_root)?;
 
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
     db.upsert_ticket(&ticket)?;
 
-    println!("Created milestone {} — {}", id, file_path.display());
+    let id = &ticket.id;
+    println!("Created milestone {} ({}) — {}", slug, id, file_path.display());
     Ok(())
 }
 

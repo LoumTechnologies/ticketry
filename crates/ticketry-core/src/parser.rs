@@ -1,5 +1,6 @@
 use chrono::Utc;
 use std::path::{Path, PathBuf};
+use uuid::Uuid;
 
 use crate::{
     error::{Error, Result},
@@ -16,8 +17,16 @@ pub fn parse_ticket_file(path: &Path, branch: &str) -> Result<Ticket> {
 pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<Ticket> {
     let (frontmatter, description) = split_frontmatter(content)?;
 
+    // Backward compat: if slug is empty (old files), default to id.
+    let slug = if frontmatter.slug.is_empty() {
+        frontmatter.id.clone()
+    } else {
+        frontmatter.slug
+    };
+
     Ok(Ticket {
         id: frontmatter.id,
+        slug,
         status: frontmatter.status,
         parent_id: frontmatter.parent_id,
         is_milestone: frontmatter.is_milestone,
@@ -44,6 +53,7 @@ pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<
 pub fn render_ticket(ticket: &Ticket) -> String {
     let fm = Frontmatter {
         id: ticket.id.clone(),
+        slug: ticket.slug.clone(),
         status: ticket.status.clone(),
         parent_id: ticket.parent_id.clone(),
         is_milestone: ticket.is_milestone,
@@ -70,8 +80,9 @@ pub fn render_ticket(ticket: &Ticket) -> String {
 }
 
 /// Generate the initial markdown content for a new ticket.
+/// The `id` is auto-generated as a UUID v4. The `slug` is the human-readable label.
 pub fn new_ticket_content(
-    id: &str,
+    slug: &str,
     status: &str,
     parent_id: Option<&str>,
     is_milestone: bool,
@@ -81,12 +92,14 @@ pub fn new_ticket_content(
     dod: &[String],
 ) -> String {
     let now = Utc::now();
+    let id = Uuid::new_v4().to_string();
     let acceptance_criteria = dod
         .iter()
         .map(|t| AcItem { text: t.clone(), done: false })
         .collect();
     let fm = Frontmatter {
-        id: id.to_string(),
+        id,
+        slug: slug.to_string(),
         status: status.to_string(),
         parent_id: parent_id.map(str::to_string),
         is_milestone,
@@ -189,10 +202,21 @@ mod tests {
         let content = "---\nid: task-1\nstatus: todo\ntitle: Test\nassignee: alice\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n\nBody text here.\n";
         let (fm, body) = split_frontmatter(content).unwrap();
         assert_eq!(fm.id, "task-1");
+        // slug defaults to empty for backward compat; parser fills from id
+        assert_eq!(fm.slug, "");
         assert_eq!(fm.status, "todo");
         assert_eq!(fm.title, "Test");
         assert_eq!(fm.assignee, Some("alice".into()));
         assert_eq!(body.trim_end(), "Body text here.");
+    }
+
+    #[test]
+    fn test_split_frontmatter_with_slug() {
+        let content = "---\nid: abc-123\nslug: task-1\nstatus: todo\ntitle: Test\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n";
+        let (fm, _body) = split_frontmatter(content).unwrap();
+        assert_eq!(fm.id, "abc-123");
+        assert_eq!(fm.slug, "task-1");
+        assert_eq!(fm.status, "todo");
     }
 
     #[test]
@@ -210,7 +234,9 @@ mod tests {
         let tmp = std::env::temp_dir().join("test_ticket.task.md");
         std::fs::write(&tmp, &content).unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
-        assert_eq!(ticket.id, "task-1");
+        // id should be a UUID (not sequential)
+        assert!(ticket.id.contains('-'));
+        assert_eq!(ticket.slug, "task-1");
         assert_eq!(ticket.status, "todo");
         assert_eq!(ticket.title, "My ticket");
         std::fs::remove_file(&tmp).ok();
@@ -224,6 +250,18 @@ mod tests {
         set_status_in_frontmatter(&tmp, "done").unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
         assert_eq!(ticket.status, "done");
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn test_backward_compat_old_ticket_without_slug() {
+        // Old format ticket with no slug field — slug should default to id.
+        let content = "---\nid: task-51\nstatus: done\ntitle: Auto-import\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n";
+        let tmp = std::env::temp_dir().join("test_old_ticket.task.md");
+        std::fs::write(&tmp, &content).unwrap();
+        let ticket = parse_ticket_file(&tmp, "main").unwrap();
+        assert_eq!(ticket.id, "task-51");
+        assert_eq!(ticket.slug, "task-51"); // defaults to id
         std::fs::remove_file(&tmp).ok();
     }
 }

@@ -1,5 +1,5 @@
 use anyhow::Result;
-use ticketry_core::{parser, Config};
+use ticketry_core::Config;
 
 /// Migrate tickets from the old `work/<status>/task-N.md` layout to the new format:
 /// - Inject `id`, `status`, `parent_id`, `is_milestone` into YAML frontmatter.
@@ -113,9 +113,6 @@ pub fn run() -> Result<()> {
         }
     }
 
-    // Update id_counter and milestone_counter to reflect existing IDs.
-    let _ = update_counters(&repo_root, &mut Config::load(&repo_root)?);
-
     println!(
         "\nMigrated {migrated} ticket(s){}{}",
         if skipped > 0 { format!(", {skipped} already migrated") } else { String::new() },
@@ -183,37 +180,5 @@ fn inject_identity_fields(
     }
 }
 
-/// Scan migrated files to find the max task/milestone counter and update .ticketry.toml.
-fn update_counters(repo_root: &std::path::Path, config: &mut Config) -> anyhow::Result<()> {
-    let paths = parser::scan_repo(repo_root)?;
-    let task_prefix = format!("{}-", config.ticket.id_prefix);
-    let ms_prefix = format!("{}-", config.ticket.milestone_prefix);
+// Counters removed — slugs are now inferred from existing tickets on disk.
 
-    let mut max_task: u64 = config.ticket.id_counter;
-    let mut max_ms: u64 = config.ticket.milestone_counter;
-
-    for path in &paths {
-        if let Ok(ticket) = parser::parse_ticket_file(path, "HEAD") {
-            if ticket.is_milestone {
-                if let Some(n) = ticket.id.strip_prefix(&ms_prefix) {
-                    if let Ok(n) = n.parse::<u64>() {
-                        max_ms = max_ms.max(n);
-                    }
-                }
-            } else if ticket.parent_id.is_none() {
-                if let Some(n) = ticket.id.strip_prefix(&task_prefix) {
-                    if !n.contains('.') {
-                        if let Ok(n) = n.parse::<u64>() {
-                            max_task = max_task.max(n);
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    config.ticket.id_counter = max_task;
-    config.ticket.milestone_counter = max_ms;
-    config.save(repo_root)?;
-    Ok(())
-}

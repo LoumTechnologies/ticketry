@@ -16,3 +16,4 @@ chrono.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 ignore.workspace = true
+uuid.workspace = true

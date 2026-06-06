@@ -27,8 +27,6 @@ default = "todo"
 id_prefix = "task"
 milestone_prefix = "milestone"
 default_location = "work"
-id_counter = 0
-milestone_counter = 0
 "#;
         fs::write(&config_path, config_toml)?;
 

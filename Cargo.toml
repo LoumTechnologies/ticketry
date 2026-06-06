@@ -32,6 +32,7 @@ clap = { version = "4", features = ["derive", "env"] }
 comfy-table = "7"
 colored = "2"
 ignore = "0.4"
+uuid = { version = "1", features = ["v4"] }
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

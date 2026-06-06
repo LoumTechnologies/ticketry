@@ -44,10 +44,14 @@ impl std::str::FromStr for Priority {
 }
 
 /// All fields stored in YAML frontmatter.
-/// id, status, parent_id, and is_milestone are now stored here (not derived from path).
+/// `id` is a UUID (canonical identifier), `slug` is a human-readable label.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Frontmatter {
     pub id: String,
+    /// Human-readable label (e.g. "task-1"). May collide across branches — resolvable via UUID.
+    /// Defaults to empty string; parser fills it from `id` when missing for backward compatibility.
+    #[serde(default)]
+    pub slug: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent_id: Option<String>,
@@ -86,6 +90,8 @@ pub struct Frontmatter {
 pub struct Ticket {
     // From YAML frontmatter
     pub id: String,
+    /// Human-readable label (e.g. "task-1").
+    pub slug: String,
     pub status: String,
     pub parent_id: Option<String>,
     pub is_milestone: bool,

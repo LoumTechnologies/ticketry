@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+use crate::db::Database;
 use crate::error::{Error, Result};
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -25,12 +26,6 @@ pub struct TicketConfig {
     /// Where new tickets are written by default (relative to repo root).
     #[serde(default = "default_location")]
     pub default_location: String,
-    /// Monotonically increasing counter for top-level task IDs.
-    #[serde(default)]
-    pub id_counter: u64,
-    /// Monotonically increasing counter for milestone IDs.
-    #[serde(default)]
-    pub milestone_counter: u64,
     /// Default acceptance-criteria items applied to every new ticket.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub definition_of_done: Vec<String>,
@@ -52,8 +47,6 @@ impl Default for TicketConfig {
             id_prefix: default_id_prefix(),
             milestone_prefix: default_milestone_prefix(),
             default_location: default_location(),
-            id_counter: 0,
-            milestone_counter: 0,
             definition_of_done: vec![],
         }
     }
@@ -79,16 +72,32 @@ impl Config {
         Ok(())
     }
 
-    /// Increment the task counter and return the new ID (e.g. `"task-5"`).
-    pub fn next_task_id(&mut self) -> String {
-        self.ticket.id_counter += 1;
-        format!("{}-{}", self.ticket.id_prefix, self.ticket.id_counter)
-    }
-
-    /// Increment the milestone counter and return the new ID (e.g. `"milestone-3"`).
-    pub fn next_milestone_id(&mut self) -> String {
-        self.ticket.milestone_counter += 1;
-        format!("{}-{}", self.ticket.milestone_prefix, self.ticket.milestone_counter)
+    /// Derive the next slug number by scanning existing tickets in the DB for
+    /// the highest number with the given prefix on the given branch.
+    /// E.g. when highest slug is "task-77", returns "task-78".
+    /// Defaults to "{prefix}-1" if no tickets exist.
+    pub fn next_slug(&self, db: &Database, branch: &str, is_milestone: bool) -> Result<String> {
+        let prefix = if is_milestone {
+            &self.ticket.milestone_prefix
+        } else {
+            &self.ticket.id_prefix
+        };
+        let pattern = format!("{prefix}-%");
+        // Query for slugs matching "{prefix}-N" where N is a number.
+        let slugs = db.get_slugs_matching(branch, &pattern)?;
+        let max = slugs
+            .iter()
+            .filter_map(|s| {
+                let suffix = s.strip_prefix(&format!("{prefix}-"))?;
+                // Only count top-level slugs, not children (no dots)
+                if suffix.contains('.') {
+                    return None;
+                }
+                suffix.parse::<u64>().ok()
+            })
+            .max()
+            .unwrap_or(0);
+        Ok(format!("{prefix}-{}", max + 1))
     }
 
     pub fn is_valid_status(&self, status: &str) -> bool {

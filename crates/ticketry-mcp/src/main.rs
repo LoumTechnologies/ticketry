@@ -253,21 +253,21 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 .unwrap_or_default();
             let path_arg = args["path"].as_str();
 
-            let mut config = server.config.clone();
+            let config = server.config.clone();
 
-            let (id, parent_id) = match parent {
+            let (slug, parent_id) = match parent {
                 Some(pid) => {
-                    let child_id = server.db.next_child_id(pid, &branch)?;
-                    (child_id, Some(pid.to_string()))
+                    let child_slug = server.db.next_child_id(pid, &branch)?;
+                    (child_slug, Some(pid.to_string()))
                 }
                 None => {
-                    let id = config.next_task_id();
-                    (id, None)
+                    let slug = config.next_slug(&server.db, &branch, false)?;
+                    (slug, None)
                 }
             };
 
             if !depends_on.is_empty() {
-                if let Some(cycle) = server.db.check_would_create_cycle(&branch, &id, &depends_on)? {
+                if let Some(cycle) = server.db.check_would_create_cycle(&branch, &slug, &depends_on)? {
                     anyhow::bail!("Circular dependency detected: {}", cycle.join(" → "));
                 }
             }
@@ -276,7 +276,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 let p = std::path::PathBuf::from(p);
                 if p.is_absolute() { p } else { server.repo_root.join(p) }
             } else {
-                config.default_ticket_dir(&server.repo_root).join(format!("{id}.task.md"))
+                config.default_ticket_dir(&server.repo_root).join(format!("{slug}.task.md"))
             };
 
             if let Some(dir) = file_path.parent() {
@@ -286,18 +286,14 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let dod = &server.config.ticket.definition_of_done;
             std::fs::write(
                 &file_path,
-                parser::new_ticket_content(&id, &status, parent_id.as_deref(), false, title, &milestones, &depends_on, dod),
+                parser::new_ticket_content(&slug, &status, parent_id.as_deref(), false, title, &milestones, &depends_on, dod),
             )?;
-
-            // Save bumped counter for top-level tickets.
-            if parent_id.is_none() {
-                config.save(&server.repo_root)?;
-            }
 
             let ticket = parser::parse_ticket_file(&file_path, &branch)?;
             server.db.upsert_ticket(&ticket)?;
 
-            Ok(json!({ "id": id, "path": file_path.display().to_string() }))
+            let id = &ticket.id;
+            Ok(json!({ "id": id, "slug": slug, "path": file_path.display().to_string() }))
         }
 
         "move_ticket" => {
@@ -344,19 +340,18 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 .unwrap_or(&server.config.statuses.default)
                 .to_string();
 
-            let mut config = server.config.clone();
-            let id = config.next_milestone_id();
+            let config = server.config.clone();
+            let slug = config.next_slug(&server.db, &branch, true)?;
 
             let dir = config.default_ticket_dir(&server.repo_root);
             std::fs::create_dir_all(&dir)?;
-            let path = dir.join(format!("{id}.milestone.md"));
-            std::fs::write(&path, parser::new_ticket_content(&id, &status, None, true, title, &[], &[], &[]))?;
-
-            config.save(&server.repo_root)?;
+            let path = dir.join(format!("{slug}.milestone.md"));
+            std::fs::write(&path, parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[]))?;
 
             let ticket = parser::parse_ticket_file(&path, &branch)?;
             server.db.upsert_ticket(&ticket)?;
-            Ok(json!({ "id": id }))
+            let id = &ticket.id;
+            Ok(json!({ "id": id, "slug": slug, "path": path.display().to_string() }))
         }
 
         "promote_ticket" => {
