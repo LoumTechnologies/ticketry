@@ -52,14 +52,7 @@ milestone_counter = 0
     let config = Config::load(&repo_root)?;
 
     // Write AGENTS.md
-    let agents_path = repo_root.join("AGENTS.md");
-    let agents_existed = agents_path.exists();
-    fs::write(&agents_path, agents_md(&config))?;
-    if agents_existed {
-        println!("Updated AGENTS.md");
-    } else {
-        println!("Created AGENTS.md");
-    }
+    write_agents_md(&repo_root, &config)?;
 
     // Write CLAUDE.md: create with @include if absent, otherwise add include line
     let claude_path = repo_root.join("CLAUDE.md");
@@ -93,6 +86,42 @@ fn agents_md(config: &Config) -> String {
         .replace("{{id_prefix}}", &config.ticket.id_prefix)
         .replace("{{ms_prefix}}", &config.ticket.milestone_prefix)
         .replace("{{default_location}}", &config.ticket.default_location)
+}
+
+const END_DELIMITER: &str = "[//]: # (END TICKETRY DESCRIPTION)";
+
+fn write_agents_md(repo_root: &std::path::Path, config: &Config) -> Result<()> {
+    let new_content = agents_md(config);
+    let agents_path = repo_root.join("AGENTS.md");
+
+    if !agents_path.exists() {
+        fs::write(&agents_path, &new_content)?;
+        println!("Created AGENTS.md");
+        return Ok(());
+    }
+
+    let existing = fs::read_to_string(&agents_path)?;
+
+    match existing.find(END_DELIMITER) {
+        Some(pos) => {
+            // Preserve user content after the delimiter.
+            let after = &existing[pos + END_DELIMITER.len()..];
+            let combined = format!("{new_content}\n{after}");
+            fs::write(&agents_path, combined)?;
+            println!("Updated AGENTS.md (preserved content after '{END_DELIMITER}')");
+        }
+        None => {
+            // No delimiter — warn the user so they don't lose custom sections.
+            eprintln!(
+                "WARNING: AGENTS.md already exists but does not contain the line:\n\
+                 {END_DELIMITER}\n\
+                 Add that line to the end of the ticketry section, then re-run\n\
+                 `ticketry init` to safely update.  Skipping AGENTS.md update."
+            );
+        }
+    }
+
+    Ok(())
 }
 
 fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
