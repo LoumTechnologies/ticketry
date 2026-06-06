@@ -585,6 +585,259 @@ const ITALIC: Style = Style::new().add_modifier(Modifier::ITALIC);
 const DIM: Style = Style::new().add_modifier(Modifier::DIM);
 const UNDERLINE: Style = Style::new().add_modifier(Modifier::UNDERLINED);
 
+// ── Lightweight Markdown → ratatui Lines ────────────────────────────────────
+
+/// Parse a Markdown string into styled ratatui Lines.
+fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line<'static>> = Vec::new();
+
+    for raw in md.lines() {
+        let trimmed = raw.trim();
+
+        // ── Blank line ────────────────────────────────────────────
+        if trimmed.is_empty() {
+            lines.push(Line::from(""));
+            continue;
+        }
+
+        // ── Heading ───────────────────────────────────────────────
+        if let Some(rest) = trimmed.strip_prefix("### ") {
+            lines.push(Line::from(Span::styled(
+                rest.to_string(),
+                BOLD.add_modifier(Modifier::UNDERLINED).fg(Color::Cyan),
+            )));
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("## ") {
+            lines.push(Line::from(Span::styled(
+                rest.to_string(),
+                BOLD.fg(Color::Cyan),
+            )));
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("# ") {
+            lines.push(Line::from(Span::styled(
+                rest.to_string(),
+                BOLD.add_modifier(Modifier::UNDERLINED).fg(Color::Cyan),
+            )));
+            continue;
+        }
+
+        // ── Horizontal rule ───────────────────────────────────────
+        if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+            lines.push(Line::from(Span::styled(
+                "─".repeat(40),
+                DIM,
+            )));
+            continue;
+        }
+
+        // ── Blockquote ────────────────────────────────────────────
+        if let Some(rest) = trimmed.strip_prefix("> ") {
+            lines.push(Line::from(vec![
+                Span::styled("│ ", DIM.fg(Color::DarkGray)),
+                Span::styled(rest.to_string(), ITALIC.add_modifier(Modifier::DIM)),
+            ]));
+            continue;
+        }
+
+        // ── Unordered list ────────────────────────────────────────
+        if let Some(rest) = trimmed.strip_prefix("- ") {
+            lines.push(Line::from(inline_spans(
+                &format!("  • {rest}"),
+            )));
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("* ") {
+            lines.push(Line::from(inline_spans(
+                &format!("  • {rest}"),
+            )));
+            continue;
+        }
+
+        // ── Ordered list ──────────────────────────────────────────
+        if let Some(rest) = strip_ordered_prefix(trimmed) {
+            let prefix_end = trimmed.find(". ").unwrap() + 2;
+            let num = &trimmed[..prefix_end];
+            lines.push(Line::from(inline_spans(
+                &format!("  {num}{rest}"),
+            )));
+            continue;
+        }
+
+        // ── Inline code block (backtick fence) — skip for now ─────
+        if trimmed.starts_with("```") {
+            lines.push(Line::from(Span::styled(
+                "[code block]",
+                DIM.fg(Color::DarkGray),
+            )));
+            continue;
+        }
+
+        // ── Plain paragraph ───────────────────────────────────────
+        lines.push(Line::from(inline_spans(raw)));
+    }
+
+    lines
+}
+
+/// Parse inline Markdown into styled Spans (bold, italic, code, links).
+fn inline_spans(text: &str) -> Vec<Span<'static>> {
+    let mut spans: Vec<Span<'static>> = Vec::new();
+    let chars: Vec<char> = text.chars().collect();
+    let len = chars.len();
+    let mut i = 0;
+    let mut buf = String::new();
+
+    while i < len {
+        // ── ** bold ** ──────────────────────────────────────
+        if i + 1 < len && chars[i] == '*' && chars[i + 1] == '*' {
+            flush_buf(&mut spans, &mut buf);
+            i += 2; // skip **
+            let mut bold_text = String::new();
+            while i + 1 < len && !(chars[i] == '*' && chars[i + 1] == '*') {
+                bold_text.push(chars[i]);
+                i += 1;
+            }
+            if i + 1 < len {
+                i += 2; // skip closing **
+            }
+            if !bold_text.is_empty() {
+                spans.push(Span::styled(bold_text, BOLD));
+            }
+            continue;
+        }
+
+        // ── __ bold __ ──────────────────────────────────────
+        if i + 1 < len && chars[i] == '_' && chars[i + 1] == '_' {
+            flush_buf(&mut spans, &mut buf);
+            i += 2;
+            let mut bold_text = String::new();
+            while i + 1 < len && !(chars[i] == '_' && chars[i + 1] == '_') {
+                bold_text.push(chars[i]);
+                i += 1;
+            }
+            if i + 1 < len {
+                i += 2;
+            }
+            if !bold_text.is_empty() {
+                spans.push(Span::styled(bold_text, BOLD));
+            }
+            continue;
+        }
+
+        // ── * italic * ──────────────────────────────────────
+        if chars[i] == '*' && (i + 1 >= len || chars[i + 1] != '*') {
+            // Not **, so treat as italic delimiter
+            flush_buf(&mut spans, &mut buf);
+            i += 1; // skip *
+            let mut it_text = String::new();
+            while i < len && chars[i] != '*' {
+                it_text.push(chars[i]);
+                i += 1;
+            }
+            if i < len {
+                i += 1; // skip closing *
+            }
+            if !it_text.is_empty() {
+                spans.push(Span::styled(it_text, ITALIC));
+            }
+            continue;
+        }
+
+        // ── _ italic _ ──────────────────────────────────────
+        if chars[i] == '_' && (i + 1 >= len || chars[i + 1] != '_') {
+            flush_buf(&mut spans, &mut buf);
+            i += 1;
+            let mut it_text = String::new();
+            while i < len && chars[i] != '_' {
+                it_text.push(chars[i]);
+                i += 1;
+            }
+            if i < len {
+                i += 1;
+            }
+            if !it_text.is_empty() {
+                spans.push(Span::styled(it_text, ITALIC));
+            }
+            continue;
+        }
+
+        // ── ` inline code ` ────────────────────────────────
+        if chars[i] == '`' {
+            flush_buf(&mut spans, &mut buf);
+            i += 1;
+            let mut code_text = String::new();
+            while i < len && chars[i] != '`' {
+                code_text.push(chars[i]);
+                i += 1;
+            }
+            if i < len {
+                i += 1; // skip closing `
+            }
+            if !code_text.is_empty() {
+                spans.push(Span::styled(
+                    code_text,
+                    Style::default().fg(Color::Yellow).bg(Color::Rgb(40, 40, 40)),
+                ));
+            }
+            continue;
+        }
+
+        // ── [ link ]( url ) ─────────────────────────────────
+        if chars[i] == '[' {
+            flush_buf(&mut spans, &mut buf);
+            i += 1; // skip [
+            let mut link_text = String::new();
+            while i < len && chars[i] != ']' {
+                link_text.push(chars[i]);
+                i += 1;
+            }
+            i += 1; // skip ]
+            // Skip the (url) portion
+            if i < len && chars[i] == '(' {
+                i += 1;
+                while i < len && chars[i] != ')' {
+                    i += 1;
+                }
+                if i < len {
+                    i += 1; // skip )
+                }
+            }
+            if !link_text.is_empty() {
+                spans.push(Span::styled(
+                    link_text,
+                    Style::default().fg(Color::Cyan).add_modifier(Modifier::UNDERLINED),
+                ));
+            }
+            continue;
+        }
+
+        buf.push(chars[i]);
+        i += 1;
+    }
+
+    flush_buf(&mut spans, &mut buf);
+    spans
+}
+
+fn flush_buf(spans: &mut Vec<Span<'static>>, buf: &mut String) {
+    if !buf.is_empty() {
+        spans.push(Span::raw(buf.clone()));
+        buf.clear();
+    }
+}
+
+fn strip_ordered_prefix(s: &str) -> Option<&str> {
+    let dot = s.find(". ")?;
+    let num_part = &s[..dot];
+    if num_part.chars().all(|c| c.is_ascii_digit()) {
+        Some(&s[dot + 2..])
+    } else {
+        None
+    }
+}
+
 // ── Right pane: ticket detail ─────────────────────────────────────────────────
 
 fn render_detail(f: &mut Frame, area: Rect, app: &App) {
@@ -728,9 +981,7 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
             "Description",
             UNDERLINE.add_modifier(Modifier::BOLD),
         )]));
-        for ln in t.description.lines() {
-            lines.push(Line::from(Span::styled(ln.to_string(), ITALIC.add_modifier(Modifier::DIM))));
-        }
+        lines.extend(markdown_to_lines(&t.description));
     }
 
     // ── Status message ──────────────────────────────────────────────
@@ -954,4 +1205,50 @@ pub fn run() -> Result<()> {
     let _ = terminal.show_cursor();
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_markdown_parser() {
+        let input = "\
+# Big Heading
+
+This has **bold** and *italic* and `code` inline.
+
+## Subheading
+
+- list item with **bold**
+- another with *italic*
+
+> blockquote text
+
+---
+
+[link text](https://example.com)";
+
+        let lines = markdown_to_lines(input);
+
+        // Heading
+        assert!(lines[0].to_string().contains("Big Heading"));
+
+        // Bold
+        assert!(lines[2].to_string().contains("bold"));
+
+        // List items
+        let list1 = lines[6].to_string();
+        assert!(list1.contains("•"), "expected bullet: {list1}");
+
+        // Blockquote
+        let bq = lines[9].to_string();
+        assert!(bq.contains("│"), "expected blockquote bar: {bq}");
+
+        // Horizontal rule
+        assert!(lines[11].to_string().contains("─"));
+
+        // Link
+        assert!(lines[13].to_string().contains("link text"));
+    }
 }
