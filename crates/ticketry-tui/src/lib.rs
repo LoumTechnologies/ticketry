@@ -37,14 +37,89 @@ use std::collections::HashMap;
 use std::sync::mpsc;
 use ticketry_core::{git, parser, reindex_branch, Config, Database, Ticket, TicketFilter};
 
-// ── Application state ─────────────────────────────────────────────────────────
+// ── Theme ─────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq, Eq)]
+enum ThemeName { Dark, Light }
+
+impl ThemeName {
+    fn next(self) -> Self {
+        match self { Self::Dark => Self::Light, Self::Light => Self::Dark }
+    }
+    fn label(self) -> &'static str {
+        match self { Self::Dark => "Dark", Self::Light => "Light" }
+    }
+}
+
+/// Colors for a theme. All colours are chosen for readability on both
+/// dark-background and light-background terminals.
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+struct Theme {
+    name: ThemeName,
+    text: Color,
+    text_dim: Color,
+    accent: Color,
+    accent_dim: Color,
+    code_bg: Color,
+    code_fg: Color,
+    surface: Color,
+    surface_border: Color,
+    selection_bg: Color,
+    footer_bg: Color,
+    footer_fg: Color,
+    heading: Color,
+    muted: Color,
+}
+
+impl Theme {
+    fn dark() -> Self {
+        Self {
+            name: ThemeName::Dark,
+            text: Color::White,
+            text_dim: Color::DarkGray,
+            accent: Color::Cyan,
+            accent_dim: Color::Rgb(0, 120, 120),
+            code_bg: Color::Rgb(50, 50, 55),
+            code_fg: Color::Rgb(255, 200, 100),
+            surface: Color::Rgb(20, 22, 24),
+            surface_border: Color::DarkGray,
+            selection_bg: Color::Rgb(60, 60, 65),
+            footer_bg: Color::Rgb(30, 30, 35),
+            footer_fg: Color::Gray,
+            heading: Color::Cyan,
+            muted: Color::Rgb(100, 100, 110),
+        }
+    }
+
+    fn light() -> Self {
+        Self {
+            name: ThemeName::Light,
+            text: Color::Rgb(20, 22, 26),
+            text_dim: Color::Rgb(140, 140, 150),
+            accent: Color::Rgb(0, 90, 180),
+            accent_dim: Color::Rgb(60, 120, 200),
+            code_bg: Color::Rgb(235, 235, 240),
+            code_fg: Color::Rgb(180, 50, 60),
+            surface: Color::Rgb(248, 248, 252),
+            surface_border: Color::Rgb(200, 200, 210),
+            selection_bg: Color::Rgb(210, 215, 225),
+            footer_bg: Color::Rgb(230, 230, 240),
+            footer_fg: Color::Rgb(100, 100, 115),
+            heading: Color::Rgb(0, 70, 150),
+            muted: Color::Rgb(160, 165, 175),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[allow(dead_code)]
 enum Mode {
     Normal,
     Filter,
     ConfirmDelete,
     Help,
+    Settings,
 }
 
 struct App {
@@ -58,7 +133,8 @@ struct App {
     filter: String,
     mode: Mode,
     message: String,
-    message_ttl: u8, // ticks until the message auto-clears
+    message_ttl: u8,
+    theme: Theme,
     cycle_ids: std::collections::HashSet<String>,
     divergent_ids: std::collections::HashSet<String>,
     branch_states: HashMap<String, Vec<(String, String)>>,
@@ -82,11 +158,12 @@ impl App {
             config,
             db,
             branch,
-            repo_root,
+            repo_root: repo_root.clone(),
             filter: String::new(),
             mode: Mode::Normal,
             message: String::new(),
             message_ttl: 0,
+            theme: load_theme(&repo_root),
             cycle_ids: std::collections::HashSet::new(),
             divergent_ids: std::collections::HashSet::new(),
             branch_states: HashMap::new(),
@@ -200,6 +277,7 @@ fn handle_input(app: &mut App, key: KeyEvent) -> bool {
         Mode::Filter => handle_filter(app, key),
         Mode::ConfirmDelete => handle_confirm_delete(app, key),
         Mode::Help => handle_help(app, key),
+        Mode::Settings => handle_settings(app, key),
     }
 }
 
@@ -326,10 +404,9 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
             }
         }
 
-        // ── Filter ─────────────────────────────────────────────────
-        KeyCode::Char('/') => {
-            app.mode = Mode::Filter;
-            app.filter.clear();
+        // ── Settings ────────────────────────────────────────────────
+        KeyCode::Char('s') => {
+            app.mode = Mode::Settings;
         }
 
         // ── Help ───────────────────────────────────────────────────
@@ -422,7 +499,40 @@ fn handle_help(app: &mut App, key: KeyEvent) -> bool {
     false
 }
 
-// ── Main loop ─────────────────────────────────────────────────────────────────
+fn handle_settings(app: &mut App, key: KeyEvent) -> bool {
+    match key.code {
+        KeyCode::Char('q') | KeyCode::Esc | KeyCode::Char('s') | KeyCode::Enter => {
+            app.mode = Mode::Normal;
+        }
+        // Toggle theme with left/right or l/r
+        KeyCode::Left | KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('h') => {
+            app.theme = match app.theme.name {
+                ThemeName::Dark => Theme::light(),
+                ThemeName::Light => Theme::dark(),
+            };
+            save_theme(&app.repo_root, &app.theme);
+        }
+        _ => {}
+    }
+    false
+}
+
+fn load_theme(repo_root: &std::path::Path) -> Theme {
+    let path = repo_root.join(".ticketry").join("theme");
+    match std::fs::read_to_string(&path) {
+        Ok(s) if s.trim() == "light" => Theme::light(),
+        _ => Theme::dark(),
+    }
+}
+
+fn save_theme(repo_root: &std::path::Path, theme: &Theme) {
+    let path = repo_root.join(".ticketry").join("theme");
+    let contents = match theme.name {
+        ThemeName::Dark => "dark\n",
+        ThemeName::Light => "light\n",
+    };
+    let _ = std::fs::write(&path, contents);
+}
 
 fn run_app(terminal: &mut Terminal<impl ratatui::backend::Backend>, app: &mut App) -> Result<()> {
     // Spawn background watcher so the UI is immediately responsive.  If the
@@ -510,6 +620,9 @@ fn ui(f: &mut Frame, app: &App) {
     if app.mode == Mode::Help {
         render_help(f, app);
     }
+    if app.mode == Mode::Settings {
+        render_settings(f, app);
+    }
 }
 
 // ── Left pane: ticket list ────────────────────────────────────────────────────
@@ -541,7 +654,7 @@ fn render_list(f: &mut Frame, area: Rect, app: &App) {
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
                 Span::raw(prefix),
-                Span::styled(format!("{:<20}", t.id), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+                Span::styled(format!("{:<20}", t.id), Style::default().fg(app.theme.accent).add_modifier(Modifier::BOLD)),
                 Span::styled(
                     format!("[{:^11}]", t.status),
                     Style::default().fg(status_color).add_modifier(Modifier::BOLD),
@@ -570,7 +683,7 @@ fn render_list(f: &mut Frame, area: Rect, app: &App) {
         .block(Block::default().borders(Borders::ALL).title(title))
         .highlight_style(
             Style::default()
-                .bg(Color::DarkGray)
+                .bg(app.theme.selection_bg)
                 .add_modifier(Modifier::BOLD),
         );
 
@@ -582,13 +695,11 @@ fn render_list(f: &mut Frame, area: Rect, app: &App) {
 
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
 const ITALIC: Style = Style::new().add_modifier(Modifier::ITALIC);
-const DIM: Style = Style::new().add_modifier(Modifier::DIM);
-const UNDERLINE: Style = Style::new().add_modifier(Modifier::UNDERLINED);
 
 // ── Lightweight Markdown → ratatui Lines ────────────────────────────────────
 
 /// Parse a Markdown string into styled ratatui Lines.
-fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
+fn markdown_to_lines(md: &str, theme: &Theme) -> Vec<Line<'static>> {
     let mut lines: Vec<Line<'static>> = Vec::new();
 
     for raw in md.lines() {
@@ -604,21 +715,21 @@ fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
         if let Some(rest) = trimmed.strip_prefix("### ") {
             lines.push(Line::from(Span::styled(
                 rest.to_string(),
-                BOLD.add_modifier(Modifier::UNDERLINED).fg(Color::Cyan),
+                BOLD.add_modifier(Modifier::UNDERLINED).fg(theme.heading),
             )));
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("## ") {
             lines.push(Line::from(Span::styled(
                 rest.to_string(),
-                BOLD.fg(Color::Cyan),
+                BOLD.fg(theme.heading),
             )));
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("# ") {
             lines.push(Line::from(Span::styled(
                 rest.to_string(),
-                BOLD.add_modifier(Modifier::UNDERLINED).fg(Color::Cyan),
+                BOLD.add_modifier(Modifier::UNDERLINED).fg(theme.heading),
             )));
             continue;
         }
@@ -627,7 +738,7 @@ fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
         if trimmed == "---" || trimmed == "***" || trimmed == "___" {
             lines.push(Line::from(Span::styled(
                 "─".repeat(40),
-                DIM,
+                Style::default().fg(theme.muted),
             )));
             continue;
         }
@@ -635,7 +746,7 @@ fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
         // ── Blockquote ────────────────────────────────────────────
         if let Some(rest) = trimmed.strip_prefix("> ") {
             lines.push(Line::from(vec![
-                Span::styled("│ ", DIM.fg(Color::DarkGray)),
+                Span::styled("│ ", Style::default().fg(theme.muted)),
                 Span::styled(rest.to_string(), ITALIC.add_modifier(Modifier::DIM)),
             ]));
             continue;
@@ -644,13 +755,13 @@ fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
         // ── Unordered list ────────────────────────────────────────
         if let Some(rest) = trimmed.strip_prefix("- ") {
             lines.push(Line::from(inline_spans(
-                &format!("  • {rest}"),
+                &format!("  • {rest}"), theme,
             )));
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("* ") {
             lines.push(Line::from(inline_spans(
-                &format!("  • {rest}"),
+                &format!("  • {rest}"), theme,
             )));
             continue;
         }
@@ -660,7 +771,7 @@ fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
             let prefix_end = trimmed.find(". ").unwrap() + 2;
             let num = &trimmed[..prefix_end];
             lines.push(Line::from(inline_spans(
-                &format!("  {num}{rest}"),
+                &format!("  {num}{rest}"), theme,
             )));
             continue;
         }
@@ -669,20 +780,20 @@ fn markdown_to_lines(md: &str) -> Vec<Line<'static>> {
         if trimmed.starts_with("```") {
             lines.push(Line::from(Span::styled(
                 "[code block]",
-                DIM.fg(Color::DarkGray),
+                Style::default().fg(theme.muted),
             )));
             continue;
         }
 
         // ── Plain paragraph ───────────────────────────────────────
-        lines.push(Line::from(inline_spans(raw)));
+        lines.push(Line::from(inline_spans(raw, theme)));
     }
 
     lines
 }
 
 /// Parse inline Markdown into styled Spans (bold, italic, code, links).
-fn inline_spans(text: &str) -> Vec<Span<'static>> {
+fn inline_spans(text: &str, theme: &Theme) -> Vec<Span<'static>> {
     let mut spans: Vec<Span<'static>> = Vec::new();
     let chars: Vec<char> = text.chars().collect();
     let len = chars.len();
@@ -778,7 +889,7 @@ fn inline_spans(text: &str) -> Vec<Span<'static>> {
             if !code_text.is_empty() {
                 spans.push(Span::styled(
                     code_text,
-                    Style::default().fg(Color::Yellow).bg(Color::Rgb(40, 40, 40)),
+                    Style::default().fg(theme.code_fg).bg(theme.code_bg).add_modifier(Modifier::BOLD),
                 ));
             }
             continue;
@@ -807,7 +918,7 @@ fn inline_spans(text: &str) -> Vec<Span<'static>> {
             if !link_text.is_empty() {
                 spans.push(Span::styled(
                     link_text,
-                    Style::default().fg(Color::Cyan).add_modifier(Modifier::UNDERLINED),
+                    Style::default().fg(theme.accent).add_modifier(Modifier::UNDERLINED),
                 ));
             }
             continue;
@@ -886,16 +997,17 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
     };
 
     // ── Header: ID (bold cyan) + title ───────────────────────────────
+    let t_theme = &app.theme;
     let mut lines = vec![
         Line::from(vec![
-            Span::styled(t.id.clone(), BOLD.fg(Color::Cyan)),
+            Span::styled(t.id.clone(), BOLD.fg(t_theme.accent)),
             Span::styled(format!("  {}", t.title), ITALIC),
         ]),
         Line::from(""),
     ];
 
     // ── Metadata fields (labels dim+italic, values normal or bold) ───
-    let label_style = DIM.add_modifier(Modifier::ITALIC);
+    let label_style = Style::default().fg(t_theme.text_dim).add_modifier(Modifier::ITALIC);
     let status_color = match t.status.as_str() {
         "done" => Color::Green,
         "in-progress" => Color::Yellow,
@@ -910,7 +1022,7 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
 
     lines.push(Line::from(vec![
         Span::styled("File:      ", label_style),
-        Span::styled(t.path.display().to_string(), DIM),
+        Span::styled(t.path.display().to_string(), Style::default().fg(t_theme.text_dim)),
     ]));
 
     if let Some(ref a) = t.assignee {
@@ -958,7 +1070,7 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(
             "Branch States",
-            UNDERLINE.add_modifier(Modifier::BOLD),
+            Style::default().fg(t_theme.text_dim).add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
         )]));
         for (b, s) in states {
             let is_current = b == &app.branch;
@@ -979,9 +1091,9 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(
             "Description",
-            UNDERLINE.add_modifier(Modifier::BOLD),
+            Style::default().fg(t_theme.text_dim).add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
         )]));
-        lines.extend(markdown_to_lines(&t.description));
+        lines.extend(markdown_to_lines(&t.description, &app.theme));
     }
 
     // ── Status message ──────────────────────────────────────────────
@@ -1013,12 +1125,16 @@ fn render_footer(f: &mut Frame, area: Rect, app: &App) {
             " HELP: j/k ↑↓ scroll  q/Esc/Enter close ",
             Style::default().bg(Color::Blue).fg(Color::White),
         )),
+        Mode::Settings => Line::from(Span::styled(
+            " SETTINGS: ←↑→↓ to choose  Esc/Enter to close ",
+            Style::default().bg(app.theme.accent).fg(Color::Black),
+        )),
     };
 
     let footer = Paragraph::new(line).style(
         Style::default()
-            .bg(Color::Rgb(30, 30, 30))
-            .fg(Color::Gray),
+            .bg(app.theme.footer_bg)
+            .fg(app.theme.footer_fg),
     );
     f.render_widget(footer, area);
 }
@@ -1026,8 +1142,8 @@ fn render_footer(f: &mut Frame, area: Rect, app: &App) {
 fn footer_normal(app: &App) -> Line<'static> {
     let mut parts: Vec<Span> = Vec::new();
 
-    let dim = Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC);
-    let bright = Style::default().fg(Color::White).add_modifier(Modifier::BOLD);
+    let dim = Style::default().fg(app.theme.text_dim).add_modifier(Modifier::ITALIC);
+    let bright = Style::default().fg(app.theme.text).add_modifier(Modifier::BOLD);
 
     parts.push(Span::styled(" ", dim));
     parts.push(Span::styled("↑↓", bright));
@@ -1042,6 +1158,8 @@ fn footer_normal(app: &App) -> Line<'static> {
     parts.push(Span::styled(" delete  ", dim));
     parts.push(Span::styled("?", bright));
     parts.push(Span::styled(" help  ", dim));
+    parts.push(Span::styled("s", bright));
+    parts.push(Span::styled(" settings  ", dim));
     parts.push(Span::styled("q", bright));
     parts.push(Span::styled(" quit ", dim));
 
@@ -1056,7 +1174,44 @@ fn footer_normal(app: &App) -> Line<'static> {
     Line::from(parts)
 }
 
-// ── Confirm-delete modal ──────────────────────────────────────────────────────
+// ── Settings modal ──────────────────────────────────────────────────────
+
+fn render_settings(f: &mut Frame, app: &App) {
+    let current = app.theme.name.label();
+    let other = app.theme.name.next().label();
+
+    let theme = &app.theme;
+    let text = vec![
+        Line::from(""),
+        Line::from(Span::styled(
+            " Settings ",
+            Style::default()
+                .fg(theme.accent)
+                .add_modifier(Modifier::BOLD)
+                .add_modifier(Modifier::UNDERLINED),
+        )),
+        Line::from(""),
+        Line::from(Span::raw(format!("  Theme: {current}  ←→  Switch to {other}"))),
+        Line::from(""),
+        Line::from(""),
+        Line::from(Span::styled(
+            "  ← → / h l   toggle theme",
+            Style::default().add_modifier(Modifier::DIM),
+        )),
+        Line::from(Span::styled(
+            "  Esc / Enter / s   close",
+            Style::default().add_modifier(Modifier::DIM),
+        )),
+    ];
+
+    let popup = Paragraph::new(text)
+        .block(Block::default().borders(Borders::ALL).style(Style::default().bg(theme.surface).fg(theme.text)))
+        .style(Style::default().fg(theme.text));
+
+    let area = centered_rect(50, 14, f.size());
+    f.render_widget(Clear, area);
+    f.render_widget(popup, area);
+}
 
 fn render_confirm_delete(f: &mut Frame, app: &App) {
     let ticket = app
@@ -1083,8 +1238,8 @@ fn render_confirm_delete(f: &mut Frame, app: &App) {
     ];
 
     let popup = Paragraph::new(text)
-        .block(Block::default().borders(Borders::ALL).style(Style::default().bg(Color::Rgb(20, 20, 20))))
-        .style(Style::default().fg(Color::White));
+        .block(Block::default().borders(Borders::ALL).style(Style::default().bg(app.theme.surface).fg(app.theme.text)))
+        .style(Style::default().fg(app.theme.text));
 
     let area = centered_rect(50, 8, f.size());
     f.render_widget(Clear, area);
@@ -1143,9 +1298,9 @@ fn render_help(f: &mut Frame, app: &App) {
             Block::default()
                 .borders(Borders::ALL)
                 .title(" Help ")
-                .style(Style::default().bg(Color::Rgb(20, 20, 20))),
+                .style(Style::default().bg(app.theme.surface).fg(app.theme.text)),
         )
-        .style(Style::default().fg(Color::White))
+        .style(Style::default().fg(app.theme.text))
         .scroll((app.help_scroll, 0));
 
     let area = centered_rect(50, 70, f.size());
@@ -1229,7 +1384,7 @@ This has **bold** and *italic* and `code` inline.
 
 [link text](https://example.com)";
 
-        let lines = markdown_to_lines(input);
+        let lines = markdown_to_lines(input, &Theme::dark());
 
         // Heading
         assert!(lines[0].to_string().contains("Big Heading"));
