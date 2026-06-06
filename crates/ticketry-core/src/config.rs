@@ -29,6 +29,11 @@ pub struct TicketConfig {
     /// Default acceptance-criteria items applied to every new ticket.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub definition_of_done: Vec<String>,
+    /// Minimum body length in characters. When set, a warning is emitted on
+    /// ticket creation if the body is shorter than this threshold.
+    /// Default: None (no minimum — backward compatible).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_body: Option<usize>,
 }
 
 fn default_id_prefix() -> String {
@@ -48,6 +53,7 @@ impl Default for TicketConfig {
             milestone_prefix: default_milestone_prefix(),
             default_location: default_location(),
             definition_of_done: vec![],
+            min_body: None,
         }
     }
 }

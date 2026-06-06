@@ -44,6 +44,34 @@ When implementing a ticket, follow this pattern:
 5. Repeat for the next unblocked child
 6. When all children in a milestone are done, the parent and milestone auto-close — verify with `ticketry list --milestone milestone-1`
 
+### Ticket body conventions
+
+Every ticket should have a meaningful body even when the scope is defined
+by its parent. An empty body forces implementers to derive the full scope
+from context clues — provide at least one of:
+
+- **Acceptance criteria**: specific, verifiable conditions the implementation
+  must satisfy.
+- **`See parent:` cross-reference**: for child/sub-tickets that inherit scope
+  from a parent ticket, the body should start with a reference to the parent:
+
+  ```
+  See parent: task-1
+
+  Implement the login form as described in the parent's acceptance criteria.
+  ```
+
+  This makes the scope chain explicit without duplicating content, and lets
+  anyone reading the child ticket know exactly where the full specification lives.
+
+When `min_body` is configured in `.ticketry.toml`, `ticketry new` and the MCP
+`create_ticket` tool will warn if the body is too short:
+
+```toml
+[ticket]
+min_body = 50
+```
+
 ### CLI fallback
 
 If MCP tools are unavailable, the ticketry CLI covers the same operations.

@@ -80,6 +80,23 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
 
     let id = &ticket.id;
     println!("Created milestone {} ({}) — {}", slug, id, file_path.display());
+
+    // Warn if body is below min_body threshold.
+    // Note: only top-level `new.rs` exports check_min_body; we inline the same logic here
+    // since milestone creation uses the same config.
+    if let Some(min) = config.ticket.min_body {
+        let trimmed = ticket.description.trim();
+        if trimmed.len() < min {
+            eprintln!(
+                "Warning: milestone '{}' body is {} chars (minimum is {}). \
+                 Consider adding a description.",
+                slug,
+                trimmed.len(),
+                min
+            );
+        }
+    }
+
     Ok(())
 }
 

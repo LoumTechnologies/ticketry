@@ -98,6 +98,9 @@ pub fn run(args: NewArgs) -> Result<()> {
     let id = &ticket.id;
     println!("Created {} ({}) — {}", slug, id, file_path.display());
 
+    // Warn if body is below min_body threshold.
+    check_min_body(&config, &ticket.description, &slug);
+
     if args.edit {
         open_in_editor(&file_path)?;
         let updated = parser::parse_ticket_file(&file_path, &branch)?;
@@ -105,6 +108,22 @@ pub fn run(args: NewArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+/// Print a warning if the ticket body is shorter than the configured minimum.
+pub(crate) fn check_min_body(config: &ticketry_core::Config, body: &str, slug: &str) {
+    if let Some(min) = config.ticket.min_body {
+        let trimmed = body.trim();
+        if trimmed.len() < min {
+            eprintln!(
+                "Warning: ticket '{}' body is {} chars (minimum is {}). \
+                 Consider adding acceptance criteria or a `See parent:` reference.",
+                slug,
+                trimmed.len(),
+                min
+            );
+        }
+    }
 }
 
 /// Resolve the output file path for a ticket.

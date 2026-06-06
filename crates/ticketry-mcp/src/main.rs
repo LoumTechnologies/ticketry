@@ -318,7 +318,15 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             server.db.upsert_ticket(&ticket)?;
 
             let id = &ticket.id;
-            Ok(json!({ "id": id, "slug": slug, "path": file_path.display().to_string() }))
+            let mut result = json!({
+                "id": id,
+                "slug": slug,
+                "path": file_path.display().to_string()
+            });
+            if let Some(warning) = min_body_warning(&server.config, &ticket.description, &slug) {
+                result["_warning"] = json!(warning);
+            }
+            Ok(result)
         }
 
         "move_ticket" | "set_status" => {
@@ -389,7 +397,15 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let ticket = parser::parse_ticket_file(&path, &branch)?;
             server.db.upsert_ticket(&ticket)?;
             let id = &ticket.id;
-            Ok(json!({ "id": id, "slug": slug, "path": path.display().to_string() }))
+            let mut result = json!({
+                "id": id,
+                "slug": slug,
+                "path": path.display().to_string()
+            });
+            if let Some(warning) = min_body_warning(&server.config, &ticket.description, &slug) {
+                result["_warning"] = json!(warning);
+            }
+            Ok(result)
         }
 
         "get_status" => {
@@ -510,6 +526,21 @@ fn cycle_warning(id: &str, cycle_ids: &std::collections::HashSet<String>) -> Opt
     if cycle_ids.contains(id) {
         Some(format!(
             "Circular dependency detected: ticket {id} or one of its ancestors is part of a dependency cycle"
+        ))
+    } else {
+        None
+    }
+}
+
+/// Build a warning string if the ticket body is shorter than the configured minimum.
+fn min_body_warning(config: &Config, body: &str, slug: &str) -> Option<String> {
+    let min = config.ticket.min_body?;
+    let trimmed = body.trim();
+    if trimmed.len() < min {
+        Some(format!(
+            "Ticket '{}' body is {} chars (minimum is {}). \
+             Consider adding acceptance criteria or a `See parent:` reference.",
+            slug, trimmed.len(), min
         ))
     } else {
         None
