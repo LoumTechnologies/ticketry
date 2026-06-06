@@ -1,84 +1,182 @@
 ## Ticketry — ticket management
 
 This repository uses **ticketry** for ticket tracking. Tickets are Markdown files
-committed to git under `work/`. A local SQLite index (`.ticketry/index.db`,
-never committed) enables fast queries across branches via the `ticketry` MCP server.
+committed to git anywhere in the repo (default: `work/`). A local SQLite
+index (`.ticketry/index.db`, never committed) enables fast queries across branches
+via the `ticketry` CLI or MCP server.
 
-### MCP tools
+### Quick start
 
-Use these tools to manage tickets without touching the filesystem directly.
+```bash
+ticketry list --status todo                     # what needs doing?
+ticketry show task-1                   # read a ticket
+ticketry status task-1 done            # mark it done
+ticketry next                                   # what's unblocked?
+```
 
-| Tool | Key parameters | Description |
-|------|---------------|-------------|
-| `list_tickets` | `status`, `assignee`, `milestone`, `label`, `all_branches` | List tickets with optional filters |
-| `get_ticket` | `id` | Fetch full detail for one ticket |
-| `create_ticket` | `title`, `status`, `parent`, `milestones[]` | Create a ticket (auto-assigns next ID) |
-| `move_ticket` | `id`, `status` | Change a ticket's status (renames the file) |
-| `promote_ticket` | `id` | Advance ticket to the next status in pipeline order |
-| `demote_ticket` | `id` | Move ticket back to the previous status in pipeline order |
-| `delete_ticket` | `id` | Delete a ticket |
-| `list_milestones` | — | List all milestones |
-| `create_milestone` | `title`, `status` | Create a milestone |
-| `sync` | — | Re-index all branches into the database |
+### Tools
 
-### File layout
+Every operation is available through both the CLI and MCP. Use whichever
+transport is available — they cover the same surface.
+
+| CLI | MCP tool | Description |
+|-----|----------|-------------|
+| `ticketry list [--status S] [--milestone M] [--all-branches]` | `list_tickets` | List tickets, optionally filtered |
+| `ticketry show <slug-or-id>` | `get_ticket` | Read full detail for one ticket |
+| `ticketry create <title> [--parent SLUG] [--milestone M] [--path P]` | `create_ticket` | Create a ticket (auto-generates slug + UUID) |
+| `ticketry status <slug-or-id> <status>` | `set_status` | Update ticket status (edits frontmatter in-place; the file never moves) |
+| `ticketry status <slug-or-id>` | `get_status` | Get ticket status |
+| `ticketry delete <slug-or-id>` | `delete_ticket` | Delete a ticket |
+| `ticketry milestones` | `list_milestones` | List all milestones |
+| `ticketry milestone <title>` | `create_milestone` | Create a milestone |
+| `ticketry index` | `index` | Re-index all branches |
+| `ticketry next` | `list_unblocked` | Show tickets with no unfinished dependencies |
+| `ticketry blocked` | `list_blocked` | Show tickets waiting on dependencies |
+
+### Agent workflow
+
+When implementing a ticket, follow this pattern:
+
+1. Read the ticket: `ticketry show task-1.2`
+2. Read the parent for context: `ticketry show task-1`
+3. Implement the work, commit with a message referencing the ticket slug
+4. Mark done: `ticketry status task-1.2 done`
+5. Repeat for the next unblocked child
+6. When all children in a milestone are done, the parent and milestone auto-close — verify with `ticketry list --milestone milestone-1`
+
+### CLI fallback
+
+If MCP tools are unavailable, the ticketry CLI covers the same operations.
+If the CLI is also unavailable, tickets are plain Markdown files with YAML
+frontmatter — readable and editable with standard file tools:
+
+```bash
+head -8 work/task-1.2.task.md     # read frontmatter
+# Edit status manually:  status: todo → status: done
+ticketry index                                              # re-index after manual edit
+```
+
+### File format
+
+Tickets use the `.task.md` extension, milestones use `.milestone.md`.
+All fields — including `id`, `status`, and `parent_id` — live in YAML frontmatter.
+Files can be placed anywhere in the repo; the indexer scans the whole tree.
 
 ```
 work/
-  config.toml          ← defines valid statuses and ID prefixes
-  <status>/
-    task-N.md   ← top-level ticket
-    task-N.M.md ← child ticket (sub-task of N)
-    milestone-N.md   ← milestone
+  task-1.task.md             ← top-level ticket
+  task-1.1.task.md           ← child ticket (sub-task of task-1)
+  milestone-1.milestone.md        ← milestone
 ```
 
-Valid statuses: **draft, todo, in-progress, done, blocked**
+Valid statuses: **draft, todo, in-progress, done, blocked, archived**
 Default status for new tickets: **todo**
+
+### Frontmatter fields
+
+| Field | Description |
+|-------|-------------|
+| `id` | Unique UUID (the canonical identifier) |
+| `slug` | Human-readable label (e.g. `task-1`); may collide across branches — resolvable |
+| `status` | Current status (one of: draft, todo, in-progress, done, blocked, archived) |
+| `parent_id` | UUID of the parent ticket for sub-tasks |
+| `is_milestone` | `true` for milestone files |
+| `title` | Short title |
+| `assignee`, `labels`, `milestones`, `depends_on`, `priority` | Optional metadata |
+| `created_at`, `updated_at` | ISO-8601 timestamps |
 
 ### ID scheme
 
-- `task-1` — top-level ticket
-- `task-1.1` — first child of `task-1`
-- `task-1.1.2` — second child of `task-1.1`
-- `milestone-1` — milestone
+Every ticket has a **UUID** (`id`) — the canonical, conflict-free identifier —
+and a **slug** — a human-readable label.
 
-Parent is derived from the filename: the last `.N` segment is stripped.
-`task-1.2` → parent `task-1`. Milestones cannot have children.
+```yaml
+id: "a1b2c3d4-..."
+slug: "task-1"
+```
 
-### Field ownership (hard rule)
+Slugs are auto-assigned sequentially within a branch (`task-1`, `task-2`, …)
+but may collide when work is planned independently on different branches.
+Collisions are resolved by UUID: all references (`parent_id`, `depends_on`,
+`milestones`) use UUIDs, never slugs. Two tickets with the same slug can
+coexist; `ticketry show task-1` surfaces both and prompts for disambiguation.
 
-Every field comes from **either** the file path **or** YAML frontmatter — never both.
-Placing a path-derived field in frontmatter is a parse error.
-
-| Source | Fields |
-|--------|--------|
-| File path | `id`, `status`, `parent_id`, `is_milestone` |
-| YAML frontmatter | `title`, `assignee`, `labels`, `milestones`, `priority`, `created_at`, `updated_at` |
-| Markdown body | `description` |
+```
+$ ticketry show task-1
+Two tickets have slug 'task-1':
+  a1b2c3d4  "Workspace setup and bare VM boots"      (milestone-1)
+  e5f6a7b8  "Workspace setup for Windows support"     (milestone-4)
+Use the full ID or qualify: ticketry show a1b2c3d4
+```
 
 ### Milestones
 
-A ticket joins a milestone by listing the milestone's ID in its `milestones`
+A ticket joins a milestone by listing the milestone's UUID in its `milestones`
 frontmatter array. One ticket can belong to multiple milestones simultaneously.
-Milestones are just tickets with the `milestone-` prefix; they have a status
-and a description like any other ticket.
+
+Milestone and parent ticket status is auto-derived from children: when all child
+tickets are `done`, the parent and its milestone transition to `done`. You can
+always override this by setting status manually.
+
+### Dependency tracking
+
+The `depends_on` frontmatter field lists UUIDs of tickets that must be `done`
+before this ticket is unblocked:
+
+```yaml
+depends_on:
+  - "a1b2c3d4-..."   # task-2.1 must finish first
+```
+
+Query unblocked work:
+
+```bash
+ticketry next                                    # tickets with no pending dependencies
+ticketry blocked                                 # tickets waiting on something else
+ticketry next --milestone milestone-1        # unblocked within a milestone
+```
 
 ### Workflow examples
 
-```
+```bash
 # Create a task and a child sub-task
+ticketry create "Add login page"
+ticketry create "Write login form HTML" --parent task-1
+
+# Update status (edits frontmatter in-place — file never moves)
+ticketry status task-1.1 in-progress
+ticketry status task-1.1 done
+
+# Group tasks under a milestone
+ticketry milestone "v1.0 launch"
+ticketry create "Deploy to prod" --milestone milestone-1
+
+# Place ticket in a non-default directory
+ticketry create "Ops runbook" --path ops/runbooks/deploy-checklist.task.md
+
+# Query
+ticketry list --status in-progress
+ticketry list --milestone milestone-1
+ticketry list --all-branches
+
+# Dependency queries
+ticketry next
+ticketry blocked
+```
+
+```
+# Same operations via MCP
 create_ticket(title="Add login page", status="todo")
 create_ticket(title="Write login form HTML", parent="task-1", status="todo")
 
-# Move work forward
-move_ticket(id="task-1.1", status="in-progress")
-move_ticket(id="task-1.1", status="done")
+set_status(id="task-1.1", status="in-progress")
+set_status(id="task-1.1", status="done")
 
-# Group tasks under a milestone
 create_milestone(title="v1.0 launch")
 create_ticket(title="Deploy to prod", milestones=["milestone-1"])
 
-# Query
+create_ticket(title="Ops runbook", path="ops/runbooks/deploy-checklist.task.md")
+
 list_tickets(status="in-progress")
 list_tickets(milestone="milestone-1")
 list_tickets(all_branches=true)
@@ -90,6 +188,9 @@ The index updates automatically when you use the CLI or MCP tools. If you move
 or edit files by hand, run:
 
 ```sh
-ticketry index   # current branch only
-ticketry sync    # all local branches
+ticketry index    # all local branches
 ```
+
+[//]: # (END TICKETRY DESCRIPTION)
+
+

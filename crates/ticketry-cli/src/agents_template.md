@@ -25,10 +25,11 @@ transport is available — they cover the same surface.
 | `ticketry show <slug-or-id>` | `get_ticket` | Read full detail for one ticket |
 | `ticketry create <title> [--parent SLUG] [--milestone M] [--path P]` | `create_ticket` | Create a ticket (auto-generates slug + UUID) |
 | `ticketry status <slug-or-id> <status>` | `set_status` | Update ticket status (edits frontmatter in-place; the file never moves) |
+| `ticketry status <slug-or-id>` | `get_status` | Get ticket status |
 | `ticketry delete <slug-or-id>` | `delete_ticket` | Delete a ticket |
 | `ticketry milestones` | `list_milestones` | List all milestones |
 | `ticketry milestone <title>` | `create_milestone` | Create a milestone |
-| `ticketry sync` | `sync` | Re-index all branches |
+| `ticketry index` | `index` | Re-index all branches |
 | `ticketry next` | `list_unblocked` | Show tickets with no unfinished dependencies |
 | `ticketry blocked` | `list_blocked` | Show tickets waiting on dependencies |
 
@@ -187,19 +188,7 @@ The index updates automatically when you use the CLI or MCP tools. If you move
 or edit files by hand, run:
 
 ```sh
-ticketry index   # current branch only
-ticketry sync    # all local branches
+ticketry index    # all local branches
 ```
-
-### Migrating from the old format
-
-If this repo previously used the old `work/<status>/task-N.md` layout, run:
-
-```sh
-ticketry migrate
-```
-
-This injects `id`, `status`, and `parent_id` into frontmatter and renames files
-to `.task.md` / `.milestone.md` in-place.
 
 [//]: # (END TICKETRY DESCRIPTION)
