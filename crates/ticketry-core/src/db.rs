@@ -1,7 +1,8 @@
 use chrono::DateTime;
 use rusqlite::{params, types::Value, Connection};
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use tracing::info;
 
 use crate::{
     error::Result,
@@ -467,6 +468,85 @@ impl Database {
         Ok(path)
     }
 
+    /// Resolve a mix of dependency references (slugs or UUIDs) to canonical UUIDs.
+    /// Each entry in `dep_refs` is looked up: if it matches a ticket's slug on the
+    /// branch, it's replaced with that ticket's UUID. UUIDs and UUID-like strings
+    /// pass through unchanged. Entries that look like slugs (no dashes in UUID
+    /// positions) but don't match any known slug are silently dropped.
+    pub fn resolve_dependency_ids(
+        &self,
+        branch: &str,
+        dep_refs: &[String],
+    ) -> Result<Vec<String>> {
+        if dep_refs.is_empty() {
+            return Ok(vec![]);
+        }
+        // Fetch all (id, slug) pairs for the branch once.
+        let mut stmt = self.conn.prepare(
+            "SELECT id, slug FROM tickets WHERE branch=?1",
+        )?;
+        let rows = stmt.query_map(params![branch], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        // slug_to_id: maps slug → UUID only when the slug is unique.
+        // colliding_slugs: slugs that map to more than one UUID (don't resolve).
+        let mut slug_to_id: HashMap<String, String> = HashMap::new();
+        let mut colliding_slugs: HashSet<String> = HashSet::new();
+        for row in rows {
+            let (id, slug) = row?;
+            if let Some(prev) = slug_to_id.insert(slug.clone(), id) {
+                // Collision: slug already mapped to a different UUID.
+                colliding_slugs.insert(slug.clone());
+                // Put back the previous entry so we notice if there are >2.
+                slug_to_id.insert(slug.clone(), prev);
+            }
+        }
+        let mut resolved = Vec::with_capacity(dep_refs.len());
+        for dep in dep_refs {
+            if looks_like_uuid(dep) {
+                // Already a UUID (or UUID-like) — pass through unchanged.
+                resolved.push(dep.clone());
+            } else if colliding_slugs.contains(dep) {
+                // Ambiguous slug — keep as-is and let the SQL OR-clause handle it.
+                resolved.push(dep.clone());
+            } else if let Some(id) = slug_to_id.get(dep) {
+                // Unique slug — resolve to UUID.
+                resolved.push(id.clone());
+            }
+            // else: stale slug reference — silently drop.
+        }
+        Ok(resolved)
+    }
+
+    /// Read a ticket file, resolve any slug-based `depends_on` entries to UUIDs,
+    /// and rewrite the frontmatter if changes were made. Returns `true` if the
+    /// file was modified.
+    pub fn normalize_depends_on_in_frontmatter(
+        &self,
+        branch: &str,
+        path: &Path,
+    ) -> Result<bool> {
+        let content = std::fs::read_to_string(path)?;
+        let (mut fm, description) = parser::split_frontmatter(&content)?;
+        if fm.depends_on.is_empty() {
+            return Ok(false);
+        }
+        let resolved = self.resolve_dependency_ids(branch, &fm.depends_on)?;
+        if resolved == fm.depends_on {
+            return Ok(false);
+        }
+        info!("slug-or-uuid mismatch in depends_on for {}: {:?} → {:?}", path.display(), fm.depends_on, resolved);
+        fm.depends_on = resolved;
+        let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
+        let new_content = if description.is_empty() {
+            format!("---\n{yaml}---\n")
+        } else {
+            format!("---\n{yaml}---\n\n{description}")
+        };
+        std::fs::write(path, new_content)?;
+        Ok(true)
+    }
+
     /// Compute the next child slug for a given parent by scanning the DB.
     /// Looks up the parent's slug first, then finds children with pattern `{parent_slug}.N`.
     pub fn next_child_id(&self, parent_id: &str, branch: &str) -> Result<String> {
@@ -626,12 +706,20 @@ impl Database {
     fn do_reindex(&self, repo_root: &Path, branch: &str) -> Result<usize> {
         self.clear_branch(branch)?;
         let paths = parser::scan_repo(repo_root)?;
+        // Pass 1: upsert all tickets so the dependency graph is complete.
         let mut count = 0;
-        for path in paths {
-            if let Ok(ticket) = parser::parse_ticket_file(&path, branch) {
+        let mut ticket_paths: Vec<PathBuf> = Vec::new();
+        for path in &paths {
+            if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
                 self.upsert_ticket(&ticket)?;
                 count += 1;
+                ticket_paths.push(path.clone());
             }
+        }
+        // Pass 2: normalize depends_on slugs → UUIDs now that all tickets
+        // are indexed and slug collisions are fully known.
+        for path in &ticket_paths {
+            let _ = self.normalize_depends_on_in_frontmatter(branch, path);
         }
         Ok(count)
     }
@@ -791,7 +879,7 @@ impl Database {
                AND t.status IN ('draft','todo','in-progress','blocked')
                AND NOT EXISTS (
                  SELECT 1 FROM ticket_dependencies td
-                 JOIN tickets dep ON dep.id = td.depends_on_id AND dep.branch = t.branch
+                 JOIN tickets dep ON (dep.id = td.depends_on_id OR dep.slug = td.depends_on_id) AND dep.branch = t.branch
                  WHERE td.ticket_id = t.id AND td.branch = t.branch
                    AND dep.status != 'done'
                )",
@@ -837,7 +925,7 @@ impl Database {
                  t.status = 'blocked'
                  OR EXISTS (
                    SELECT 1 FROM ticket_dependencies td2
-                   JOIN tickets dep ON dep.id = td2.depends_on_id AND dep.branch = t.branch
+                   JOIN tickets dep ON (dep.id = td2.depends_on_id OR dep.slug = td2.depends_on_id) AND dep.branch = t.branch
                    WHERE td2.ticket_id = t.id AND td2.branch = t.branch
                      AND dep.status != 'done'
                  )
@@ -1014,4 +1102,30 @@ fn ancestor_ids(id: &str) -> Vec<String> {
         current = parent;
     }
     result
+}
+
+/// Heuristic: does this string look like a UUID?
+/// UUIDs have the pattern 8-4-4-4-12 hex digits, e.g.
+/// `550e8400-e29b-41d4-a716-446655440000`.
+fn looks_like_uuid(s: &str) -> bool {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() != 36 {
+        return false;
+    }
+    // Check dash positions.
+    for &pos in &[8, 13, 18, 23] {
+        if chars[pos] != '-' {
+            return false;
+        }
+    }
+    // All other chars must be hex digits.
+    for (i, &c) in chars.iter().enumerate() {
+        if i == 8 || i == 13 || i == 18 || i == 23 {
+            continue;
+        }
+        if !c.is_ascii_hexdigit() {
+            return false;
+        }
+    }
+    true
 }
