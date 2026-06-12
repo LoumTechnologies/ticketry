@@ -1,7 +1,7 @@
 mod commands;
 
 use anyhow::Result;
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
 
 #[derive(Parser)]
 #[command(name = "ticketry", about = "Git-native ticket tracker", version)]
@@ -63,6 +63,14 @@ enum Command {
     Commits(commands::commits::CommitsArgs),
     /// Thread Mode: agent-to-agent conversation via git blame
     Thread(commands::thread::ThreadArgs),
+    /// Resolve depends_on slugs to UUIDs in ticket files
+    FixDepends(FixDependsArgs),
+}
+
+#[derive(Args)]
+struct FixDependsArgs {
+    /// Ticket files to fix (paths relative to repo root)
+    pub files: Vec<String>,
 }
 
 fn main() -> Result<()> {
@@ -92,5 +100,24 @@ fn main() -> Result<()> {
         Command::Migrate => commands::migrate::run(),
         Command::Commits(args) => commands::commits::run(args),
         Command::Thread(args) => commands::thread::run(args),
+        Command::FixDepends(args) => {
+            let (repo_root, _config, db, branch) = commands::open_db_quiet()?;
+            for file in &args.files {
+                let path = repo_root.join(file);
+                match db.normalize_depends_on_in_frontmatter(&branch, &path) {
+                    Ok(true) => {
+                        println!("  {file}: slugs resolved to UUIDs");
+                        // Re-stage the modified file
+                        let _ = std::process::Command::new("git")
+                            .args(["add", file])
+                            .current_dir(&repo_root)
+                            .status();
+                    }
+                    Ok(false) => println!("  {file}: no changes needed"),
+                    Err(e) => eprintln!("  {file}: error: {e}"),
+                }
+            }
+            Ok(())
+        }
     }
 }

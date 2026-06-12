@@ -140,9 +140,16 @@ for file in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(task
         assignee=$(grep '^assignee:' "$file" | head -1 | sed 's/^assignee: *//')
         if [ "$status" = "in-progress" ] && [ -z "$assignee" ]; then
             echo "ERROR: $file is in-progress but has no assignee"
-            echo "       Set assignee: in the YAML frontmatter or use ticketry set"
+            echo "       Set assignee: in the YAML frontmatter"
             exit 1
         fi
+    fi
+done
+
+# Resolve depends_on slugs to canonical UUIDs
+for file in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(task|milestone)\.md$'); do
+    if [ -f "$file" ]; then
+        ticketry fix-depends "$file"
     fi
 done
 ### END TICKETRY CHECKS ###
