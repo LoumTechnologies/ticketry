@@ -54,7 +54,7 @@ enum Command {
     /// Configure the ticketry MCP server for AI coding agents
     McpSetup(commands::mcp_setup::McpSetupArgs),
     /// Run automatic fixes for detected issues
-    Fix,
+    Fix(commands::fix::FixArgs),
     /// Migrate tickets from old work/<status>/task-N.md format to new .task.md format
     Migrate,
     /// Find commits related to a ticket
@@ -84,7 +84,7 @@ fn main() -> Result<()> {
         Command::Board(args) => commands::board::run(args),
         Command::Ui => ticketry_tui::run(),
         Command::McpSetup(args) => commands::mcp_setup::run(args),
-        Command::Fix => commands::fix::run(),
+        Command::Fix(args) => commands::fix::run(args),
         Command::Migrate => commands::migrate::run(),
         Command::Commits(args) => commands::commits::run(args),
     }

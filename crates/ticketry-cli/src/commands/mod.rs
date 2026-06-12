@@ -52,6 +52,16 @@ pub fn get_ticket_or_import(
 /// Runs health checks after opening the DB and prints any errors/warnings
 /// to stderr.
 pub fn open_db() -> Result<(PathBuf, Config, Database, String)> {
+    open_db_inner(true)
+}
+
+/// Like [`open_db`] but skips the health-check footer. Used by commands such
+/// as `fix` that render the health issues themselves.
+pub fn open_db_quiet() -> Result<(PathBuf, Config, Database, String)> {
+    open_db_inner(false)
+}
+
+fn open_db_inner(report_health: bool) -> Result<(PathBuf, Config, Database, String)> {
     let repo_root = ticketry_core::git::find_repo_root(&std::env::current_dir()?)?;
     let main_root = ticketry_core::git::find_main_repo_root(&repo_root)?;
     let config = Config::load(&repo_root)
@@ -60,6 +70,10 @@ pub fn open_db() -> Result<(PathBuf, Config, Database, String)> {
     let db = Database::open(&db_path)?;
     let branch = ticketry_core::git::current_branch(&repo_root)?;
     let _ = ticketry_core::reindex_branch(&db, &repo_root, &branch);
+
+    if !report_health {
+        return Ok((repo_root, config, db, branch));
+    }
 
     // Run health checks and report to stderr.
     let issues = ticketry_core::health::run_checks(&db, &repo_root, &branch);
