@@ -57,6 +57,8 @@ enum Command {
     Fix,
     /// Migrate tickets from old work/<status>/task-N.md format to new .task.md format
     Migrate,
+    /// Find commits related to a ticket
+    Commits(commands::commits::CommitsArgs),
 }
 
 fn main() -> Result<()> {
@@ -84,5 +86,6 @@ fn main() -> Result<()> {
         Command::McpSetup(args) => commands::mcp_setup::run(args),
         Command::Fix => commands::fix::run(),
         Command::Migrate => commands::migrate::run(),
+        Command::Commits(args) => commands::commits::run(args),
     }
 }

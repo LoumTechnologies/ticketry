@@ -466,6 +466,75 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             Ok(json!({"columns": columns}))
         }
 
+        "find_ticket_commits" => {
+            // Accept either "id" (string) or "ids" (array of strings)
+            let raw_ids: Vec<String> = if let Some(arr) = args["ids"].as_array() {
+                arr.iter().filter_map(|v| v.as_str().map(String::from)).collect()
+            } else if let Some(s) = args["id"].as_str() {
+                if s.is_empty() { vec![] } else { vec![s.to_string()] }
+            } else {
+                vec![]
+            };
+            if raw_ids.is_empty() {
+                anyhow::bail!("At least one ticket ID or slug is required");
+            }
+
+            let max_count = args["max_count"].as_u64().map(|n| n as usize);
+
+            // Resolve each ID (UUID first, then slug)
+            let mut tickets = Vec::new();
+            let mut all_descendant_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+            for query in &raw_ids {
+                let ticket = match server.db.get_ticket(query, &branch) {
+                    Ok(t) => t,
+                    Err(ticketry_core::Error::NotFound(_)) => {
+                        let slug_matches = server.db.get_tickets_by_slug(query, &branch)?;
+                        if slug_matches.is_empty() {
+                            anyhow::bail!("Ticket '{query}' not found on branch '{branch}'");
+                        }
+                        if slug_matches.len() > 1 {
+                            anyhow::bail!(
+                                "Ambiguous slug '{query}': {} tickets match. Use a UUID.",
+                                slug_matches.len()
+                            );
+                        }
+                        slug_matches.into_iter().next().unwrap()
+                    }
+                    Err(e) => return Err(e.into()),
+                };
+                let descendants = server.db.get_descendant_ids(&ticket.id, &branch)?;
+                all_descendant_ids.extend(descendants);
+                tickets.push(ticket);
+            }
+
+            let ticket_ids: Vec<&str> = tickets.iter().map(|t| t.id.as_str()).collect();
+            let commits = ticketry_core::find_ticket_commits(
+                &server.db,
+                &server.repo_root,
+                &ticket_ids,
+                &branch,
+                max_count,
+            )?;
+
+            Ok(json!({
+                "tickets": tickets.iter().map(|t| json!({
+                    "id": t.id,
+                    "slug": t.slug,
+                    "title": t.title
+                })).collect::<Vec<_>>(),
+                "descendant_count": all_descendant_ids.len(),
+                "commits": commits.iter().map(|c| json!({
+                    "hash": c.hash,
+                    "short_hash": c.short_hash,
+                    "author": c.author,
+                    "date": c.date,
+                    "refs": c.refs,
+                    "subject": c.subject,
+                    "matched_term": c.matched_term
+                })).collect::<Vec<_>>()
+            }))
+        }
+
         other => anyhow::bail!("Unknown tool: {other}"),
     }
 }
@@ -658,6 +727,18 @@ fn tools_manifest() -> Value {
                 "properties": {
                     "milestone": { "type": "string", "description": "Filter by milestone (slug or UUID)" },
                     "include_archived": { "type": "boolean", "description": "Include archived tickets" }
+                }
+            }
+        },
+        {
+            "name": "find_ticket_commits",
+            "description": "Find git commits related to tickets by searching commit messages for their slugs/UUIDs (case-insensitive). Also searches for child tickets recursively.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": { "type": "array", "items": { "type": "string" }, "description": "Ticket IDs (UUIDs or slugs) — one or more" },
+                    "id": { "type": "string", "description": "Single ticket ID (UUID or slug) — deprecated alias for ids" },
+                    "max_count": { "type": "number", "description": "Maximum number of commits to return" }
                 }
             }
         }

@@ -767,6 +767,26 @@ impl Database {
         Ok(format!("{}.{}", parent_slug, max + 1))
     }
 
+    /// Recursively collect all descendant IDs (children, grandchildren, etc.)
+    /// for a given ticket. Breadth-first traversal with cycle protection.
+    pub fn get_descendant_ids(&self, parent_id: &str, branch: &str) -> Result<std::collections::HashSet<String>> {
+        let mut all = std::collections::HashSet::new();
+        let mut queue: Vec<String> = vec![parent_id.to_string()];
+        while let Some(current) = queue.pop() {
+            let children = self.query_tickets(&TicketFilter {
+                branch: Some(branch.to_string()),
+                parent_id: Some(current),
+                ..Default::default()
+            })?;
+            for child in children {
+                if all.insert(child.id.clone()) {
+                    queue.push(child.id.clone());
+                }
+            }
+        }
+        Ok(all)
+    }
+
     /// Return all slugs matching a LIKE pattern on a given branch.
     pub fn get_slugs_matching(&self, branch: &str, pattern: &str) -> Result<Vec<String>> {
         let mut stmt = self.conn.prepare(

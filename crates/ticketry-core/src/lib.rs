@@ -10,6 +10,7 @@ pub mod ticket;
 pub use config::Config;
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
 pub use error::{Error, Result};
+pub use git::{CommitInfo, CommitMatch};
 pub use ticket::{Frontmatter, Priority, Ticket};
 
 /// Import a ticket file from another branch into the current working tree,
@@ -63,4 +64,54 @@ pub fn import_ticket_from_branch(
 /// process) the pre-call DB state is restored via a SQLite SAVEPOINT rollback.
 pub fn reindex_branch(db: &Database, repo_root: &std::path::Path, branch: &str) -> Result<usize> {
     db.reindex_branch(repo_root, branch)
+}
+
+/// Find git commits related to one or more tickets and their descendants.
+///
+/// Searches commit messages (case-insensitive) for each ticket's slug and UUID,
+/// plus the slugs/UUIDs of all child tickets recursively. Returns commits
+/// sorted by date descending (most recent first, as returned by git).
+pub fn find_ticket_commits(
+    db: &Database,
+    repo_root: &std::path::Path,
+    ticket_ids: &[&str],
+    branch: &str,
+    max_count: Option<usize>,
+) -> Result<Vec<CommitMatch>> {
+    let terms = collect_ticket_terms(db, ticket_ids, branch)?;
+    git::find_commits_by_terms(repo_root, &terms, None, max_count)
+}
+
+/// Like `find_ticket_commits` but returns the full commit history with
+/// match markers. Use this for graph-like display with gap ellipsis.
+pub fn find_ticket_commits_with_gaps(
+    db: &Database,
+    repo_root: &std::path::Path,
+    ticket_ids: &[&str],
+    branch: &str,
+    max_count: Option<usize>,
+) -> Result<Vec<(CommitInfo, bool)>> {
+    let terms = collect_ticket_terms(db, ticket_ids, branch)?;
+    git::find_commits_with_gaps(repo_root, &terms, max_count)
+}
+
+/// Collect all search terms (slug + UUID) for multiple tickets and their descendants.
+fn collect_ticket_terms(db: &Database, ticket_ids: &[&str], branch: &str) -> Result<Vec<String>> {
+    let mut terms = Vec::new();
+    for ticket_id in ticket_ids {
+        let ticket = db.get_ticket(ticket_id, branch)?;
+        let descendant_ids = db.get_descendant_ids(ticket_id, branch)?;
+
+        terms.push(ticket.slug.clone());
+        terms.push(ticket.id.clone());
+        for id in &descendant_ids {
+            if let Ok(t) = db.get_ticket(id, branch) {
+                terms.push(t.slug);
+                terms.push(t.id);
+            }
+        }
+    }
+    terms.sort();
+    terms.dedup();
+    Ok(terms)
 }

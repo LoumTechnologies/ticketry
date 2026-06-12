@@ -2,6 +2,7 @@ pub mod ac;
 pub mod mcp_setup;
 pub mod archive;
 pub mod board;
+pub mod commits;
 pub mod delete;
 pub mod edit;
 pub mod fix;

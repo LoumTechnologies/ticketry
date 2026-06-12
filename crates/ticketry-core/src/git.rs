@@ -1,8 +1,28 @@
 use git2::{BranchType, Repository};
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+
+/// A single git commit that matched a ticket search term.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommitMatch {
+    /// Full commit hash
+    pub hash: String,
+    /// Abbreviated commit hash
+    pub short_hash: String,
+    /// Author name
+    pub author: String,
+    /// Commit date (ISO 8601)
+    pub date: String,
+    /// Branch/tag refs pointing at this commit (e.g. "HEAD -> main, origin/main")
+    pub refs: String,
+    /// Commit subject line
+    pub subject: String,
+    /// Which search term matched in the commit message
+    pub matched_term: String,
+}
 
 pub fn find_repo_root(start: &Path) -> Result<PathBuf> {
     let repo = Repository::discover(start)?;
@@ -160,6 +180,198 @@ pub fn last_commit_info(
     }
     let (hash, author) = text.split_once(' ').unwrap_or((&text, "?"));
     Ok(Some((hash.to_string(), author.to_string())))
+}
+
+/// Search git history for commits whose messages contain any of the given
+/// search terms (case-insensitive). Returns matches with the specific term
+/// that triggered each match.
+///
+/// Uses `git log --all --grep` with multiple `--grep` flags (git ORs them).
+/// Terms are slugs/UUIDs with no special regex chars so basic regex works.
+pub fn find_commits_by_terms(
+    repo_root: &Path,
+    terms: &[String],
+    branch: Option<&str>,
+    max_count: Option<usize>,
+) -> Result<Vec<CommitMatch>> {
+    if terms.is_empty() {
+        return Ok(vec![]);
+    }
+
+    let mut cmd = std::process::Command::new("git");
+    cmd.args([
+        "log",
+        "--all",
+        "--format=%H%x00%h%x00%an%x00%aI%x00%d%x00%s",
+    ]);
+
+    // Add each term as a separate --grep flag (git ORs multiple greps).
+    // Basic regex with ignore-case: slugs/UUIDs contain no special regex chars.
+    for term in terms {
+        cmd.arg(format!("--grep={term}"));
+    }
+    cmd.args(["--regexp-ignore-case"]);
+
+    if let Some(b) = branch {
+        cmd.arg(b);
+    }
+    if let Some(n) = max_count {
+        cmd.arg(format!("-n{n}"));
+    }
+
+    cmd.current_dir(repo_root);
+    let output = cmd.output()?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        // No commits matched is not an error — git exits 1 with empty output
+        if output.stdout.is_empty() {
+            return Ok(vec![]);
+        }
+        return Err(Error::Git(git2::Error::from_str(&stderr)));
+    }
+
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut results = Vec::new();
+
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        // Fields are null-delimited: hash\0short\0author\0date\0refs\0subject
+        let fields: Vec<&str> = line.split('\0').collect();
+        if fields.len() < 6 {
+            continue;
+        }
+        let subject = fields[5];
+        let subject_lower = subject.to_lowercase();
+
+        // Find which term matched first
+        let matched = terms
+            .iter()
+            .find(|t| subject_lower.contains(&t.to_lowercase()))
+            .cloned()
+            .unwrap_or_else(|| "?".to_string());
+
+        // Clean up refs: strip surrounding " (" and ")", remove leading ", "
+        let refs_raw = fields[4].trim();
+        let refs = refs_raw
+            .strip_prefix("(")
+            .and_then(|s| s.strip_suffix(")"))
+            .unwrap_or(refs_raw)
+            .trim()
+            .to_string();
+        let refs = refs.strip_prefix(", ").unwrap_or(&refs).to_string();
+
+        results.push(CommitMatch {
+            hash: fields[0].to_string(),
+            short_hash: fields[1].to_string(),
+            author: fields[2].to_string(),
+            date: fields[3].to_string(),
+            refs,
+            subject: subject.to_string(),
+            matched_term: matched,
+        });
+    }
+
+    Ok(results)
+}
+
+/// Get full commit history with markers indicating which commits matched.
+/// Returns `(commit_info, is_match)` pairs for all commits in `--all` log.
+/// The caller can use `is_match` to insert ellipsis between matching clusters.
+pub fn find_commits_with_gaps(
+    repo_root: &Path,
+    terms: &[String],
+    max_count: Option<usize>,
+) -> Result<Vec<(CommitInfo, bool)>> {
+    if terms.is_empty() {
+        return Ok(vec![]);
+    }
+
+    // Get all commits first
+    let all_commits = get_all_commit_info(repo_root, max_count)?;
+
+    // Build a set of hashes that match (collect owned Strings to break borrow)
+    let matching: std::collections::HashSet<String> = terms
+        .iter()
+        .flat_map(|term| {
+            all_commits
+                .iter()
+                .filter(move |c| c.subject.to_lowercase().contains(&term.to_lowercase()))
+                .map(|c| c.hash.clone())
+        })
+        .collect();
+
+    Ok(all_commits
+        .into_iter()
+        .map(|c| {
+            let is_match = matching.contains(&c.hash);
+            (c, is_match)
+        })
+        .collect())
+}
+
+/// A commit without match-specific metadata (used for gap-filling).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CommitInfo {
+    pub hash: String,
+    pub short_hash: String,
+    pub author: String,
+    pub date: String,
+    pub refs: String,
+    pub subject: String,
+}
+
+/// Get all commits in `git log --all` order with basic metadata.
+fn get_all_commit_info(
+    repo_root: &Path,
+    max_count: Option<usize>,
+) -> Result<Vec<CommitInfo>> {
+    let mut cmd = std::process::Command::new("git");
+    cmd.args([
+        "log",
+        "--all",
+        "--format=%H%x00%h%x00%an%x00%aI%x00%d%x00%s",
+    ]);
+
+    if let Some(n) = max_count {
+        cmd.arg(format!("-n{n}"));
+    }
+
+    cmd.current_dir(repo_root);
+    let output = cmd.output()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    let mut results = Vec::new();
+    for line in text.lines() {
+        if line.is_empty() {
+            continue;
+        }
+        let fields: Vec<&str> = line.split('\0').collect();
+        if fields.len() < 6 {
+            continue;
+        }
+
+        let refs_raw = fields[4].trim();
+        let refs = refs_raw
+            .strip_prefix("(")
+            .and_then(|s| s.strip_suffix(")"))
+            .unwrap_or(refs_raw)
+            .trim()
+            .to_string();
+        let refs = refs.strip_prefix(", ").unwrap_or(&refs).to_string();
+
+        results.push(CommitInfo {
+            hash: fields[0].to_string(),
+            short_hash: fields[1].to_string(),
+            author: fields[2].to_string(),
+            date: fields[3].to_string(),
+            refs,
+            subject: fields[5].to_string(),
+        });
+    }
+
+    Ok(results)
 }
 
 /// Read all `*.task.md` and `*.milestone.md` files from a specific branch.
