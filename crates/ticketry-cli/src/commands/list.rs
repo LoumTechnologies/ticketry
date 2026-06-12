@@ -175,6 +175,7 @@ fn run_list(args: ListArgs) -> Result<()> {
             branch.cyan(),
             other_count,
         );
+        println!("  {} = ticket from another branch", "⬡".yellow());
     } else {
         println!(
             "  {} ticket{} on {}",
@@ -256,6 +257,7 @@ fn run_next(
             branch.cyan(),
             other_count,
         );
+        println!("  {} = ticket from another branch", "⬡".yellow());
     } else {
         println!(
             "  {} unblocked ticket{} on {}",
@@ -336,6 +338,7 @@ fn run_blocked(
             branch.cyan(),
             other_count,
         );
+        println!("  {} = ticket from another branch", "⬡".yellow());
     } else {
         println!(
             "  {} blocked ticket{} on {}",
