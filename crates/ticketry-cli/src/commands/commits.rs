@@ -139,8 +139,17 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         .max(5);
     let slug_col_width = all_joined_len.max(max_single + 2);
 
+    let mut gap_graph = String::new();
+    let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
         if *is_match {
+            // Print ellipsis for collapsed non-matching commits before this match
+            if seen_first_match && !gap_graph.is_empty() {
+                println!("{}{}", gap_graph, "...".dimmed());
+            }
+            gap_graph.clear();
+            seen_first_match = true;
+
             // Determine which slugs need annotating (matched but not visible in subject)
             let needed = slugs_not_visible_in_subject(
                 &c.subject, &c.body, &slug_uuid_pairs,
@@ -169,14 +178,13 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
             println!("{}", highlighted_subject);
         } else {
-            // Non-matching: show graph line + dimmed hash + dimmed subject
-            println!(
-                "{} {} {}",
-                c.graph,
-                c.short_hash.dimmed(),
-                c.subject.dimmed()
-            );
+            // Track the graph from the most recent non-matching commit
+            gap_graph = c.graph.clone();
         }
+    }
+    // Trailing ellipsis for non-matching commits after the last match
+    if seen_first_match && !gap_graph.is_empty() {
+        println!("{}{}", gap_graph, "...".dimmed());
     }
 
     println!("{}", sep.dimmed());
