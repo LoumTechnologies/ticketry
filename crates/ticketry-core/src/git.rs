@@ -142,6 +142,26 @@ pub fn stage_and_commit(repo_root: &Path, rel_path: &str, message: &str) -> Resu
     Ok(())
 }
 
+/// Get the short commit hash and author for the most recent commit touching
+/// `file_path` on `branch`, using `--format=%h %an`.
+/// Returns `(short_hash, author)`.
+pub fn last_commit_info(
+    repo_root: &Path,
+    branch: &str,
+    file_path: &str,
+) -> Result<Option<(String, String)>> {
+    let output = std::process::Command::new("git")
+        .args(["log", "-1", "--format=%h %an", branch, "--", file_path])
+        .current_dir(repo_root)
+        .output()?;
+    let text = std::str::from_utf8(&output.stdout).unwrap_or("").trim().to_string();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let (hash, author) = text.split_once(' ').unwrap_or((&text, "?"));
+    Ok(Some((hash.to_string(), author.to_string())))
+}
+
 /// Read all `*.task.md` and `*.milestone.md` files from a specific branch.
 /// Returns `(relative_path_from_repo_root, content)` pairs.
 pub fn read_ticket_files_from_branch(

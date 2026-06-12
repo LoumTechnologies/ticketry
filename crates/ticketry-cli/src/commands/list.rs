@@ -90,7 +90,7 @@ pub fn run(args: ListArgs) -> Result<()> {
 // ── Regular list ─────────────────────────────────────────────────────────────
 
 fn run_list(args: ListArgs) -> Result<()> {
-    let (_, _, db, branch) = super::open_db()?;
+    let (repo_root, _, db, branch) = super::open_db()?;
 
     let milestone_id = resolve_milestone(&db, &branch, args.milestone.as_deref())?;
 
@@ -153,7 +153,8 @@ fn run_list(args: ListArgs) -> Result<()> {
         let branch_cell = if t.branch == branch {
             Cell::new(&t.branch)
         } else {
-            Cell::new(format!("{} ⬡", t.branch)).fg(Color::Yellow)
+            let info = foreign_branch_label(&repo_root, t);
+            Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
         };
         table.add_row(vec![
             Cell::new(id_cell(t)),
@@ -194,7 +195,7 @@ fn run_next(
     filter: Vec<String>,
     sort: Option<String>,
 ) -> Result<()> {
-    let (_, _, db, branch) = super::open_db()?;
+    let (repo_root, _, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
@@ -236,7 +237,8 @@ fn run_next(
         let branch_cell = if t.branch == branch {
             Cell::new(&t.branch)
         } else {
-            Cell::new(format!("{} ⬡", t.branch)).fg(Color::Yellow)
+            let info = foreign_branch_label(&repo_root, t);
+            Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
         };
         table.add_row(vec![
             Cell::new(id_cell(t)),
@@ -276,7 +278,7 @@ fn run_blocked(
     filter: Vec<String>,
     sort: Option<String>,
 ) -> Result<()> {
-    let (_, _, db, branch) = super::open_db()?;
+    let (repo_root, _, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
@@ -317,7 +319,8 @@ fn run_blocked(
         let branch_cell = if t.branch == branch {
             Cell::new(&t.branch)
         } else {
-            Cell::new(format!("{} ⬡", t.branch)).fg(Color::Yellow)
+            let info = foreign_branch_label(&repo_root, t);
+            Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
         };
         table.add_row(vec![
             Cell::new(id_cell(t)),
@@ -415,4 +418,16 @@ pub fn status_colored(status: &str) -> colored::ColoredString {
         "blocked" => status.red(),
         _ => status.normal(),
     }
+}
+
+/// Build a branch label for a ticket from another branch: includes author
+/// and short commit hash from the most recent commit touching the ticket.
+fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
+    let rel_path = t.path.strip_prefix(repo_root).ok().and_then(|p| p.to_str()).unwrap_or("?");
+    let label = ticketry_core::git::last_commit_info(repo_root, &t.branch, rel_path)
+        .ok()
+        .flatten()
+        .map(|(hash, author)| format!("{} ({}, {})", t.branch, author, hash))
+        .unwrap_or_else(|| t.branch.clone());
+    label
 }
