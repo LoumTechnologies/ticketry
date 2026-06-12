@@ -553,6 +553,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let caller = agent.0;
 
             let spans = ticketry_core::word_level_blame(&server.repo_root, file_path)?;
+            let lines = ticketry_core::build_thread_lines(&ticket.description, &spans, &caller);
             let utterances = ticketry_core::build_thread_view(&ticket.description, &spans, &caller);
             let is_assignee = ticketry_core::caller_is_assignee(&caller, ticket.assignee.as_deref());
 
@@ -567,6 +568,21 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 "caller": caller,
                 "caller_is_assignee": is_assignee,
                 "authors": authors,
+                "lines": lines.iter().map(|l| json!({
+                    "text": l.text,
+                    "author": l.author,
+                    "commit_hash": l.commit_hash,
+                    "timestamp": l.timestamp,
+                    "is_caller": l.is_caller,
+                    "needs_response": is_assignee && l.needs_response,
+                    "is_first": l.is_first,
+                    "annotations": l.annotations.iter().map(|a| json!({
+                        "start_col": a.start_col,
+                        "end_col": a.end_col,
+                        "author": a.author,
+                        "is_caller": a.is_caller
+                    })).collect::<Vec<_>>()
+                })).collect::<Vec<_>>(),
                 "utterances": utterances.iter().map(|u| json!({
                     "author": u.author,
                     "is_caller": u.is_caller,

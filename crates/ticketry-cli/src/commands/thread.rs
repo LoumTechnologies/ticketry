@@ -5,33 +5,20 @@ use ticketry_core::{self, thread};
 
 #[derive(Args)]
 pub struct ThreadArgs {
-    /// Ticket ID or slug
     pub id: String,
-
-    /// Agent identity for perspective.
-    /// Format: "Name <email>" or just "Name".
-    /// Falls back to GIT_AUTHOR_NAME env var, then git config user.name.
     #[arg(short, long)]
     pub agent: Option<String>,
-
-    /// Branch to look in (defaults to current branch)
     #[arg(short, long)]
     pub branch: Option<String>,
-
-    /// Plain text output (no ANSI colours)
     #[arg(long)]
     pub plain: bool,
-
     #[command(subcommand)]
     pub cmd: ThreadCmd,
 }
 
 #[derive(Subcommand)]
 pub enum ThreadCmd {
-    /// Show the thread with word-level git-blame and perspective
     Show,
-
-    /// View the full thread history (all commits, even after refactoring)
     History,
 }
 
@@ -55,20 +42,20 @@ pub fn run(args: ThreadArgs) -> Result<()> {
     match args.cmd {
         ThreadCmd::Show => {
             let spans = thread::word_level_blame(&repo_root, file_path)?;
-            let utterances = thread::build_thread_view(&ticket.description, &spans, &agent_name);
+            let lines = thread::build_thread_lines(&ticket.description, &spans, &agent_name);
             let is_assignee = thread::caller_is_assignee(&agent_name, ticket.assignee.as_deref());
 
             if args.plain {
-                render_show_plain(&ticket, &utterances, &agent_name, is_assignee);
+                render_show_plain(&ticket, &lines, &agent_name, is_assignee);
             } else {
-                render_show_colored(&ticket, &utterances, &agent_name, is_assignee);
+                render_show_colored(&ticket, &lines, &agent_name, is_assignee);
             }
 
-            // Always show file path at the bottom
             if args.plain {
                 println!("file: {}", ticket.path.display());
                 println!("edit this file to contribute to the conversation");
             } else {
+                println!();
                 println!("{} {}", "File:".dimmed(), ticket.path.display().to_string().dimmed());
                 println!("  {}", "Edit this file to contribute to the conversation.".dimmed());
             }
@@ -87,36 +74,63 @@ pub fn run(args: ThreadArgs) -> Result<()> {
     Ok(())
 }
 
-// ── Rendering: Thread Show ───────────────────────────────────────────────────
+// ── Thread Show — plain ─────────────────────────────────────────────────────
 
-fn render_show_plain(ticket: &ticketry_core::Ticket, utterances: &[thread::Utterance], caller: &str, is_assignee: bool) {
+fn render_show_plain(
+    ticket: &ticketry_core::Ticket,
+    lines: &[thread::ThreadLine],
+    caller: &str,
+    is_assignee: bool,
+) {
     println!("ticket: {} {}", ticket.slug, ticket.title);
     println!("caller: {caller}");
     if let Some(ref a) = ticket.assignee {
         println!("assignee: {a}");
     }
-    println!("utterance_count: {}", utterances.len());
-    for (i, u) in utterances.iter().enumerate() {
-        let role = if u.is_caller { "you" } else { &u.author };
-        let flags = if is_assignee && u.needs_response { " (needs_response)" } else { "" };
-        println!("utterance_{}:", i);
-        println!("  author: {role}");
-        println!("  commit: {}", u.commit_hash);
-        println!("  timestamp: {}", u.timestamp);
-        println!("  flags:{flags}");
-        println!("  text: |");
-        for line in u.text.lines() {
-            println!("    {line}");
+    println!("line_count: {}", lines.len());
+
+    let mut last_author = String::new();
+    for line in lines {
+        if line.is_first && line.author != last_author {
+            last_author = line.author.clone();
+            let flags = if is_assignee && line.needs_response {
+                " (needs_response)"
+            } else {
+                ""
+            };
+            let role = if line.is_caller { "you" } else { &line.author };
+            println!(
+                "utterance: author={role} commit={} ts={}{flags}",
+                line.commit_hash, line.timestamp
+            );
+        }
+        if !line.annotations.is_empty() {
+            println!("  text: {}", line.text);
+            for a in &line.annotations {
+                let caret: String = (0..line.text.len())
+                    .map(|i| {
+                        if i >= a.start_col && i < a.end_col { '^' } else { ' ' }
+                    })
+                    .collect();
+                println!("  anno: {}  ({})", caret, a.author);
+            }
+        } else {
+            println!("  text: {}", line.text);
         }
     }
 }
 
-fn render_show_colored(ticket: &ticketry_core::Ticket, utterances: &[thread::Utterance], caller: &str, is_assignee: bool) {
-    let sep = "─".repeat(60);
+// ── Thread Show — colored ───────────────────────────────────────────────────
 
-    println!("{}", sep.dimmed());
+fn render_show_colored(
+    ticket: &ticketry_core::Ticket,
+    lines: &[thread::ThreadLine],
+    caller: &str,
+    is_assignee: bool,
+) {
+    // Header
     println!(
-        "  {} {}  {}",
+        "{} {}  {}",
         "Thread:".bold(),
         ticket.slug.cyan().bold(),
         ticket.title.bold(),
@@ -131,56 +145,92 @@ fn render_show_colored(ticket: &ticketry_core::Ticket, utterances: &[thread::Utt
     } else {
         println!("  {}", "(no assignee)".dimmed());
     }
-    println!("{}", sep.dimmed());
+    println!();
 
-    if utterances.is_empty() {
+    if lines.is_empty() {
         println!("  {}", "No thread content yet.".dimmed());
         return;
     }
 
-    for u in utterances {
-        println!("{}", sep.dimmed());
-        if u.is_caller {
-            println!("  {} {} {}", "[you]".dimmed(), u.author.cyan().bold(), u.timestamp.dimmed());
-        } else {
-            let response_indicator = if is_assignee && u.needs_response {
+    let mut last_author = String::new();
+    for line in lines {
+        // Gutter header on author change
+        if line.is_first && line.author != last_author {
+            last_author = line.author.clone();
+
+            // Build header
+            let author_display = if line.is_caller {
+                format!("{} {}", "[you]".dimmed(), line.author.cyan())
+            } else {
+                line.author.cyan().bold().to_string()
+            };
+
+            let short_hash = &line.commit_hash[..line.commit_hash.len().min(8)];
+            let ts_short = &line.timestamp[..line.timestamp.len().min(16)];
+
+            let response = if is_assignee && line.needs_response {
                 " → needs your response".red().bold().to_string()
             } else {
                 String::new()
             };
+
             println!(
-                "  {} {} {}{}",
-                u.author.cyan().bold(),
-                u.timestamp.dimmed(),
-                u.commit_hash[..8].dimmed(),
-                response_indicator,
+                "{}  {}  {}  {}{}",
+                gutter_bar(line.is_caller),
+                author_display,
+                short_hash.dimmed(),
+                ts_short.dimmed(),
+                response,
             );
         }
-        println!();
 
-        if u.is_caller {
-            for line in u.text.lines() {
-                println!("  {}", line.dimmed());
-            }
+        // Body line
+        let bar = gutter_bar(line.is_caller);
+        if line.text.is_empty() {
+            println!("{bar}");
+        } else if line.is_caller {
+            println!("{bar} {}", line.text.dimmed());
         } else {
-            for line in u.text.lines() {
-                println!("  {line}");
-            }
+            println!("{bar} {}", line.text);
+        }
+
+        // Annotations for intra-line edits
+        for a in &line.annotations {
+            let caret: String = (0..line.text.len())
+                .map(|i| {
+                    if i >= a.start_col && i < a.end_col { '^' } else { ' ' }
+                })
+                .collect();
+            let label = if a.is_caller {
+                format!(" {}", a.author).dimmed().to_string()
+            } else {
+                format!(" {}", a.author).yellow().to_string()
+            };
+            println!("{bar} {}{}", " ".dimmed(), format!("{caret}{label}").yellow());
         }
     }
-    println!("{}", sep.dimmed());
 }
 
-// ── Rendering: Thread History ────────────────────────────────────────────────
+fn gutter_bar(is_caller: bool) -> String {
+    if is_caller {
+        "┊".dimmed().to_string()
+    } else {
+        "│".to_string()
+    }
+}
+
+// ── Thread History ───────────────────────────────────────────────────────────
 
 fn render_history_plain(ticket: &ticketry_core::Ticket, snapshots: &[thread::ThreadSnapshot]) {
     println!("ticket: {} {}", ticket.slug, ticket.title);
     println!("snapshot_count: {}", snapshots.len());
     for (i, s) in snapshots.iter().enumerate() {
+        let kind = classify_commit(&s.subject, s.is_refactor);
         println!("snapshot_{}:", i);
         println!("  commit: {}", s.commit_hash);
         println!("  author: {}", s.author);
         println!("  date: {}", s.date);
+        println!("  kind: {kind}");
         println!("  subject: {}", s.subject);
         if !s.body.is_empty() {
             println!("  body: |");
@@ -196,18 +246,16 @@ fn render_history_colored(
     snapshots: &[thread::ThreadSnapshot],
     caller: &str,
 ) {
-    let sep = "─".repeat(60);
     let caller_lower = caller.to_lowercase();
 
-    println!("{}", sep.dimmed());
     println!(
-        "  {} {}  {}",
+        "{} {}  {}",
         "Thread History:".bold(),
         ticket.slug.cyan().bold(),
         ticket.title.bold(),
     );
     println!("  {} {}", "Viewing as".dimmed(), caller.cyan().bold());
-    println!("{}", sep.dimmed());
+    println!();
 
     if snapshots.is_empty() {
         println!("  {}", "No history available.".dimmed());
@@ -215,36 +263,51 @@ fn render_history_colored(
     }
 
     for s in snapshots {
-        let kind_icon = if s.is_refactor { "📄" } else { "→" };
-        let kind_label = if s.is_refactor { "REFACTOR → document mode" } else { "reply" };
-
+        let kind = classify_commit(&s.subject, s.is_refactor);
         let is_caller = s.author.to_lowercase() == caller_lower;
+
         let author_display = if is_caller {
             format!("{} {}", "[you]".dimmed(), s.author.cyan())
         } else {
             s.author.cyan().bold().to_string()
         };
 
-        println!("{}", sep.dimmed());
+        let short_hash = &s.commit_hash[..s.commit_hash.len().min(8)];
+
         println!(
-            "  {}  {}  {}  {}  {}",
-            kind_icon.bold(),
-            kind_label.bold(),
+            "{}  {}  {}  {}  {}",
+            kind.cyan(),
             author_display,
-            s.date.dimmed(),
-            s.commit_hash[..8].dimmed(),
+            short_hash.dimmed(),
+            s.date[..s.date.len().min(16)].dimmed(),
+            s.subject.dimmed(),
         );
 
         if !s.body.is_empty() {
-            println!();
             for line in s.body.lines() {
                 if is_caller {
-                    println!("  {}", line.dimmed());
+                    println!("  │ {}", line.dimmed());
                 } else {
-                    println!("  {line}");
+                    println!("  │ {line}");
                 }
             }
+            println!("  │");
         }
     }
-    println!("{}", sep.dimmed());
+}
+
+fn classify_commit(subject: &str, is_refactor: bool) -> &'static str {
+    if is_refactor {
+        return "📄 refactor→doc";
+    }
+    let lower = subject.to_lowercase();
+    if lower.contains("create ticket") {
+        "◆ create"
+    } else if lower.contains("thread reply") {
+        "→ reply"
+    } else if lower.contains("set status") || lower.contains("move") {
+        "⇢ status"
+    } else {
+        "· update"
+    }
 }

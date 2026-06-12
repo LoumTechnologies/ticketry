@@ -35,6 +35,31 @@ pub struct Utterance {
     pub needs_response: bool,
 }
 
+/// A single display line of a thread view, with gutter metadata and
+/// optional intra-line edit annotations.
+#[derive(Debug, Clone)]
+pub struct ThreadLine {
+    pub text: String,
+    pub author: String,
+    pub commit_hash: String,
+    pub timestamp: String,
+    pub is_caller: bool,
+    pub needs_response: bool,
+    /// First line of a new utterance block (show gutter header).
+    pub is_first: bool,
+    /// Annotations for intra-line edits (where multiple authors touched one line).
+    pub annotations: Vec<LineAnnotation>,
+}
+
+/// Marks a byte range within a line that belongs to a different author.
+#[derive(Debug, Clone)]
+pub struct LineAnnotation {
+    pub start_col: usize,
+    pub end_col: usize,
+    pub author: String,
+    pub is_caller: bool,
+}
+
 /// A snapshot of the ticket body at one point in git history.
 #[derive(Debug, Clone)]
 pub struct ThreadSnapshot {
@@ -46,6 +71,8 @@ pub struct ThreadSnapshot {
     /// True if the commit subject suggests a thread → document refactoring.
     pub is_refactor: bool,
 }
+
+// ── Agent identity ───────────────────────────────────────────────────────────
 
 /// Resolve the agent identity for the current caller.
 ///
@@ -104,9 +131,6 @@ fn git_config(key: &str) -> Option<String> {
 // ── Word-level blame ────────────────────────────────────────────────────────
 
 /// Reconstruct word-level provenance for a file.
-///
-/// Returns spans covering the entire body text of the current file version.
-/// Each span records which commit (and thus which author) introduced those bytes.
 pub fn word_level_blame(repo_root: &Path, file_path: &str) -> Result<Vec<TextSpan>> {
     let rel_path = Path::new(file_path);
 
@@ -270,9 +294,143 @@ fn show_file_at_commit(repo_root: &Path, rel_path: &Path, commit: &str) -> Resul
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-// ── Thread view building ─────────────────────────────────────────────────────
+// ── Line-level thread display ────────────────────────────────────────────────
 
-/// Build a thread view from word-level blame spans.
+/// Build display lines for the thread body, with gutter metadata and
+/// annotations for intra-line (interspersed) edits.
+///
+/// When authors simply append to the file, the output is a clean
+/// conversation. When edits are interspersed within existing lines,
+/// annotations mark the affected ranges compiler-error style.
+pub fn build_thread_lines(
+    body: &str,
+    spans: &[TextSpan],
+    caller_name: &str,
+) -> Vec<ThreadLine> {
+    if spans.is_empty() || body.is_empty() {
+        return vec![];
+    }
+
+    let caller_lower = caller_name.to_lowercase();
+
+    // Build a line-offset map: line_starts[i] = byte offset of line i
+    let mut line_starts: Vec<usize> = vec![0];
+    for (i, b) in body.bytes().enumerate() {
+        if b == b'\n' {
+            line_starts.push(i + 1);
+        }
+    }
+    // Add a sentinel for the end
+    let body_end = body.len();
+    line_starts.push(body_end);
+
+    // For each line, collect spans that overlap it
+    let mut lines: Vec<ThreadLine> = Vec::new();
+    let mut last_author = String::new();
+    let mut last_commit = String::new();
+    let mut last_ts = String::new();
+
+    for li in 0..line_starts.len() - 1 {
+        let line_start = line_starts[li];
+        let line_end = line_starts[li + 1]; // includes newline if present
+
+        let line_text = &body[line_start..line_end];
+        let line_text_trimmed = line_text.trim_end_matches('\n');
+
+        // Find all spans that overlap this line
+        let mut line_spans: Vec<&TextSpan> = spans
+            .iter()
+            .filter(|s| s.start_byte < line_end && s.end_byte > line_start)
+            .collect();
+
+        if line_spans.is_empty() {
+            // Empty line between utterances — keep as-is
+            lines.push(ThreadLine {
+                text: String::new(),
+                author: last_author.clone(),
+                commit_hash: last_commit.clone(),
+                timestamp: last_ts.clone(),
+                is_caller: last_author.to_lowercase() == caller_lower,
+                needs_response: false,
+                is_first: false,
+                annotations: vec![],
+            });
+            continue;
+        }
+
+        // Determine primary author (longest span on this line)
+        line_spans.sort_by_key(|s| {
+            let overlap = s.end_byte.min(line_end) - s.start_byte.max(line_start);
+            std::cmp::Reverse(overlap)
+        });
+        let primary = line_spans[0];
+
+        let author_changed = primary.author != last_author && !line_text_trimmed.is_empty();
+        if author_changed {
+            last_author = primary.author.clone();
+            last_commit = primary.commit_hash.clone();
+            last_ts = primary.timestamp.clone();
+        }
+
+        let is_caller = last_author.to_lowercase() == caller_lower;
+
+        // Detect intra-line edits: multiple distinct authors on this line
+        // Only for non-empty lines — blank lines between utterances are natural.
+        // Also skip annotations that only cover whitespace (span-boundary artifacts).
+        let annotations: Vec<LineAnnotation> = if !line_text_trimmed.is_empty() {
+            line_spans
+                .iter()
+                .filter(|s| s.author != primary.author)
+                .filter_map(|s| {
+                    let start_col = s.start_byte.saturating_sub(line_start);
+                    let end_col = s.end_byte.saturating_sub(line_start).min(line_text_trimmed.len());
+                    if start_col >= end_col {
+                        return None;
+                    }
+                    // Skip annotations that only cover whitespace
+                    let covered = &line_text_trimmed[start_col..end_col.min(line_text_trimmed.len())];
+                    if covered.trim().is_empty() {
+                        return None;
+                    }
+                    Some(LineAnnotation {
+                        start_col,
+                        end_col,
+                        author: s.author.clone(),
+                        is_caller: s.author.to_lowercase() == caller_lower,
+                    })
+                })
+                .collect()
+        } else {
+            vec![]
+        };
+
+        lines.push(ThreadLine {
+            text: line_text_trimmed.to_string(),
+            author: last_author.clone(),
+            commit_hash: last_commit.clone(),
+            timestamp: last_ts.clone(),
+            is_caller,
+            needs_response: false,
+            is_first: author_changed,
+            annotations,
+        });
+    }
+
+    // Annotate needs_response: a non-caller line needs response if no
+    // caller line appears after it (walking forward through the body).
+    let mut seen_caller_after = false;
+    for i in (0..lines.len()).rev() {
+        if lines[i].is_caller {
+            seen_caller_after = true;
+        } else if !seen_caller_after && !lines[i].text.is_empty() {
+            lines[i].needs_response = true;
+        }
+    }
+
+    lines
+}
+
+/// Build utterance-level thread view (simpler, for MCP/plain output).
 pub fn build_thread_view(
     body: &str,
     spans: &[TextSpan],
@@ -393,7 +551,6 @@ pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSna
 
         let content = show_file_at_commit(repo_root, Path::new(file_path), &hash)?;
         let (_fm, body) = crate::parser::split_frontmatter(&content).unwrap_or_else(|_| {
-            // Fallback: empty frontmatter
             use crate::ticket::Frontmatter;
             (Frontmatter {
                 id: String::new(), slug: String::new(), status: String::new(),
@@ -422,9 +579,6 @@ pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSna
 }
 
 /// Fuzzy-match a caller name against a ticket assignee.
-///
-/// Case-insensitive, strips non-alphanumeric chars. "Opus (PM)"
-/// matches "opus", "opus-pm", "Opus PM", etc.
 pub fn caller_is_assignee(caller: &str, assignee: Option<&str>) -> bool {
     let Some(assignee) = assignee else {
         return false;
