@@ -179,7 +179,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     let graph_width = commits_with_gaps
         .iter()
         .flat_map(|(c, _)| {
-            let mut widths = vec![c.graph.trim_end().len()];
+            let mut widths = vec![side_lane(&c.graph, c.merged).trim_end().len()];
             widths.extend(c.pre_graph.iter().map(|p| p.len()));
             widths
         })
@@ -192,6 +192,18 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     fn pad_graph(raw: &str, width: usize) -> String {
         let trimmed = raw.trim_end();
         format!("{:width$}", trimmed, width = width)
+    }
+
+    /// Unmerged commits that git drew on the mainline (a bare `*` at column 0)
+    /// are visually pulled onto a side lane: prepend a master-line pipe so the
+    /// marker aligns with the branch's other `| *` commits instead of sitting
+    /// flush-left like a merged mainline commit.
+    fn side_lane(graph: &str, merged: bool) -> String {
+        if !merged && graph.starts_with('*') {
+            format!("| {graph}")
+        } else {
+            graph.to_string()
+        }
     }
 
     let mut gap_graph = String::new();
@@ -240,7 +252,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             };
 
             // Print: graph  hash (refs)  author  [slugs]  subject
-            let padded = pad_graph(&c.graph, graph_width);
+            let padded = pad_graph(&side_lane(&c.graph, c.merged), graph_width);
             let colored = colorize_graph(&padded, c.merged);
             print!("{} {}", colored, hash_color);
             if !c.refs.is_empty() {
