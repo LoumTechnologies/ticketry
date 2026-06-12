@@ -6,15 +6,19 @@ never committed) enables fast queries across branches.
 
 ### Commit convention
 
-**Always include the task slug in commit messages** (e.g. `task-42`).
-This enables `ticketry commits` to trace work back to tickets:
+**Always include the task slug in the first line of commit messages**
+(e.g. `task-42`). This enables `ticketry commits` to trace work back
+to tickets without noisy annotations:
 
 ```
 git commit -m "task-42: add user authentication"
 git commit -m "feat(auth): implement login (task-42)"
 ```
 
-Slugs appear anywhere in the subject line — prefix, suffix, or inline.
+Slugs go anywhere in the subject line — prefix, suffix, or inline.
+When exactly one slug appears, the commit is displayed cleanly (no
+sub-line). When zero or multiple slugs appear, a sub-line shows the
+match source.
 
 ### Core commands
 
