@@ -156,19 +156,16 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     let slug_col_width = all_joined_len.max(max_single + 2);
 
     let mut gap_graph = String::new();
-    let mut gap_pre: Vec<String> = Vec::new();
     let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
         if *is_match {
-            // Print ellipsis for collapsed non-matching commits before this match
-            if seen_first_match && (!gap_graph.is_empty() || !gap_pre.is_empty()) {
-                for pg in &gap_pre {
-                    println!("{}", pg);
-                }
+            // Print ellipsis for collapsed non-matching commits before this match.
+            // Only show the direct graph line, not pre_graph lines — those are
+            // ambiguous without the commits they connect to.
+            if seen_first_match && !gap_graph.is_empty() {
                 println!("{}{}", gap_graph, "...".dimmed());
             }
             gap_graph.clear();
-            gap_pre.clear();
             seen_first_match = true;
 
             // Print pre-graph lines (|\, |/, etc.) above this commit
@@ -209,16 +206,12 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
             println!("{}", highlighted_subject);
         } else {
-            // Track the graph and pre-graph from non-matching commits
+            // Track the graph line from non-matching commits
             gap_graph = c.graph.clone();
-            gap_pre = c.pre_graph.clone();
         }
     }
     // Trailing ellipsis for non-matching commits after the last match
-    if seen_first_match && (!gap_graph.is_empty() || !gap_pre.is_empty()) {
-        for pg in &gap_pre {
-            println!("{}", pg);
-        }
+    if seen_first_match && !gap_graph.is_empty() {
         println!("{}{}", gap_graph, "...".dimmed());
     }
 
