@@ -350,14 +350,36 @@ pub fn find_commits_with_gaps(
         matching.extend(file_hashes);
     }
 
+    // Tag merge commits as relevant only if ticket-matched commits
+    // appear on the side branch they created (i.e. they actually
+    // brought ticket work into the main line).
+    // all_commits is newest-first; side-branch commits follow their merge.
+    let mut relevant_merges: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for i in 0..all_commits.len() {
+        let c = &all_commits[i];
+        if !c.is_merge || !c.graph.trim_start().starts_with('*') {
+            continue;
+        }
+        // Look forward (older commits) for ticket matches on a side branch
+        for j in (i + 1)..all_commits.len() {
+            let next = &all_commits[j];
+            // Stop at the next main-line merge (different branch segment)
+            if next.is_merge && next.graph.trim_start().starts_with('*') {
+                break;
+            }
+            // Side-branch commit that matches a ticket?
+            if next.graph.contains('|') && matching.contains(&next.hash) {
+                relevant_merges.insert(c.hash.clone());
+                break;
+            }
+        }
+    }
+
     Ok(all_commits
         .into_iter()
         .map(|c| {
-            // Show merge commits only when they're on the main-line
-            // (graph starts with '*'), so the user sees when work was
-            // merged to master/main without noise from side-branch merges.
-            let is_mainline_merge = c.is_merge && c.graph.trim_start().starts_with('*');
-            let is_match = is_mainline_merge || matching.contains(&c.hash);
+            let is_relevant_merge = c.is_merge && relevant_merges.contains(&c.hash);
+            let is_match = is_relevant_merge || matching.contains(&c.hash);
             (c, is_match)
         })
         .collect())
