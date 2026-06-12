@@ -139,12 +139,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         .max(5);
     let slug_col_width = all_joined_len.max(max_single + 2);
 
-    let mut gap = false;
-    let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
         if *is_match {
-            seen_first_match = true;
-
             // Determine which slugs need annotating (matched but not visible in subject)
             let needed = slugs_not_visible_in_subject(
                 &c.subject, &c.body, &slug_uuid_pairs,
@@ -153,8 +149,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             // Highlight slugs visible in the subject
             let highlighted_subject = highlight_slugs(&c.subject, &slug_uuid_pairs);
 
-            // Print: * hash (refs)  [slugs]  subject
-            print!("  {}", "*".yellow());
+            // Print: graph  hash (refs)  [slugs]  subject
+            print!("{}", c.graph);
             print!(" {}", c.short_hash.yellow().bold());
             if !c.refs.is_empty() {
                 let refs_display = decorate_refs(&c.refs);
@@ -165,7 +161,6 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 print!("{:width$}", "", width = slug_col_width);
             } else {
                 let label = needed.join(", ");
-                // Pad label to column width; if it overflows, add a trailing space
                 if label.len() < slug_col_width {
                     print!("{:width$}", label.dimmed(), width = slug_col_width);
                 } else {
@@ -173,11 +168,14 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 }
             }
             println!("{}", highlighted_subject);
-
-            gap = false;
-        } else if seen_first_match && !gap {
-            println!("  {}", "...".dimmed());
-            gap = true;
+        } else {
+            // Non-matching: show graph line + dimmed hash + dimmed subject
+            println!(
+                "{} {} {}",
+                c.graph,
+                c.short_hash.dimmed(),
+                c.subject.dimmed()
+            );
         }
     }
 

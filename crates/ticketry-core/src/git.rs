@@ -362,6 +362,9 @@ pub fn find_commits_with_gaps(
 /// A commit without match-specific metadata (used for gap-filling).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CommitInfo {
+    /// Graph characters from `git log --graph` (e.g. "*", "| *", "|/").
+    /// Empty if `--graph` was not used.
+    pub graph: String,
     pub hash: String,
     pub short_hash: String,
     pub author: String,
@@ -373,16 +376,17 @@ pub struct CommitInfo {
     pub body: String,
 }
 
-/// Get all commits in `git log --all` order with basic metadata.
+/// Get all commits in `git log --graph --all` order with basic metadata.
 fn get_all_commit_info(
     repo_root: &Path,
     max_count: Option<usize>,
 ) -> Result<Vec<CommitInfo>> {
     let mut cmd = std::process::Command::new("git");
-    // Use --COMMIT-- as a stable prefix before each commit record.
-    // Fields within a record are null-delimited; the body (%B) may contain newlines.
+    // --graph draws branch topology; format fields are null-delimited.
+    // Use --COMMIT-- as a stable marker between graph chars and commit data.
     cmd.args([
         "log",
+        "--graph",
         "--all",
         "--format=--COMMIT--%x00%H%x00%h%x00%an%x00%aI%x00%d%x00%s%x00%B%x00",
     ]);
@@ -396,14 +400,21 @@ fn get_all_commit_info(
     let text = String::from_utf8_lossy(&output.stdout);
 
     let mut results = Vec::new();
-    for commit_text in text.split("--COMMIT--") {
-        // First byte after --COMMIT-- is the null we prepended
-        let commit_text = commit_text.strip_prefix('\0').unwrap_or(commit_text).trim();
-        if commit_text.is_empty() {
+    // With --graph, each commit is on its own line (graph chars + format).
+    // Split by newline first, then parse each line.
+    for line in text.lines() {
+        let line = line.trim_end();
+        if line.is_empty() || !line.contains("--COMMIT--") {
             continue;
         }
-        // Fields: hash, short, author, date, refs, subject, [body]
-        let fields: Vec<&str> = commit_text.splitn(7, '\0').collect();
+
+        // Split on --COMMIT-- to separate graph chars from commit data
+        let (graph_part, data_part) = line.split_once("--COMMIT--")
+            .unwrap_or(("", ""));
+
+        // Data part starts with \0; strip it
+        let data = data_part.strip_prefix('\0').unwrap_or(data_part);
+        let fields: Vec<&str> = data.splitn(7, '\0').collect();
         if fields.len() < 6 {
             continue;
         }
@@ -418,6 +429,7 @@ fn get_all_commit_info(
         let refs = refs.strip_prefix(", ").unwrap_or(&refs).to_string();
 
         results.push(CommitInfo {
+            graph: graph_part.to_string(),
             hash: fields[0].to_string(),
             short_hash: fields[1].to_string(),
             author: fields[2].to_string(),
