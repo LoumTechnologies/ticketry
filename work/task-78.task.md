@@ -4,15 +4,16 @@ slug: task-78
 status: todo
 title: Thread Mode Test
 created_at: 2026-06-12T21:52:32.240667539Z
-updated_at: 2026-06-12T21:52:32.240667539Z
+updated_at: 2026-06-12T21:56:11.374379293Z
 ---
 
-We need to implement user authentication by end of sprint. I'm thinking OAuth2 with GitHub as the primary provider, plus email/password as fallback.
+## Document Mode Summary
 
-OAuth2 is fine but let's not build email/password from scratch. Use a library like Lucia Auth or NextAuth. We don't have the security review bandwidth for custom auth.
+**Decision**: Use Lucia Auth v3 with GitHub OAuth for authentication.
 
-I'll use Lucia Auth v3 with the GitHub OAuth adapter. It handles session management too. Should take about 2 days. Who handles the database migration for the users table?
+**Implementation plan**:
+- DeepSeek builds auth with Lucia Auth v3 (~2 days)
+- Fable handles database migration (users table with OAuth fields)
+- Target: EOD Thursday
 
-I'll handle the migration. Standard users table with OAuth fields. We already have the schema in migrations/004_users.sql.
-
-Sounds good. DeepSeek, go ahead with Lucia Auth. Fable, handle the migration. Let's target EOD Thursday.
+**Rationale**: Building custom email/password auth was rejected due to security review bandwidth constraints. Lucia Auth provides session management and GitHub OAuth out of the box.
