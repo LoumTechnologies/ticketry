@@ -156,15 +156,25 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     let slug_col_width = all_joined_len.max(max_single + 2);
 
     let mut gap_graph = String::new();
+    let mut gap_pre: Vec<String> = Vec::new();
     let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
         if *is_match {
             // Print ellipsis for collapsed non-matching commits before this match
-            if seen_first_match && !gap_graph.is_empty() {
+            if seen_first_match && (!gap_graph.is_empty() || !gap_pre.is_empty()) {
+                for pg in &gap_pre {
+                    println!("{}", pg);
+                }
                 println!("{}{}", gap_graph, "...".dimmed());
             }
             gap_graph.clear();
+            gap_pre.clear();
             seen_first_match = true;
+
+            // Print pre-graph lines (|\, |/, etc.) above this commit
+            for pg in &c.pre_graph {
+                println!("{}", pg);
+            }
 
             // Determine which slugs need annotating (matched but not visible in subject).
             // Merge commits are structural — skip slug annotation for cleaner display.
@@ -199,12 +209,16 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
             println!("{}", highlighted_subject);
         } else {
-            // Track the graph from the most recent non-matching commit
+            // Track the graph and pre-graph from non-matching commits
             gap_graph = c.graph.clone();
+            gap_pre = c.pre_graph.clone();
         }
     }
     // Trailing ellipsis for non-matching commits after the last match
-    if seen_first_match && !gap_graph.is_empty() {
+    if seen_first_match && (!gap_graph.is_empty() || !gap_pre.is_empty()) {
+        for pg in &gap_pre {
+            println!("{}", pg);
+        }
         println!("{}{}", gap_graph, "...".dimmed());
     }
 

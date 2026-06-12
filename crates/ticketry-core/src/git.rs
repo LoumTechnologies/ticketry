@@ -366,6 +366,9 @@ pub struct CommitInfo {
     /// Graph characters from `git log --graph` (e.g. "*", "| *", "|/").
     /// Empty if `--graph` was not used.
     pub graph: String,
+    /// Pure graph lines that precede this commit (e.g. "|\\" for merges).
+    /// These are lines git inserts to show branch topology between commits.
+    pub pre_graph: Vec<String>,
     pub hash: String,
     pub short_hash: String,
     pub author: String,
@@ -391,7 +394,7 @@ fn get_all_commit_info(
         "log",
         "--graph",
         "--all",
-        "--format=--COMMIT--%x00%H%x00%h%x00%an%x00%aI%x00%d%x00%P%x00%s%x00%B%x00",
+        "--format=--COMMIT--%x00%H%x00%h%x00%an%x00%aI%x00%d%x00%P%x00%s",
     ]);
 
     if let Some(n) = max_count {
@@ -403,11 +406,19 @@ fn get_all_commit_info(
     let text = String::from_utf8_lossy(&output.stdout);
 
     let mut results = Vec::new();
+    let mut pre_graph: Vec<String> = Vec::new();
+
     // With --graph, each commit is on its own line (graph chars + format).
-    // Split by newline first, then parse each line.
+    // Pure graph lines (|\, |/, | |) appear between commit lines.
     for line in text.lines() {
-        let line = line.trim_end();
-        if line.is_empty() || !line.contains("--COMMIT--") {
+        let line = line.trim_end().to_string();
+        if line.is_empty() {
+            continue;
+        }
+
+        if !line.contains("--COMMIT--") {
+            // Pure graph line — save for the next commit
+            pre_graph.push(line);
             continue;
         }
 
@@ -417,8 +428,8 @@ fn get_all_commit_info(
 
         // Data part starts with \0; strip it
         let data = data_part.strip_prefix('\0').unwrap_or(data_part);
-        let fields: Vec<&str> = data.splitn(8, '\0').collect();
-        if fields.len() < 7 {
+        let fields: Vec<&str> = data.splitn(7, '\0').collect();
+        if fields.len() < 6 {
             continue;
         }
 
@@ -437,14 +448,15 @@ fn get_all_commit_info(
 
         results.push(CommitInfo {
             graph: graph_part.to_string(),
+            pre_graph: std::mem::take(&mut pre_graph),
             hash: fields[0].to_string(),
             short_hash: fields[1].to_string(),
             author: fields[2].to_string(),
             date: fields[3].to_string(),
             refs,
             is_merge,
-            subject: fields[6].to_string(),
-            body: fields.get(7).map(|s| s.to_string()).unwrap_or_default(),
+            subject: fields[6].trim_end_matches('\0').to_string(),
+            body: String::new(),
         });
     }
 
