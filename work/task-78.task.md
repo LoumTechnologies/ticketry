@@ -12,3 +12,5 @@ We need to implement user authentication by end of sprint. I'm thinking OAuth2 w
 OAuth2 is fine but let's not build email/password from scratch. Use a library like Lucia Auth or NextAuth. We don't have the security review bandwidth for custom auth.
 
 I'll use Lucia Auth v3 with the GitHub OAuth adapter. It handles session management too. Should take about 2 days. Who handles the database migration for the users table?
+
+I'll handle the migration. Standard users table with OAuth fields. We already have the schema in migrations/004_users.sql.
