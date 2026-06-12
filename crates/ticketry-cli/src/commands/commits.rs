@@ -168,14 +168,14 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             // Only show the direct graph line, not pre_graph lines — those are
             // ambiguous without the commits they connect to.
             if seen_first_match && !gap_graph.is_empty() {
-                println!("{}{}", gap_graph, "...".dimmed());
+                println!("{}{}", colorize_graph(&gap_graph), "...".dimmed());
             }
             gap_graph.clear();
             seen_first_match = true;
 
             // Print pre-graph lines (|\, |/, etc.) above this commit
             for pg in &c.pre_graph {
-                println!("{}", pg);
+                println!("{}", colorize_graph(pg));
             }
 
             // Determine which slugs need annotating (matched but not visible in subject).
@@ -192,7 +192,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             let highlighted_subject = highlight_slugs(&c.subject, &slug_uuid_pairs);
 
             // Print: graph  hash (refs)  [slugs]  subject
-            print!("{}", c.graph);
+            print!("{}", colorize_graph(&c.graph));
             print!(" {}", c.short_hash.yellow().bold());
             if !c.refs.is_empty() {
                 let refs_display = decorate_refs(&c.refs);
@@ -217,13 +217,54 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     }
     // Trailing ellipsis for non-matching commits after the last match
     if seen_first_match && !gap_graph.is_empty() {
-        println!("{}{}", gap_graph, "...".dimmed());
+        println!("{}{}", colorize_graph(&gap_graph), "...".dimmed());
     }
 
     println!("{}", sep.dimmed());
     println!("  {} matching commit(s).", match_count);
 
     Ok(())
+}
+
+/// Color a git graph string with a rotating palette like `git log --graph`.
+/// Each branch level gets its own colour; `*` is bold.
+fn colorize_graph(graph: &str) -> String {
+    use colored::Color;
+    use colored::Colorize;
+
+    let palette = [
+        Color::Red,
+        Color::Green,
+        Color::Yellow,
+        Color::Blue,
+        Color::Magenta,
+        Color::Cyan,
+    ];
+
+    let star_pos = graph.find('*');
+    let mut result = String::new();
+    let mut depth = 0usize;
+
+    for (i, ch) in graph.char_indices() {
+        if ch == ' ' {
+            result.push(' ');
+            continue;
+        }
+        let color = palette[depth % palette.len()];
+        let styled = match ch {
+            '*' => ch.to_string().color(color).bold().to_string(),
+            _ => ch.to_string().color(color).to_string(),
+        };
+        result.push_str(&styled);
+
+        // Only advance depth after rendering this character.
+        // `|` increments depth; `/` and `\` follow the same column.
+        if ch == '|' || (i == star_pos.unwrap_or(0)) {
+            depth += 1;
+        }
+    }
+
+    result
 }
 
 /// Format refs like git's `--decorate`: color HEAD/branches specially.
