@@ -17,9 +17,9 @@ pub struct Database {
     conn: Connection,
 }
 
-/// Comparison operator for extra field filters.
+/// Comparison operator for field filters.
 #[derive(Debug, Clone, PartialEq)]
-pub enum ExtraOp {
+pub enum FilterOp {
     Eq,
     Ne,
     Lt,
@@ -28,65 +28,76 @@ pub enum ExtraOp {
     Ge,
 }
 
-/// A filter on an arbitrary YAML frontmatter field (stored as JSON in `extra_json`).
+/// A filter on a ticket field — either a core column (status, title, priority, etc.)
+/// or an arbitrary YAML frontmatter field (stored as JSON in `extra_json`).
 #[derive(Debug, Clone)]
-pub struct ExtraFilter {
-    /// Dot-separated path into the JSON (e.g. "effort", "meta.priority").
+pub struct FieldFilter {
     pub key: String,
-    pub op: ExtraOp,
+    pub op: FilterOp,
     pub value: String,
 }
 
-/// Sort specification for an extra field.
+/// Sort specification for a field (core or extra).
 #[derive(Debug, Clone)]
 pub struct SortSpec {
     pub key: String,
     pub desc: bool,
 }
 
-impl ExtraFilter {
-    /// Parse a filter expression like `"effort<=3"`, `"priority=p0"`, `"count>5"`.
+/// Core ticket columns that can be filtered directly (not via extra_json).
+const CORE_COLUMNS: &[&str] = &["id", "slug", "status", "title", "assignee", "priority"];
+
+impl FieldFilter {
+    /// Parse a filter expression like `"effort<=3"`, `"status=done"`, `"priority>=high"`.
     pub fn parse(expr: &str) -> Result<Self> {
         let (key, op, value) = if let Some(pos) = expr.find("<=") {
-            (&expr[..pos], ExtraOp::Le, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Le, &expr[pos+2..])
         } else if let Some(pos) = expr.find(">=") {
-            (&expr[..pos], ExtraOp::Ge, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Ge, &expr[pos+2..])
         } else if let Some(pos) = expr.find("!=") {
-            (&expr[..pos], ExtraOp::Ne, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Ne, &expr[pos+2..])
         } else if let Some(pos) = expr.find("<>") {
-            (&expr[..pos], ExtraOp::Ne, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Ne, &expr[pos+2..])
         } else if let Some(pos) = expr.find('<') {
-            (&expr[..pos], ExtraOp::Lt, &expr[pos+1..])
+            (&expr[..pos], FilterOp::Lt, &expr[pos+1..])
         } else if let Some(pos) = expr.find('>') {
-            (&expr[..pos], ExtraOp::Gt, &expr[pos+1..])
+            (&expr[..pos], FilterOp::Gt, &expr[pos+1..])
         } else if let Some(pos) = expr.find('=') {
-            (&expr[..pos], ExtraOp::Eq, &expr[pos+1..])
+            (&expr[..pos], FilterOp::Eq, &expr[pos+1..])
         } else {
             return Err(Error::Parse(format!(
-                "Invalid extra filter '{}': expected key=value, key<=value, etc.", expr
+                "Invalid filter '{}': expected key=value, key<=value, etc.", expr
             )));
         };
         if key.is_empty() || value.is_empty() {
             return Err(Error::Parse(format!(
-                "Invalid extra filter '{}': key and value must not be empty", expr
+                "Invalid filter '{}': key and value must not be empty", expr
             )));
         }
-        Ok(ExtraFilter { key: key.to_string(), op, value: value.to_string() })
+        Ok(FieldFilter { key: key.to_string(), op, value: value.to_string() })
     }
 
-    /// Build the SQL expression for this filter (e.g. `json_extract(extra_json, '$.effort') <= 3`).
+    /// Returns `true` if this field is a core column (not an extra JSON field).
+    pub fn is_core(&self) -> bool {
+        CORE_COLUMNS.contains(&self.key.as_str())
+    }
+
+    /// Build the SQL expression for this filter.
     /// Returns the SQL fragment and the parameter value.
     pub fn to_sql(&self, param_idx: usize) -> (String, Value) {
-        let json_path = format!("$.{}", self.key);
-        let extract = format!("json_extract(t.extra_json, '{}')", json_path);
         let param = format!("?{}", param_idx);
+        let lhs = if self.is_core() {
+            format!("t.{}", self.key)
+        } else {
+            format!("json_extract(t.extra_json, '$.{}')", self.key)
+        };
         let sql = match &self.op {
-            ExtraOp::Eq => format!("{} = {}", extract, param),
-            ExtraOp::Ne => format!("{} != {} OR {} IS NULL", extract, param, extract),
-            ExtraOp::Lt => format!("CAST({} AS REAL) < CAST({} AS REAL)", extract, param),
-            ExtraOp::Le => format!("CAST({} AS REAL) <= CAST({} AS REAL)", extract, param),
-            ExtraOp::Gt => format!("CAST({} AS REAL) > CAST({} AS REAL)", extract, param),
-            ExtraOp::Ge => format!("CAST({} AS REAL) >= CAST({} AS REAL)", extract, param),
+            FilterOp::Eq => format!("{} = {}", lhs, param),
+            FilterOp::Ne => format!("({} != {} OR {} IS NULL)", lhs, param, lhs),
+            FilterOp::Lt => format!("CAST({} AS REAL) < CAST({} AS REAL)", lhs, param),
+            FilterOp::Le => format!("CAST({} AS REAL) <= CAST({} AS REAL)", lhs, param),
+            FilterOp::Gt => format!("CAST({} AS REAL) > CAST({} AS REAL)", lhs, param),
+            FilterOp::Ge => format!("CAST({} AS REAL) >= CAST({} AS REAL)", lhs, param),
         };
         (sql, Value::Text(self.value.clone()))
     }
@@ -99,6 +110,21 @@ impl SortSpec {
             SortSpec { key: key.to_string(), desc: true }
         } else {
             SortSpec { key: expr.to_string(), desc: false }
+        }
+    }
+
+    /// Returns `true` if this field is a core column.
+    pub fn is_core(&self) -> bool {
+        CORE_COLUMNS.contains(&self.key.as_str())
+    }
+
+    /// Build the ORDER BY expression for this sort spec.
+    pub fn to_order_sql(&self) -> String {
+        let dir = if self.desc { "DESC" } else { "ASC" };
+        if self.is_core() {
+            format!("t.{} {} NULLS LAST, t.slug ASC", self.key, dir)
+        } else {
+            format!("json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC", self.key, dir)
         }
     }
 }
@@ -115,10 +141,10 @@ pub struct TicketFilter {
     pub is_milestone: Option<bool>,
     /// Substring match against title and description (case-insensitive).
     pub search_query: Option<String>,
-    /// Filters on arbitrary YAML frontmatter fields.
-    pub extra_filters: Vec<ExtraFilter>,
-    /// Sort by an arbitrary extra field (e.g. "priority" or "-effort").
-    pub sort_extra: Option<SortSpec>,
+    /// Field-level filters (core columns or extra JSON fields).
+    pub field_filters: Vec<FieldFilter>,
+    /// Sort by a field (core column or extra JSON field, e.g. "priority" or "-effort").
+    pub sort_by: Option<SortSpec>,
 }
 
 impl Database {
@@ -450,9 +476,9 @@ impl Database {
             ));
         }
 
-        // Extra field filters.
-        for ef in &filter.extra_filters {
-            let (sql_frag, val) = ef.to_sql(params.len() + 1);
+        // Field filters (core columns or extra JSON).
+        for ff in &filter.field_filters {
+            let (sql_frag, val) = ff.to_sql(params.len() + 1);
             wheres.push(sql_frag);
             params.push(val);
         }
@@ -464,12 +490,8 @@ impl Database {
         };
 
         // Build ORDER BY clause.
-        let order_by = if let Some(ref sort) = filter.sort_extra {
-            let dir = if sort.desc { "DESC" } else { "ASC" };
-            format!(
-                "json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC",
-                sort.key, dir
-            )
+        let order_by = if let Some(ref sort) = filter.sort_by {
+            sort.to_order_sql()
         } else {
             "t.id".to_string()
         };
@@ -982,8 +1004,8 @@ impl Database {
         &self,
         branch: &str,
         milestone_id: Option<&str>,
-        extra_filters: &[ExtraFilter],
-        sort_extra: Option<&SortSpec>,
+        field_filters: &[FieldFilter],
+        sort_by: Option<&SortSpec>,
     ) -> Result<Vec<Ticket>> {
         let mut sql = String::from(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
@@ -1018,17 +1040,16 @@ impl Database {
             params_vec.push(Value::Text(ms_id.to_string()));
         }
 
-        // Extra field filters.
-        for ef in extra_filters {
-            let (sql_frag, val) = ef.to_sql(params_vec.len() + 1);
+        // Field filters.
+        for ff in field_filters {
+            let (sql_frag, val) = ff.to_sql(params_vec.len() + 1);
             sql.push_str(&format!(" AND {}", sql_frag));
             params_vec.push(val);
         }
 
         // Order by.
-        let order = if let Some(sort) = sort_extra {
-            let dir = if sort.desc { "DESC" } else { "ASC" };
-            format!("json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC", sort.key, dir)
+        let order = if let Some(sort) = sort_by {
+            sort.to_order_sql()
         } else {
             "t.slug".to_string()
         };
@@ -1043,8 +1064,8 @@ impl Database {
         &self,
         branch: &str,
         milestone_id: Option<&str>,
-        extra_filters: &[ExtraFilter],
-        sort_extra: Option<&SortSpec>,
+        field_filters: &[FieldFilter],
+        sort_by: Option<&SortSpec>,
     ) -> Result<Vec<Ticket>> {
         let mut sql = String::from(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
@@ -1081,17 +1102,16 @@ impl Database {
             params_vec.push(Value::Text(ms_id.to_string()));
         }
 
-        // Extra field filters.
-        for ef in extra_filters {
-            let (sql_frag, val) = ef.to_sql(params_vec.len() + 1);
+        // Field filters.
+        for ff in field_filters {
+            let (sql_frag, val) = ff.to_sql(params_vec.len() + 1);
             sql.push_str(&format!(" AND {}", sql_frag));
             params_vec.push(val);
         }
 
         // Order by.
-        let order = if let Some(sort) = sort_extra {
-            let dir = if sort.desc { "DESC" } else { "ASC" };
-            format!("json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC", sort.key, dir)
+        let order = if let Some(sort) = sort_by {
+            sort.to_order_sql()
         } else {
             "t.slug".to_string()
         };

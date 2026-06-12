@@ -21,7 +21,7 @@ transport is available — they cover the same surface.
 
 | CLI | MCP tool | Description |
 |-----|----------|-------------|
-| `ticketry list [--status S] [--milestone M] [--all-branches]` | `list_tickets` | List tickets, optionally filtered |
+| `ticketry list [--status S] [--milestone M] [-e KEY=VALUE] [-S KEY]` | `list_tickets` | List tickets, optionally filtered and sorted by extra fields |
 | `ticketry show <slug-or-id>` | `get_ticket` | Read full detail for one ticket |
 | `ticketry create <title> [--parent SLUG] [--milestone M] [--path P]` | `create_ticket` | Create a ticket (auto-generates slug + UUID) |
 | `ticketry status <slug-or-id> <status>` | `set_status` | Update ticket status (edits frontmatter in-place; the file never moves) |
@@ -30,8 +30,8 @@ transport is available — they cover the same surface.
 | `ticketry milestones` | `list_milestones` | List all milestones |
 | `ticketry milestone <title>` | `create_milestone` | Create a milestone |
 | `ticketry index` | `index` | Re-index all branches |
-| `ticketry next` | `list_unblocked` | Show tickets with no unfinished dependencies |
-| `ticketry blocked` | `list_blocked` | Show tickets waiting on dependencies |
+| `ticketry next [-e KEY=VALUE] [-S KEY]` | `list_unblocked` | Show tickets with no unfinished dependencies |
+| `ticketry blocked [-e KEY=VALUE] [-S KEY]` | `list_blocked` | Show tickets waiting on dependencies |
 
 ### Agent workflow
 
@@ -84,6 +84,35 @@ Default status for new tickets: **{{default_status}}**
 | `title` | Short title |
 | `assignee`, `labels`, `milestones`, `depends_on`, `priority` | Optional metadata |
 | `created_at`, `updated_at` | ISO-8601 timestamps |
+
+### Arbitrary YAML fields
+
+You can add any custom fields to the YAML frontmatter — they survive all
+round-trips (status changes, reindex) and are stored in the database for
+filtering and sorting.
+
+```yaml
+effort: 3
+severity: "p0"
+preferred-model: "claude-sonnet"
+```
+
+Filter by these fields with `--extra` / `-e` and sort with `--sort` / `-S`:
+
+```bash
+# Numeric comparisons
+$ ticketry list -e "effort<=3"
+
+# String equality
+$ ticketry list -e "preferred-model=claude-sonnet"
+
+# Combine with other filters and sort
+$ ticketry next -e "effort<=3" -S severity
+```
+
+Supported operators: `=`, `!=`, `<`, `<=`, `>`, `>=`
+Numeric comparisons use `CAST` — string values that aren't numbers won't match.
+Sort with `-S key` (ascending) or `-S -key` (descending). NULLs sort last.
 
 ### ID scheme
 
@@ -172,6 +201,10 @@ ticketry list --all-branches
 # Dependency queries
 ticketry next
 ticketry blocked
+
+# Filter by custom YAML fields
+ticketry list -e "effort<=3" -S severity         # low-effort tickets, sorted by priority
+ticketry next -e "preferred-model=claude-sonnet"  # unblocked tickets for a specific AI model
 ```
 
 ```

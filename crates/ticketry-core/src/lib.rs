@@ -8,7 +8,7 @@ pub mod parser;
 pub mod ticket;
 
 pub use config::Config;
-pub use db::{Database, ExtraFilter, ExtraOp, SortSpec, TicketFilter};
+pub use db::{Database, FieldFilter, FilterOp, SortSpec, TicketFilter};
 pub use error::{Error, Result};
 pub use ticket::{Frontmatter, Priority, Ticket};
 
