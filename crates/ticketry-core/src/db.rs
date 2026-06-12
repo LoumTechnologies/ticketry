@@ -1118,6 +1118,7 @@ impl Database {
              LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
              LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
              WHERE t.is_milestone = 0
+               AND t.status NOT IN ('done', 'archived')
                AND (
                  t.status = 'blocked'
                  OR EXISTS (
