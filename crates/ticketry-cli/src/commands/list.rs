@@ -2,7 +2,7 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 use colored::Colorize;
 use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
-use ticketry_core::db::{FieldFilter, SortSpec};
+use ticketry_core::db::{FieldFilter, SlugDisplay, SortSpec};
 use ticketry_core::TicketFilter;
 
 #[derive(Subcommand)]
@@ -18,6 +18,9 @@ pub enum ListCommand {
         /// Sort by any field (prefix with - for descending)
         #[arg(short = 'S', long = "sort")]
         sort: Option<String>,
+        /// Comma-separated columns to display (default: slug,status,title,blocked-by,branch)
+        #[arg(short = 'c', long = "columns", value_delimiter = ',')]
+        columns: Vec<String>,
     },
     /// Show tickets waiting on dependencies
     Blocked {
@@ -30,6 +33,9 @@ pub enum ListCommand {
         /// Sort by any field (prefix with - for descending)
         #[arg(short = 'S', long = "sort")]
         sort: Option<String>,
+        /// Comma-separated columns to display (default: slug,status,title,waiting-on,branch)
+        #[arg(short = 'c', long = "columns", value_delimiter = ',')]
+        columns: Vec<String>,
     },
 }
 
@@ -71,17 +77,21 @@ pub struct ListArgs {
     #[arg(long)]
     pub tickets_only: bool,
 
+    /// Comma-separated columns to display (default: slug,status,title,assignee,priority,branch)
+    #[arg(short = 'c', long = "columns", value_delimiter = ',')]
+    pub columns: Vec<String>,
+
     #[command(subcommand)]
     pub command: Option<ListCommand>,
 }
 
 pub fn run(args: ListArgs) -> Result<()> {
     match args.command {
-        Some(ListCommand::Next { milestone, filter, sort }) => {
-            run_next(milestone, filter, sort)
+        Some(ListCommand::Next { milestone, filter, sort, columns }) => {
+            run_next(milestone, filter, sort, columns)
         }
-        Some(ListCommand::Blocked { milestone, filter, sort }) => {
-            run_blocked(milestone, filter, sort)
+        Some(ListCommand::Blocked { milestone, filter, sort, columns }) => {
+            run_blocked(milestone, filter, sort, columns)
         }
         None => run_list(args),
     }
@@ -133,38 +143,21 @@ fn run_list(args: ListArgs) -> Result<()> {
 
     let other_count = tickets.iter().filter(|t| t.branch != branch).count();
 
-    let mut table = Table::new();
-    table.load_preset(UTF8_BORDERS_ONLY);
-    table.set_header(vec![
-        Cell::new("SLUG").fg(Color::Cyan),
-        Cell::new("STATUS").fg(Color::Cyan),
-        Cell::new("TITLE").fg(Color::Cyan),
-        Cell::new("ASSIGNEE").fg(Color::Cyan),
-        Cell::new("PRIORITY").fg(Color::Cyan),
-        Cell::new("BRANCH").fg(Color::Cyan),
-    ]);
+    let columns = if args.columns.is_empty() {
+        vec![
+            "slug".to_string(),
+            "status".to_string(),
+            "title".to_string(),
+            "assignee".to_string(),
+            "priority".to_string(),
+            "branch".to_string(),
+        ]
+    } else {
+        args.columns
+    };
 
-    for t in &tickets {
-        let priority = t
-            .priority
-            .as_ref()
-            .map(|p| p.to_string())
-            .unwrap_or_else(|| "-".into());
-        let branch_cell = if t.branch == branch {
-            Cell::new(&t.branch)
-        } else {
-            let info = foreign_branch_label(&repo_root, t);
-            Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
-        };
-        table.add_row(vec![
-            Cell::new(id_cell(t)),
-            Cell::new(status_colored(&t.status)),
-            Cell::new(&t.title),
-            Cell::new(t.assignee.as_deref().unwrap_or("-")),
-            Cell::new(priority),
-            branch_cell,
-        ]);
-    }
+    let slug_display = db.get_slug_display(&branch)?;
+    let table = build_table(&tickets, &columns, &slug_display, &repo_root, &branch);
 
     println!("{table}");
     let on_current = tickets.len() - other_count;
@@ -194,6 +187,7 @@ fn run_next(
     milestone: Option<String>,
     filter: Vec<String>,
     sort: Option<String>,
+    columns: Vec<String>,
 ) -> Result<()> {
     let (repo_root, _, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
@@ -212,42 +206,19 @@ fn run_next(
 
     let other_count = tickets.iter().filter(|t| t.branch != branch).count();
 
-    let mut table = Table::new();
-    table.load_preset(UTF8_BORDERS_ONLY);
-    table.set_header(vec![
-        Cell::new("SLUG").fg(Color::Cyan),
-        Cell::new("STATUS").fg(Color::Cyan),
-        Cell::new("TITLE").fg(Color::Cyan),
-        Cell::new("BLOCKED BY").fg(Color::Cyan),
-        Cell::new("BRANCH").fg(Color::Cyan),
-    ]);
+    let columns = if columns.is_empty() {
+        vec![
+            "slug".to_string(),
+            "status".to_string(),
+            "title".to_string(),
+            "blocked-by".to_string(),
+            "branch".to_string(),
+        ]
+    } else {
+        columns
+    };
 
-    for t in &tickets {
-        let blocked_by = if t.depends_on.is_empty() {
-            "-".to_string()
-        } else {
-            t.depends_on.iter()
-                .map(|d| {
-                    let label = slug_display.resolve(d);
-                    format!("{} ✓", label)
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let branch_cell = if t.branch == branch {
-            Cell::new(&t.branch)
-        } else {
-            let info = foreign_branch_label(&repo_root, t);
-            Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
-        };
-        table.add_row(vec![
-            Cell::new(id_cell(t)),
-            Cell::new(status_colored(&t.status)),
-            Cell::new(&t.title),
-            Cell::new(blocked_by.dimmed()),
-            branch_cell,
-        ]);
-    }
+    let table = build_table(&tickets, &columns, &slug_display, &repo_root, &branch);
 
     println!("{table}");
     let on_current = tickets.len() - other_count;
@@ -277,6 +248,7 @@ fn run_blocked(
     milestone: Option<String>,
     filter: Vec<String>,
     sort: Option<String>,
+    columns: Vec<String>,
 ) -> Result<()> {
     let (repo_root, _, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
@@ -295,41 +267,19 @@ fn run_blocked(
 
     let other_count = tickets.iter().filter(|t| t.branch != branch).count();
 
-    let mut table = Table::new();
-    table.load_preset(UTF8_BORDERS_ONLY);
-    table.set_header(vec![
-        Cell::new("SLUG").fg(Color::Cyan),
-        Cell::new("STATUS").fg(Color::Cyan),
-        Cell::new("TITLE").fg(Color::Cyan),
-        Cell::new("WAITING ON").fg(Color::Cyan),
-        Cell::new("BRANCH").fg(Color::Cyan),
-    ]);
+    let columns = if columns.is_empty() {
+        vec![
+            "slug".to_string(),
+            "status".to_string(),
+            "title".to_string(),
+            "waiting-on".to_string(),
+            "branch".to_string(),
+        ]
+    } else {
+        columns
+    };
 
-    for t in &tickets {
-        let waiting_on: String = if t.status == "blocked" && t.depends_on.is_empty() {
-            "explicitly blocked".to_string()
-        } else {
-            t.depends_on
-                .iter()
-                .map(|d| slug_display.resolve(d))
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
-        let waiting_display = if waiting_on.is_empty() { "-".to_string() } else { waiting_on };
-        let branch_cell = if t.branch == branch {
-            Cell::new(&t.branch)
-        } else {
-            let info = foreign_branch_label(&repo_root, t);
-            Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
-        };
-        table.add_row(vec![
-            Cell::new(id_cell(t)),
-            Cell::new(status_colored(&t.status)),
-            Cell::new(&t.title),
-            Cell::new(waiting_display.red()),
-            branch_cell,
-        ]);
-    }
+    let table = build_table(&tickets, &columns, &slug_display, &repo_root, &branch);
 
     println!("{table}");
     let on_current = tickets.len() - other_count;
@@ -351,6 +301,124 @@ fn run_blocked(
         );
     }
     Ok(())
+}
+
+// ── Table builder ────────────────────────────────────────────────────────────
+
+/// Build a comfy_table::Table from tickets and column specs.
+fn build_table(
+    tickets: &[ticketry_core::Ticket],
+    columns: &[String],
+    slug_display: &SlugDisplay,
+    repo_root: &std::path::Path,
+    branch: &str,
+) -> Table {
+    let mut table = Table::new();
+    table.load_preset(UTF8_BORDERS_ONLY);
+
+    // Headers: capitalize custom column names
+    let headers: Vec<Cell> = columns
+        .iter()
+        .map(|col| Cell::new(column_header(col)).fg(Color::Cyan))
+        .collect();
+    table.set_header(headers);
+
+    for t in tickets {
+        let row: Vec<Cell> = columns
+            .iter()
+            .map(|col| resolve_cell(t, col, slug_display, repo_root, branch))
+            .collect();
+        table.add_row(row);
+    }
+
+    table
+}
+
+/// Map a column name to a display header (e.g. "preferred-model" → "PREFERRED MODEL").
+fn column_header(col: &str) -> String {
+    match col {
+        "slug" => "SLUG".to_string(),
+        "status" => "STATUS".to_string(),
+        "title" => "TITLE".to_string(),
+        "assignee" => "ASSIGNEE".to_string(),
+        "priority" => "PRIORITY".to_string(),
+        "branch" => "BRANCH".to_string(),
+        "blocked-by" => "BLOCKED BY".to_string(),
+        "waiting-on" => "WAITING ON".to_string(),
+        _ => col.replace('-', " ").to_uppercase(),
+    }
+}
+
+/// Resolve a single cell for a ticket and column name.
+fn resolve_cell(
+    t: &ticketry_core::Ticket,
+    col: &str,
+    slug_display: &SlugDisplay,
+    repo_root: &std::path::Path,
+    branch: &str,
+) -> Cell {
+    match col {
+        "slug" => Cell::new(id_cell(t)),
+        "status" => Cell::new(status_colored(&t.status)),
+        "title" => Cell::new(&t.title),
+        "assignee" => Cell::new(t.assignee.as_deref().unwrap_or("-")),
+        "priority" => Cell::new(
+            t.priority
+                .as_ref()
+                .map(|p| p.to_string())
+                .unwrap_or_else(|| "-".into()),
+        ),
+        "branch" => {
+            if t.branch == branch {
+                Cell::new(&t.branch)
+            } else {
+                let info = foreign_branch_label(repo_root, t);
+                Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
+            }
+        }
+        "blocked-by" => {
+            if t.depends_on.is_empty() {
+                Cell::new("-")
+            } else {
+                let text = t
+                    .depends_on
+                    .iter()
+                    .map(|d| format!("{} ✓", slug_display.resolve(d)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Cell::new(text.dimmed())
+            }
+        }
+        "waiting-on" => {
+            if t.status == "blocked" && t.depends_on.is_empty() {
+                Cell::new("explicitly blocked".red())
+            } else if t.depends_on.is_empty() {
+                Cell::new("-")
+            } else {
+                let text = t
+                    .depends_on
+                    .iter()
+                    .map(|d| slug_display.resolve(d))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                Cell::new(text.red())
+            }
+        }
+        _ => {
+            // Custom YAML frontmatter field
+            let value = t
+                .extra
+                .get(col)
+                .map(|v| match v {
+                    serde_yaml::Value::String(s) => s.clone(),
+                    serde_yaml::Value::Number(n) => n.to_string(),
+                    serde_yaml::Value::Bool(b) => b.to_string(),
+                    other => format!("{:?}", other),
+                })
+                .unwrap_or_else(|| "-".to_string());
+            Cell::new(value)
+        }
+    }
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
