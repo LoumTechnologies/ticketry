@@ -111,6 +111,9 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         return Ok(());
     }
 
+    // Build the set of all known slugs for multi-match detection
+    let all_slugs = collect_all_slugs(&tickets, &all_descendants, &db, &branch);
+
     let mut gap = false;
     let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
@@ -126,18 +129,22 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
             println!(" {}", c.subject);
 
-            // Sub-line with match info
-            println!(
-                "      {} {}  {} {}",
-                "├─ matched:".dimmed(),
-                format!(
-                    "{}",
-                    find_matched_term(&c.subject, &tickets, &all_descendants, &db, &branch)
-                )
-                .dimmed(),
-                c.author.dimmed(),
-                format_date(&c.date).dimmed()
-            );
+            // Only show sub-line when 0 or 2+ distinct slugs appear
+            let matched = distinct_slugs_in_subject(&c.subject, &all_slugs);
+            if matched.len() != 1 {
+                let label = if matched.is_empty() {
+                    "(via UUID or child)".to_string()
+                } else {
+                    matched.join(", ")
+                };
+                println!(
+                    "      {} {}  {} {}",
+                    "├─ matched:".dimmed(),
+                    label.dimmed(),
+                    c.author.dimmed(),
+                    format_date(&c.date).dimmed()
+                );
+            }
             gap = false;
         } else if seen_first_match && !gap {
             // First non-matching commit after a match: print ellipsis
@@ -175,39 +182,34 @@ fn decorate_refs(refs: &str) -> String {
     parts.join(", ")
 }
 
-/// Find which term matched in the subject line.
-fn find_matched_term(
-    subject: &str,
+/// Collect all slugs from tickets and their descendants.
+fn collect_all_slugs(
     tickets: &[ticketry_core::Ticket],
     descendants: &std::collections::HashSet<String>,
     db: &ticketry_core::Database,
     branch: &str,
-) -> String {
-    let subject_lower = subject.to_lowercase();
-
-    // Check the tickets themselves first
-    for t in tickets {
-        if subject_lower.contains(&t.slug.to_lowercase()) {
-            return t.slug.clone();
-        }
-        if subject_lower.contains(&t.id.to_lowercase()) {
-            return t.id[..8].to_string();
-        }
-    }
-
-    // Check descendants
+) -> Vec<String> {
+    let mut slugs: Vec<String> = tickets.iter().map(|t| t.slug.clone()).collect();
     for id in descendants {
         if let Ok(t) = db.get_ticket(id, branch) {
-            if subject_lower.contains(&t.slug.to_lowercase()) {
-                return t.slug;
-            }
-            if subject_lower.contains(&t.id.to_lowercase()) {
-                return t.id[..8].to_string();
-            }
+            slugs.push(t.slug);
         }
     }
+    slugs.sort();
+    slugs.dedup();
+    slugs
+}
 
-    "?".to_string()
+/// Return distinct slugs that appear (case-insensitively) in the subject line.
+fn distinct_slugs_in_subject(subject: &str, all_slugs: &[String]) -> Vec<String> {
+    let subject_lower = subject.to_lowercase();
+    let mut found: Vec<String> = all_slugs
+        .iter()
+        .filter(|s| subject_lower.contains(&s.to_lowercase()))
+        .cloned()
+        .collect();
+    found.sort();
+    found
 }
 
 /// Format an ISO 8601 date string to a shorter display form.
