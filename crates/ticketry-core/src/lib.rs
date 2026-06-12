@@ -5,12 +5,14 @@ pub mod git;
 pub mod health;
 pub mod log;
 pub mod parser;
+pub mod thread;
 pub mod ticket;
 
 pub use config::Config;
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
 pub use error::{Error, Result};
 pub use git::{CommitInfo, CommitMatch};
+pub use thread::{TextSpan, ThreadSnapshot, Utterance, word_level_blame, build_thread_view, resolve_agent_identity, thread_history, list_thread_authors, caller_is_assignee};
 pub use ticket::{Frontmatter, Priority, Ticket};
 
 /// Import a ticket file from another branch into the current working tree,

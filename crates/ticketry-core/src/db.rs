@@ -3,6 +3,7 @@ use rusqlite::{params, types::Value, Connection};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tracing::info;
+use uuid::Uuid;
 
 use crate::{
     error::{Error, Result},
@@ -914,7 +915,16 @@ impl Database {
 
     fn do_reindex(&self, repo_root: &Path, branch: &str) -> Result<usize> {
         self.clear_branch(branch)?;
+
+        // Pre-pass: upgrade tickets with slug-based IDs to UUID format.
+        // Agents sometimes create tickets manually without ticketry CLI/MCP.
         let paths = parser::scan_repo(repo_root)?;
+        for path in &paths {
+            if upgrade_slug_id_to_uuid(path)? {
+                info!("upgraded slug-id ticket to UUID: {}", path.display());
+            }
+        }
+
         // Pass 1: upsert all tickets so the dependency graph is complete.
         let mut count = 0;
         let mut ticket_paths: Vec<PathBuf> = Vec::new();
@@ -1280,20 +1290,33 @@ impl Database {
     }
 
     /// Return (ticket_id, depends_on_id) pairs where the depends_on_id is a slug
-    /// (not a UUID) and should be normalized.
+    /// (not a UUID) that **can** be normalized — i.e. the target ticket exists
+    /// and has a proper UUID id, so the slug can be resolved. References to
+    /// tickets that themselves use slug-based ids (legacy/manual format) are
+    /// not reported since there is no UUID to normalize to.
     pub fn find_slug_depends_on(&self, branch: &str) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(
-            "SELECT td.ticket_id, td.depends_on_id FROM ticket_dependencies td WHERE td.branch=?1",
+            "SELECT td.ticket_id, td.depends_on_id, t.id as target_id \
+             FROM ticket_dependencies td \
+             JOIN tickets t ON t.slug = td.depends_on_id AND t.branch = td.branch \
+             WHERE td.branch=?1",
         )?;
-        let rows: Vec<(String, String)> = stmt
+        let rows: Vec<(String, String, String)> = stmt
             .query_map(params![branch], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                ))
             })?
             .filter_map(|r| r.ok())
             .collect();
         Ok(rows
             .into_iter()
-            .filter(|(_, dep_id)| !looks_like_uuid(dep_id))
+            .filter(|(_, dep_id, target_id)| {
+                !looks_like_uuid(dep_id) && looks_like_uuid(target_id)
+            })
+            .map(|(ticket_id, dep_id, _)| (ticket_id, dep_id))
             .collect())
     }
 }
@@ -1393,4 +1416,32 @@ pub fn looks_like_uuid(s: &str) -> bool {
         }
     }
     true
+}
+
+/// Rewrite a ticket file if its `id` is a human-readable slug (not a UUID),
+/// assigning a random UUID and preserving the old id value as the `slug` field.
+/// Returns `true` if the file was modified.
+///
+/// This handles tickets created manually (e.g. by agents without ticketry CLI)
+/// so that `depends_on` references can be normalized to UUIDs.
+pub fn upgrade_slug_id_to_uuid(path: &Path) -> Result<bool> {
+    let content = std::fs::read_to_string(path)?;
+    let (mut fm, description) = parser::split_frontmatter(&content)?;
+
+    if looks_like_uuid(&fm.id) {
+        return Ok(false);
+    }
+
+    let old_id = fm.id.clone();
+    fm.id = Uuid::new_v4().to_string();
+    fm.slug = old_id;
+
+    let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
+    let new_content = if description.is_empty() {
+        format!("---\n{yaml}---\n")
+    } else {
+        format!("---\n{yaml}---\n\n{description}")
+    };
+    std::fs::write(path, new_content)?;
+    Ok(true)
 }

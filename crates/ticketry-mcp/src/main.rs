@@ -535,6 +535,77 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             }))
         }
 
+        "thread_show" => {
+            let query = args["id"].as_str().unwrap_or("");
+            let caller_name = args["agent"].as_str().map(str::to_string);
+            let ticket = get_or_import(&server.db, &server.repo_root, query, &branch)?;
+
+            let rel_path = ticket.path.strip_prefix(&server.repo_root)
+                .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
+            let file_path = rel_path.to_str()
+                .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 ticket path"))?;
+
+            let agent = if let Some(ref raw) = caller_name {
+                ticketry_core::resolve_agent_identity(Some(raw))?
+            } else {
+                ticketry_core::resolve_agent_identity(None)?
+            };
+            let caller = agent.0;
+
+            let spans = ticketry_core::word_level_blame(&server.repo_root, file_path)?;
+            let utterances = ticketry_core::build_thread_view(&ticket.description, &spans, &caller);
+            let is_assignee = ticketry_core::caller_is_assignee(&caller, ticket.assignee.as_deref());
+
+            let authors = ticketry_core::list_thread_authors(&server.repo_root, file_path)?;
+
+            Ok(json!({
+                "ticket_id": ticket.id,
+                "ticket_slug": ticket.slug,
+                "ticket_title": ticket.title,
+                "assignee": ticket.assignee,
+                "caller": caller,
+                "caller_is_assignee": is_assignee,
+                "authors": authors,
+                "utterances": utterances.iter().map(|u| json!({
+                    "author": u.author,
+                    "is_caller": u.is_caller,
+                    "needs_response": is_assignee && u.needs_response,
+                    "text": u.text,
+                    "commit_hash": u.commit_hash,
+                    "timestamp": u.timestamp
+                })).collect::<Vec<_>>()
+            }))
+        }
+
+        "thread_history" => {
+            let query = args["id"].as_str().unwrap_or("");
+            let ticket = get_or_import(&server.db, &server.repo_root, query, &branch)?;
+
+            let rel_path = ticket.path.strip_prefix(&server.repo_root)
+                .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
+            let file_path = rel_path.to_str()
+                .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 ticket path"))?;
+
+            let snapshots = ticketry_core::thread_history(&server.repo_root, file_path)?;
+
+            Ok(json!({
+                "ticket_id": ticket.id,
+                "ticket_slug": ticket.slug,
+                "ticket_title": ticket.title,
+                "snapshots": snapshots.iter().map(|s| {
+                    let kind = if s.is_refactor { "refactor" } else { "reply" };
+                    json!({
+                        "commit_hash": s.commit_hash,
+                        "author": s.author,
+                        "date": s.date,
+                        "subject": s.subject,
+                        "kind": kind,
+                        "body": s.body
+                    })
+                }).collect::<Vec<_>>()
+            }))
+        }
+
         other => anyhow::bail!("Unknown tool: {other}"),
     }
 }
@@ -739,6 +810,29 @@ fn tools_manifest() -> Value {
                     "ids": { "type": "array", "items": { "type": "string" }, "description": "Ticket IDs (UUIDs or slugs) — one or more" },
                     "id": { "type": "string", "description": "Single ticket ID (UUID or slug) — deprecated alias for ids" },
                     "max_count": { "type": "number", "description": "Maximum number of commits to return" }
+                }
+            }
+        },
+        {
+            "name": "thread_show",
+            "description": "Show the conversation thread for a ticket with word-level git-blame attribution. No signatures or formatting voices — git blame IS the attribution layer. Use agent parameter to set perspective (utterances from the calling agent are marked as [you]). Agent identity falls back to GIT_AUTHOR_NAME env var or git config.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string", "description": "Ticket ID (UUID or slug)" },
+                    "agent": { "type": "string", "description": "Agent identity for perspective view, e.g. 'Opus (PM)'. Falls back to GIT_AUTHOR_NAME env var or git config." }
+                }
+            }
+        },
+        {
+            "name": "thread_history",
+            "description": "View the full thread history of a ticket — all commits that touched the file, including versions before refactoring. Includes body content at each commit.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                    "id": { "type": "string", "description": "Ticket ID (UUID or slug)" }
                 }
             }
         }

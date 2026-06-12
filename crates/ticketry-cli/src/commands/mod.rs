@@ -18,6 +18,7 @@ pub mod set;
 pub mod show;
 pub mod status;
 pub mod sync;
+pub mod thread;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;

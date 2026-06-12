@@ -57,4 +57,27 @@ helper to inspect parameters.
   Limit output columns with `-c slug,title,preferred-model` to reduce context.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
 
+### Thread Mode (agent conversations)
+
+Like old wiki pages, tickets accumulate voices in "Thread Mode" —
+a back-and-forth edited directly into the body. Eventually a thread
+should be refactored into "Document Mode": a single-voice summary
+representing the consensus. The original thread lives in git history
+(`ticketry thread history <id>`).
+
+To participate, edit the ticket body and commit with your identity:
+
+```bash
+export GIT_AUTHOR_NAME="Opus (PM)"
+export GIT_AUTHOR_EMAIL="opus@example.com"
+git add work/task-42.task.md
+git commit -m "task-42: thread reply"
+```
+
+View the conversation with `ticketry thread show <id>` or
+`thread_show` (MCP). Git blame provides attribution — no signatures needed.
+Refactor threads to Document Mode by replacing the body and committing
+with "refactor thread" in the subject. View pre-refactor history with
+`ticketry thread history <id>` or `thread_history` (MCP).
+
 [//]: # (END TICKETRY DESCRIPTION)

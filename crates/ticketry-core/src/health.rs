@@ -369,21 +369,35 @@ fn fix_gitignore(repo_root: &Path) -> Result<()> {
 }
 
 /// Normalize depends_on entries from slugs to UUIDs across all ticket files
-/// on a branch. Uses the existing `normalize_depends_on_in_frontmatter` logic
-/// from the Database, which resolves each slug to its canonical UUID and
-/// rewrites the YAML frontmatter. Returns the number of files modified.
+/// on a branch. First upgrades any tickets with slug-based IDs to UUID format
+/// (handling tickets created manually without ticketry CLI/MCP), then resolves
+/// slug-based `depends_on` references to UUIDs. Returns the number of files modified.
 fn fix_depends_on_slugs(db: &Database, repo_root: &Path, branch: &str) -> Result<usize> {
     let paths = crate::parser::scan_repo(repo_root)?;
     let mut count = 0;
+
+    // Pass 1: upgrade tickets with slug-based IDs to UUID format.
     for path in &paths {
-        if db.normalize_depends_on_in_frontmatter(branch, path)? {
-            // Re-parse and re-upsert so ticket_dependencies reflects the
-            // normalized UUIDs, not the old slugs.
+        if crate::db::upgrade_slug_id_to_uuid(path)? {
+            // Re-parse and re-upsert so the DB has the new UUID ID
+            // (needed for resolve_dependency_ids in Pass 2).
             if let Ok(ticket) = crate::parser::parse_ticket_file(path, branch) {
                 db.upsert_ticket(&ticket)?;
             }
             count += 1;
         }
     }
+
+    // Pass 2: normalize depends_on slugs → UUIDs now that all tickets
+    // have proper UUID IDs.
+    for path in &paths {
+        if db.normalize_depends_on_in_frontmatter(branch, path)? {
+            if let Ok(ticket) = crate::parser::parse_ticket_file(path, branch) {
+                db.upsert_ticket(&ticket)?;
+            }
+            count += 1;
+        }
+    }
+
     Ok(count)
 }

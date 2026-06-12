@@ -131,6 +131,11 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         .filter(|(c, m)| *m && !(args.no_merges && c.is_merge))
         .count();
 
+    let non_merge_match_count = commits_with_gaps
+        .iter()
+        .filter(|(c, m)| *m && !c.is_merge)
+        .count();
+
     if match_count == 0 {
         println!("  No commits found matching this ticket or its descendants.");
         return Ok(());
@@ -331,7 +336,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     }
 
     println!("{}", sep.dimmed());
-    println!("  {} matching commit(s).", match_count);
+    println!("  {} matching commit(s).", non_merge_match_count);
 
     // Summarise unmerged branches (same numbers as the in-graph labels).
     for (branch, count) in &unmerged {

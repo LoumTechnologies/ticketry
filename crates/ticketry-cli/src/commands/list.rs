@@ -1,7 +1,9 @@
 use anyhow::Result;
 use clap::{Args, Subcommand};
 use colored::Colorize;
-use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
+use comfy_table::{
+    presets::UTF8_BORDERS_ONLY, Cell, Color, ColumnConstraint, Table, Width,
+};
 use ticketry_core::db::{FieldFilter, SlugDisplay, SortSpec};
 use ticketry_core::TicketFilter;
 
@@ -37,15 +39,29 @@ pub enum ListCommand {
         #[arg(short = 'c', long = "columns", value_delimiter = ',')]
         columns: Vec<String>,
     },
+    /// Any status name works as a shortcut (e.g. `done`, `todo`, `in-progress`).
+    /// This catches all unrecognized subcommands and treats them as --status values.
+    /// Place flags before the status name: `ticketry list --milestone m1 done`.
+    #[command(external_subcommand)]
+    Status(Vec<String>),
 }
 
+/// List tickets with optional filtering.
+///
+/// Any status name can be used as a shortcut subcommand:
+///   ticketry list done          (same as --status done)
+///   ticketry list in-progress   (same as --status in-progress)
+///
+/// Place flags before the status name when combining:
+///   ticketry list -c slug,title done
 #[derive(Args)]
 pub struct ListArgs {
     /// Search query (matched against title and description)
     #[arg(short = 'q', long = "query")]
     pub query: Option<String>,
 
-    /// Filter by status
+    /// Filter by status.  You can also use the status name directly as a
+    /// subcommand (e.g. `ticketry list done`).
     #[arg(short, long)]
     pub status: Option<String>,
 
@@ -85,7 +101,17 @@ pub struct ListArgs {
     pub command: Option<ListCommand>,
 }
 
-pub fn run(args: ListArgs) -> Result<()> {
+pub fn run(mut args: ListArgs) -> Result<()> {
+    // If the user ran e.g. `ticketry list done`, treat the first
+    // unrecognised token as a --status value.
+    if let Some(ListCommand::Status(ref raw)) = args.command {
+        if raw.is_empty() {
+            anyhow::bail!("Expected a status name, e.g. `ticketry list done`");
+        }
+        args.status = Some(raw[0].clone());
+        args.command = None;
+    }
+
     match args.command {
         Some(ListCommand::Next { milestone, filter, sort, columns }) => {
             run_next(milestone, filter, sort, columns)
@@ -93,6 +119,7 @@ pub fn run(args: ListArgs) -> Result<()> {
         Some(ListCommand::Blocked { milestone, filter, sort, columns }) => {
             run_blocked(milestone, filter, sort, columns)
         }
+        Some(ListCommand::Status(_)) => unreachable!(),
         None => run_list(args),
     }
 }
@@ -323,6 +350,16 @@ fn build_table(
         .collect();
     table.set_header(headers);
 
+    // Constrain wide columns so the table stays compact.
+    // Short columns (status, assignee, etc.) auto-size to content, matching `fix` behavior.
+    for (i, col_name) in columns.iter().enumerate() {
+        if let Some(max_w) = max_column_width(col_name) {
+            if let Some(col) = table.column_mut(i) {
+                col.set_constraint(ColumnConstraint::UpperBoundary(Width::Fixed(max_w)));
+            }
+        }
+    }
+
     for t in tickets {
         let row: Vec<Cell> = columns
             .iter()
@@ -332,6 +369,17 @@ fn build_table(
     }
 
     table
+}
+
+/// Return a maximum width for columns that tend to have long content.
+/// Columns without a max will auto-size to content (like `fix`).
+fn max_column_width(col: &str) -> Option<u16> {
+    match col {
+        "title" => Some(56),
+        "blocked-by" | "waiting-on" => Some(32),
+        "branch" => Some(28),
+        _ => None,
+    }
 }
 
 /// Map a column name to a display header (e.g. "preferred-model" → "PREFERRED MODEL").

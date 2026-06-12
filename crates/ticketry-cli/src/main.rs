@@ -18,7 +18,9 @@ struct Cli {
 enum Command {
     /// Initialize ticketry in the current git repository
     Init,
-    /// List tickets (with optional -q search, next/blocked subcommands)
+    /// List tickets.  Any status name works as a shortcut subcommand:
+    /// `ticketry list done`, `ticketry list todo`, `ticketry list in-progress`, etc.
+    /// Also supports `next` and `blocked` subcommands.
     List(commands::list::ListArgs),
     /// Show a ticket
     Show(commands::show::ShowArgs),
@@ -59,6 +61,8 @@ enum Command {
     Migrate,
     /// Find commits related to a ticket
     Commits(commands::commits::CommitsArgs),
+    /// Thread Mode: agent-to-agent conversation via git blame
+    Thread(commands::thread::ThreadArgs),
 }
 
 fn main() -> Result<()> {
@@ -87,5 +91,6 @@ fn main() -> Result<()> {
         Command::Fix(args) => commands::fix::run(args),
         Command::Migrate => commands::migrate::run(),
         Command::Commits(args) => commands::commits::run(args),
+        Command::Thread(args) => commands::thread::run(args),
     }
 }

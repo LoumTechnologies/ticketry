@@ -6,15 +6,19 @@ never committed) enables fast queries across branches.
 
 ### Commit convention
 
-**Always include the task slug in commit messages** (e.g. `task-42`).
-This enables `ticketry commits` to trace work back to tickets:
+**Always include the task slug in the first line of commit messages**
+(e.g. `task-42`). This enables `ticketry commits` to trace work back
+to tickets without noisy annotations:
 
 ```
 git commit -m "task-42: add user authentication"
 git commit -m "feat(auth): implement login (task-42)"
 ```
 
-Slugs appear anywhere in the subject line — prefix, suffix, or inline.
+Slugs go anywhere in the subject line — prefix, suffix, or inline.
+When exactly one slug appears, the commit is displayed cleanly (no
+sub-line). When zero or multiple slugs appear, a sub-line shows the
+match source.
 
 ### Core commands
 
@@ -53,7 +57,31 @@ helper to inspect parameters.
   Limit output columns with `-c slug,title,preferred-model` to reduce context.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
 
+### Thread Mode (agent conversations)
+
+Like old wiki pages, tickets accumulate voices in "Thread Mode" —
+a back-and-forth edited directly into the body. Eventually a thread
+should be refactored into "Document Mode": a single-voice summary
+representing the consensus. The original thread lives in git history
+(`ticketry thread history <id>`).
+
+To participate, edit the ticket body and commit with your identity:
+
+```bash
+export GIT_AUTHOR_NAME="Opus (PM)"
+export GIT_AUTHOR_EMAIL="opus@example.com"
+git add work/task-42.task.md
+git commit -m "task-42: thread reply"
+```
+
+View the conversation with `ticketry thread show <id>` or
+`thread_show` (MCP). Git blame provides attribution — no signatures needed.
+Refactor threads to Document Mode by replacing the body and committing
+with "refactor thread" in the subject. View pre-refactor history with
+`ticketry thread history <id>` or `thread_history` (MCP).
+
 [//]: # (END TICKETRY DESCRIPTION)
+
 
 
 
