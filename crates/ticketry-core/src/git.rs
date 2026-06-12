@@ -353,8 +353,11 @@ pub fn find_commits_with_gaps(
     Ok(all_commits
         .into_iter()
         .map(|c| {
-            // Always show merge commits to preserve branch topology
-            let is_match = c.is_merge || matching.contains(&c.hash);
+            // Show merge commits only when they're on the main-line
+            // (graph starts with '*'), so the user sees when work was
+            // merged to master/main without noise from side-branch merges.
+            let is_mainline_merge = c.is_merge && c.graph.trim_start().starts_with('*');
+            let is_match = is_mainline_merge || matching.contains(&c.hash);
             (c, is_match)
         })
         .collect())

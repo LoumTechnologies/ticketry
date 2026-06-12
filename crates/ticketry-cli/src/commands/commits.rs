@@ -19,6 +19,10 @@ pub struct CommitsArgs {
     #[arg(short = 'n', long)]
     pub max_count: Option<usize>,
 
+    /// Hide merge commits (only show ticket-matched commits)
+    #[arg(long)]
+    pub no_merges: bool,
+
     /// Plain text output without colour (suitable for AI/script consumption)
     #[arg(long)]
     pub plain: bool,
@@ -117,10 +121,10 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     }
     println!("{}", sep.dimmed());
 
-    // Walk commits in chronological order (git log returns newest first,
-    // but graph display is more intuitive newest-first, so reverse).
-    // Actually, `git log --graph --oneline` shows newest first, so keep this order.
-    let match_count = commits_with_gaps.iter().filter(|(_, m)| *m).count();
+    let match_count = commits_with_gaps
+        .iter()
+        .filter(|(c, m)| *m && !(args.no_merges && c.is_merge))
+        .count();
 
     if match_count == 0 {
         println!("  No commits found matching this ticket or its descendants.");
@@ -158,7 +162,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     let mut gap_graph = String::new();
     let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
-        if *is_match {
+        let effective_match = *is_match && !(args.no_merges && c.is_merge);
+        if effective_match {
             // Print ellipsis for collapsed non-matching commits before this match.
             // Only show the direct graph line, not pre_graph lines — those are
             // ambiguous without the commits they connect to.
