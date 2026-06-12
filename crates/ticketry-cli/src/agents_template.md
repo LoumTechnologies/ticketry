@@ -13,6 +13,7 @@ ticketry status <id> done                   # set status
 ticketry list                               # all tickets
 ticketry list --status todo                 # filter with -s/-a/-m/-l/-f
 ticketry list -q "keyword"                  # text search
+ticketry list -c slug,title,assignee        # custom columns (reduce context)
 ticketry list next                          # unblocked tickets
 ticketry list blocked                       # waiting on dependencies
 ticketry board                              # kanban view
@@ -33,6 +34,7 @@ and `query` for search. Use the MCP `describe` helper to inspect parameters.
   `ticketry new --milestone <slug>` to add tickets.
 - **Custom fields**: any YAML frontmatter fields survive round-trips.
   Filter with `-f key=value`, sort with `-S key`.
+  Limit output columns with `-c slug,title,preferred-model` to reduce context.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
 
 [//]: # (END TICKETRY DESCRIPTION)
