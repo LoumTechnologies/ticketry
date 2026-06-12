@@ -104,7 +104,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         );
     }
     // Show main branch label
-    println!("  {} {}", "on".dimmed(), main_branch.green().bold());
+    println!("  {} {}", "on".dimmed(), main_branch.red().bold());
     if !all_descendants.is_empty() {
         let mut desc_slugs: Vec<String> = Vec::new();
         for id in &all_descendants {
