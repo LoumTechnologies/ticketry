@@ -104,7 +104,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         );
     }
     // Show main branch label
-    println!("  {} {}", "on".dimmed(), main_branch.red().bold());
+    println!("  {} {}", "on".dimmed(), main_branch.blue().bold());
     if !all_descendants.is_empty() {
         let mut desc_slugs: Vec<String> = Vec::new();
         for id in &all_descendants {
@@ -195,11 +195,18 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             // Highlight slugs visible in the subject
             let highlighted_subject = highlight_slugs(&c.subject, &slug_uuid_pairs);
 
+            // Color hash by merge status: green = merged, red = unmerged
+            let hash_color = if c.merged {
+                c.short_hash.green().bold()
+            } else {
+                c.short_hash.red().bold()
+            };
+
             // Print: graph  hash (refs)  [slugs]  subject
             print!("{}", colorize_graph(&c.graph));
-            print!(" {}", c.short_hash.yellow().bold());
+            print!(" {}", hash_color);
             if !c.refs.is_empty() {
-                let refs_display = decorate_refs(&c.refs);
+                let refs_display = decorate_refs(&c.refs, c.merged);
                 print!(" ({})", refs_display);
             }
             print!("  ");
@@ -213,7 +220,11 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                     print!("{} ", label.dimmed());
                 }
             }
-            println!("{}", highlighted_subject);
+            print!("{}", highlighted_subject);
+            if !c.author.is_empty() {
+                print!("  {}", format!("({})", c.author).dimmed());
+            }
+            println!();
         } else {
             gap_graph = c.graph.clone();
             gap_count += 1;
@@ -252,8 +263,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     for (branch, count) in &unmerged {
         println!(
             "  {} on {} ({})",
-            format!("{count} commit(s)").yellow(),
-            branch.yellow(),
+            format!("{count} commit(s)").red().bold(),
+            branch.red().bold(),
             format!("not yet merged to {main_branch}").dimmed()
         );
     }
@@ -302,20 +313,23 @@ fn colorize_graph(graph: &str) -> String {
     result
 }
 
-/// Format refs like git's `--decorate`: color HEAD/branches specially.
-fn decorate_refs(refs: &str) -> String {
+/// Format refs like git's `--decorate`: color by merge status.
+fn decorate_refs(refs: &str, merged: bool) -> String {
     if refs.is_empty() {
         return String::new();
     }
+    let branch_color: fn(colored::ColoredString) -> colored::ColoredString =
+        if merged { |s| s.green() } else { |s| s.red() };
     let parts: Vec<String> = refs
         .split(", ")
         .map(|r| {
             if r.starts_with("HEAD -> ") {
-                format!("{} -> {}", "HEAD".cyan().bold(), r.strip_prefix("HEAD -> ").unwrap_or("").green().bold())
+                let target = r.strip_prefix("HEAD -> ").unwrap_or("");
+                format!("{} -> {}", "HEAD".cyan().bold(), branch_color(target.bold()))
             } else if r.starts_with("tag: ") {
                 format!("{}: {}", "tag".yellow(), r.strip_prefix("tag: ").unwrap_or("").yellow())
             } else {
-                r.green().bold().to_string()
+                branch_color(r.bold()).to_string()
             }
         })
         .collect();

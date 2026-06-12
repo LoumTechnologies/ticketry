@@ -375,11 +375,35 @@ pub fn find_commits_with_gaps(
         }
     }
 
-    Ok(all_commits
+    // Determine merge status: a commit is "merged" if it was brought to
+    // the main line by a relevant merge, or if it's on the main line with
+    // no unmerged branch ref pointing to it.
+    let mut merge_active = false;
+    let main_branch = detect_main_branch(repo_root)?;
+    let results: Vec<_> = all_commits
         .into_iter()
         .map(|c| {
             let is_relevant_merge = c.is_merge && relevant_merges.contains(&c.hash);
+            if is_relevant_merge {
+                merge_active = true;
+            }
+            let on_side_branch = c.graph.contains('|');
+            let merged = if on_side_branch {
+                merge_active
+            } else {
+                merge_active = false;
+                // Main-line commit. Still check if an unmerged branch points here.
+                !has_non_main_ref(&c.refs, &main_branch)
+            };
             let is_match = is_relevant_merge || matching.contains(&c.hash);
+            (c, merged, is_match)
+        })
+        .collect();
+
+    Ok(results
+        .into_iter()
+        .map(|(mut c, merged, is_match)| {
+            c.merged = merged;
             (c, is_match)
         })
         .collect())
@@ -401,10 +425,40 @@ pub struct CommitInfo {
     pub refs: String,
     /// Whether this is a merge commit (has more than one parent).
     pub is_merge: bool,
+    /// Whether this side-branch commit has been merged to the main line
+    /// via a relevant merge commit. Always true for main-line commits.
+    pub merged: bool,
     pub subject: String,
     /// Full commit message (subject + body), used for detecting
     /// slugs/UUIDs that matched outside the visible subject line.
     pub body: String,
+}
+
+/// Detect the main branch (master or main) from local branches.
+fn detect_main_branch(repo_root: &Path) -> Result<String> {
+    let branches = list_local_branches(repo_root)?;
+    if branches.iter().any(|b| b == "master") {
+        Ok("master".to_string())
+    } else if branches.iter().any(|b| b == "main") {
+        Ok("main".to_string())
+    } else {
+        current_branch(repo_root)
+    }
+}
+
+/// Check if refs string contains a branch name that is not the main branch,
+/// not origin/, and not a tag.
+fn has_non_main_ref(refs: &str, main_branch: &str) -> bool {
+    for part in refs.split(", ") {
+        let branch = part.trim().trim_start_matches("HEAD -> ");
+        if branch.is_empty() || branch == main_branch
+            || branch.starts_with("origin/") || branch.starts_with("tag: ")
+        {
+            continue;
+        }
+        return true;
+    }
+    false
 }
 
 /// Get all commits in `git log --graph --all` order with basic metadata.
@@ -480,6 +534,7 @@ fn get_all_commit_info(
             date: fields[3].to_string(),
             refs,
             is_merge,
+            merged: true, // set by find_commits_with_gaps later
             subject: fields[6].trim_end_matches('\0').to_string(),
             body: String::new(),
         });
