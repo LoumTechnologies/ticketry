@@ -120,13 +120,23 @@ always override this by setting status manually.
 
 ### Dependency tracking
 
-The `depends_on` frontmatter field lists UUIDs of tickets that must be `done`
-before this ticket is unblocked:
+The `depends_on` frontmatter field lists tickets that must be `done` before this
+ticket is unblocked. References can use either **slugs** or **UUIDs**:
 
 ```yaml
 depends_on:
-  - "a1b2c3d4-..."   # {{id_prefix}}-2.1 must finish first
+  - "{{id_prefix}}-2"     # slug — resolved to UUID automatically on reindex
+  - "a1b2c3d4-..."       # UUID — canonical, conflict-free
 ```
+
+**Auto-normalization**: during `ticketry index`, any slug-based `depends_on`
+entries that resolve to a **unique** ticket are automatically rewritten to UUIDs
+in the YAML frontmatter. If a slug is ambiguous (multiple tickets share it), the
+slug is preserved and the dependency is resolved at query time.
+
+**IMPORTANT**: this auto-normalization is intentional. If you see a commit where
+slugs were replaced with UUIDs in the `depends_on` field, do NOT revert it —
+ticketry performed that conversion to ensure correct dependency resolution.
 
 Query unblocked work:
 
