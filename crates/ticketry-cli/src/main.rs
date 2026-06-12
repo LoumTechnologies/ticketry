@@ -18,7 +18,7 @@ struct Cli {
 enum Command {
     /// Initialize ticketry in the current git repository
     Init,
-    /// List tickets
+    /// List tickets (with optional -q search, next/blocked subcommands)
     List(commands::list::ListArgs),
     /// Show a ticket
     Show(commands::show::ShowArgs),
@@ -41,20 +41,10 @@ enum Command {
     Ac(commands::ac::AcArgs),
     /// Append a note to a ticket
     Note(commands::note::NoteArgs),
-    /// Show tickets with no unfinished dependencies
-    Next(commands::next::NextArgs),
-    /// Show blocked tickets
-    Blocked(commands::blocked::BlockedArgs),
     /// Manage references on a ticket
     Ref(commands::refs::RefArgs),
     /// Set plan or final-summary on a ticket
     Set(commands::set::SetArgs),
-    /// Advance a ticket to the next status
-    Promote(commands::promote::PromoteArgs),
-    /// Move a ticket back to the previous status
-    Demote(commands::demote::DemoteArgs),
-    /// Search tickets by title and description
-    Search(commands::search::SearchArgs),
     /// Archive completed tickets
     Archive(commands::archive::ArchiveArgs),
     /// Show kanban board
@@ -86,13 +76,8 @@ fn main() -> Result<()> {
         Command::Index => commands::sync::run(),
         Command::Ac(args) => commands::ac::run(args),
         Command::Note(args) => commands::note::run(args),
-        Command::Next(args) => commands::next::run(args),
-        Command::Blocked(args) => commands::blocked::run(args),
         Command::Ref(args) => commands::refs::run(args),
         Command::Set(args) => commands::set::run(args),
-        Command::Promote(args) => commands::promote::run(args),
-        Command::Demote(args) => commands::demote::run(args),
-        Command::Search(args) => commands::search::run(args),
         Command::Archive(args) => commands::archive::run(args),
         Command::Board(args) => commands::board::run(args),
         Command::Ui => ticketry_tui::run(),

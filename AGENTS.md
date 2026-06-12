@@ -8,29 +8,27 @@ committed) enables fast queries across branches.
 
 ```
 ticketry new "title"                        # create a ticket
-ticketry list --status todo                 # list tickets (-s/-a/-m/-l/-f filters)
 ticketry show <slug-or-id>                  # show a ticket (--plain for scripts)
-ticketry promote <id>                       # advance to next status
-ticketry demote <id>                        # move back to previous status
-ticketry next                               # unblocked tickets
-ticketry search <keyword>                   # search titles/descriptions
+ticketry status <id> done                   # set status
+ticketry list                               # all tickets
+ticketry list --status todo                 # filter with -s/-a/-m/-l/-f
+ticketry list -q "keyword"                  # text search
+ticketry list next                          # unblocked tickets
+ticketry list blocked                       # waiting on dependencies
 ticketry board                              # kanban view
 ```
 
 Append `--help` to any command for full flag reference.
 
-MCP tools mirror CLI names: `list` → `list_tickets`, `next` → `next`,
-`search` → `search`, `board` → `board`, `index` → `index`. Use the
-MCP `describe` helper to inspect parameters.
+MCP tools mirror CLI structure: `list_tickets` accepts `mode` ("all"|"next"|"blocked")
+and `query` for search. Use the MCP `describe` helper to inspect parameters.
 
 ### Key concepts
 
 - **IDs are UUIDs** (canonical), **slugs are labels** (`task-42`). Use either.
 - **Status lifecycle**: draft → todo → in-progress → done → archived.
-  Prefer `promote`/`demote` over `status <id> <name>` — you don't need to
-  know the next status name.
-- **Dependencies**: `ticketry new --depends-on <slug>`. `ticketry next`
-  shows unblocked work, `ticketry blocked` shows waiting work.
+- **Dependencies**: `ticketry new --depends-on <slug>`. `ticketry list next`
+  shows unblocked work, `ticketry list blocked` shows waiting work.
 - **Milestones**: `ticketry milestone new "title"`, then
   `ticketry new --milestone <slug>` to add tickets.
 - **Custom fields**: any YAML frontmatter fields survive round-trips.

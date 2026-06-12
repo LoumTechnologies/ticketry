@@ -1,12 +1,44 @@
 use anyhow::Result;
-use clap::Args;
+use clap::{Args, Subcommand};
 use colored::Colorize;
 use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
 use ticketry_core::db::{FieldFilter, SortSpec};
 use ticketry_core::TicketFilter;
 
+#[derive(Subcommand)]
+pub enum ListCommand {
+    /// Show tickets with no unfinished dependencies
+    Next {
+        /// Filter by milestone (slug or UUID)
+        #[arg(short, long)]
+        milestone: Option<String>,
+        /// Filter by any field (e.g. -f "effort<=3")
+        #[arg(short = 'f', long = "filter")]
+        filter: Vec<String>,
+        /// Sort by any field (prefix with - for descending)
+        #[arg(short = 'S', long = "sort")]
+        sort: Option<String>,
+    },
+    /// Show tickets waiting on dependencies
+    Blocked {
+        /// Filter by milestone (slug or UUID)
+        #[arg(short, long)]
+        milestone: Option<String>,
+        /// Filter by any field (e.g. -f "effort<=3")
+        #[arg(short = 'f', long = "filter")]
+        filter: Vec<String>,
+        /// Sort by any field (prefix with - for descending)
+        #[arg(short = 'S', long = "sort")]
+        sort: Option<String>,
+    },
+}
+
 #[derive(Args)]
 pub struct ListArgs {
+    /// Search query (matched against title and description)
+    #[arg(short = 'q', long = "query")]
+    pub query: Option<String>,
+
     /// Filter by status
     #[arg(short, long)]
     pub status: Option<String>,
@@ -38,20 +70,29 @@ pub struct ListArgs {
     /// Show only tickets (not milestones)
     #[arg(long)]
     pub tickets_only: bool,
+
+    #[command(subcommand)]
+    pub command: Option<ListCommand>,
 }
 
 pub fn run(args: ListArgs) -> Result<()> {
+    match args.command {
+        Some(ListCommand::Next { milestone, filter, sort }) => {
+            run_next(milestone, filter, sort)
+        }
+        Some(ListCommand::Blocked { milestone, filter, sort }) => {
+            run_blocked(milestone, filter, sort)
+        }
+        None => run_list(args),
+    }
+}
+
+// ── Regular list ─────────────────────────────────────────────────────────────
+
+fn run_list(args: ListArgs) -> Result<()> {
     let (_, _, db, branch) = super::open_db()?;
 
-    // Resolve milestone slug to UUID if provided
-    let milestone_id = if let Some(ref ms) = args.milestone {
-        match db.get_ticket(ms, &branch) {
-            Ok(t) if t.is_milestone => Some(t.id),
-            _ => db.resolve_milestone_slug(&branch, ms)?,
-        }
-    } else {
-        None
-    };
+    let milestone_id = resolve_milestone(&db, &branch, args.milestone.as_deref())?;
 
     let is_milestone = if args.milestones_only {
         Some(true)
@@ -61,11 +102,10 @@ pub fn run(args: ListArgs) -> Result<()> {
         None
     };
 
-    let field_filters: Vec<FieldFilter> = args.filter.iter()
-        .map(|e| FieldFilter::parse(e))
-        .collect::<std::result::Result<Vec<_>, _>>()
-        .map_err(|e| anyhow::anyhow!("{}", e))?;
+    let field_filters = parse_filters(&args.filter)?;
     let sort_by = args.sort.as_deref().map(SortSpec::parse);
+
+    let query_text = args.query.clone();
 
     let filter = TicketFilter {
         status: args.status,
@@ -73,6 +113,7 @@ pub fn run(args: ListArgs) -> Result<()> {
         milestone_id,
         label: args.label,
         is_milestone,
+        search_query: args.query,
         field_filters,
         sort_by,
         ..Default::default()
@@ -82,7 +123,11 @@ pub fn run(args: ListArgs) -> Result<()> {
     dedup_by_branch(&mut tickets, &branch);
 
     if tickets.is_empty() {
-        println!("No tickets found.");
+        if query_text.is_some() {
+            println!("No tickets matching '{}'.", query_text.unwrap());
+        } else {
+            println!("No tickets found.");
+        }
         return Ok(());
     }
 
@@ -141,6 +186,185 @@ pub fn run(args: ListArgs) -> Result<()> {
     Ok(())
 }
 
+// ── Next (unblocked) ─────────────────────────────────────────────────────────
+
+fn run_next(
+    milestone: Option<String>,
+    filter: Vec<String>,
+    sort: Option<String>,
+) -> Result<()> {
+    let (_, _, db, branch) = super::open_db()?;
+    let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
+    let field_filters = parse_filters(&filter)?;
+    let sort_by = sort.as_deref().map(SortSpec::parse);
+
+    let mut tickets = db.query_unblocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    dedup_by_branch(&mut tickets, &branch);
+
+    if tickets.is_empty() {
+        let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
+        println!("No unblocked tickets{scope}.");
+        return Ok(());
+    }
+
+    let other_count = tickets.iter().filter(|t| t.branch != branch).count();
+
+    let mut table = Table::new();
+    table.load_preset(UTF8_BORDERS_ONLY);
+    table.set_header(vec![
+        Cell::new("SLUG").fg(Color::Cyan),
+        Cell::new("STATUS").fg(Color::Cyan),
+        Cell::new("TITLE").fg(Color::Cyan),
+        Cell::new("BLOCKED BY").fg(Color::Cyan),
+        Cell::new("BRANCH").fg(Color::Cyan),
+    ]);
+
+    for t in &tickets {
+        let blocked_by = if t.depends_on.is_empty() {
+            "-".to_string()
+        } else {
+            t.depends_on.iter()
+                .map(|d| format!("{} ✓", d))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let branch_cell = if t.branch == branch {
+            Cell::new(&t.branch)
+        } else {
+            Cell::new(format!("{} ⬡", t.branch)).fg(Color::Yellow)
+        };
+        table.add_row(vec![
+            Cell::new(id_cell(t)),
+            Cell::new(status_colored(&t.status)),
+            Cell::new(&t.title),
+            Cell::new(blocked_by.dimmed()),
+            branch_cell,
+        ]);
+    }
+
+    println!("{table}");
+    let on_current = tickets.len() - other_count;
+    if other_count > 0 {
+        println!(
+            "  {} unblocked ticket{} on {}, {} from other branches",
+            on_current,
+            if on_current == 1 { "" } else { "s" },
+            branch.cyan(),
+            other_count,
+        );
+    } else {
+        println!(
+            "  {} unblocked ticket{} on {}",
+            tickets.len(),
+            if tickets.len() == 1 { "" } else { "s" },
+            branch.cyan()
+        );
+    }
+    Ok(())
+}
+
+// ── Blocked ──────────────────────────────────────────────────────────────────
+
+fn run_blocked(
+    milestone: Option<String>,
+    filter: Vec<String>,
+    sort: Option<String>,
+) -> Result<()> {
+    let (_, _, db, branch) = super::open_db()?;
+    let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
+    let field_filters = parse_filters(&filter)?;
+    let sort_by = sort.as_deref().map(SortSpec::parse);
+
+    let mut tickets = db.query_blocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    dedup_by_branch(&mut tickets, &branch);
+
+    if tickets.is_empty() {
+        let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
+        println!("No blocked tickets{scope}.");
+        return Ok(());
+    }
+
+    let other_count = tickets.iter().filter(|t| t.branch != branch).count();
+
+    let mut table = Table::new();
+    table.load_preset(UTF8_BORDERS_ONLY);
+    table.set_header(vec![
+        Cell::new("SLUG").fg(Color::Cyan),
+        Cell::new("STATUS").fg(Color::Cyan),
+        Cell::new("TITLE").fg(Color::Cyan),
+        Cell::new("WAITING ON").fg(Color::Cyan),
+        Cell::new("BRANCH").fg(Color::Cyan),
+    ]);
+
+    for t in &tickets {
+        let waiting_on: String = if t.status == "blocked" && t.depends_on.is_empty() {
+            "explicitly blocked".to_string()
+        } else {
+            t.depends_on
+                .iter()
+                .map(|d| d.to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let waiting_display = if waiting_on.is_empty() { "-".to_string() } else { waiting_on };
+        let branch_cell = if t.branch == branch {
+            Cell::new(&t.branch)
+        } else {
+            Cell::new(format!("{} ⬡", t.branch)).fg(Color::Yellow)
+        };
+        table.add_row(vec![
+            Cell::new(id_cell(t)),
+            Cell::new(status_colored(&t.status)),
+            Cell::new(&t.title),
+            Cell::new(waiting_display.red()),
+            branch_cell,
+        ]);
+    }
+
+    println!("{table}");
+    let on_current = tickets.len() - other_count;
+    if other_count > 0 {
+        println!(
+            "  {} blocked ticket{} on {}, {} from other branches",
+            on_current,
+            if on_current == 1 { "" } else { "s" },
+            branch.cyan(),
+            other_count,
+        );
+    } else {
+        println!(
+            "  {} blocked ticket{} on {}",
+            tickets.len(),
+            if tickets.len() == 1 { "" } else { "s" },
+            branch.cyan()
+        );
+    }
+    Ok(())
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+
+fn resolve_milestone(
+    db: &ticketry_core::Database,
+    branch: &str,
+    ms: Option<&str>,
+) -> Result<Option<String>> {
+    match ms {
+        Some(ms) => match db.get_ticket(ms, branch) {
+            Ok(t) if t.is_milestone => Ok(Some(t.id)),
+            _ => Ok(db.resolve_milestone_slug(branch, ms)?),
+        },
+        None => Ok(None),
+    }
+}
+
+fn parse_filters(raw: &[String]) -> Result<Vec<FieldFilter>> {
+    raw.iter()
+        .map(|e| FieldFilter::parse(e))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("{}", e))
+}
+
 pub fn id_cell(t: &ticketry_core::Ticket) -> String {
     if t.is_milestone {
         format!("◆ {}", t.slug)
@@ -162,15 +386,12 @@ pub fn dedup_by_branch(tickets: &mut Vec<ticketry_core::Ticket>, current_branch:
             let prev_is_current = tickets[prev_idx].branch == current_branch;
             let cur_is_current = tickets[i].branch == current_branch;
             if cur_is_current && !prev_is_current {
-                // Current branch wins — remove the previous entry.
                 tickets.remove(prev_idx);
-                // Re-index: the entry at prev_idx was removed, so i shifts back.
                 seen.insert(id.clone(), i - 1);
                 i -= 1;
             } else {
-                // Keep the first entry, remove this duplicate.
                 tickets.remove(i);
-                continue; // don't increment i
+                continue;
             }
         } else {
             seen.insert(id, i);
