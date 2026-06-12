@@ -427,6 +427,8 @@ impl Database {
                 acceptance_criteria: vec![],
                 notes: vec![],
                 references: vec![],
+                // Not available from DB rows; populated when reading from disk.
+                extra: HashMap::new(),
             })
         })?;
 
@@ -990,6 +992,8 @@ impl Database {
                 acceptance_criteria: vec![],
                 notes: vec![],
                 references: vec![],
+                // Not available from DB rows; populated when reading from disk.
+                extra: HashMap::new(),
             })
         })?;
         let mut tickets = vec![];

@@ -43,6 +43,7 @@ pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<
         notes: frontmatter.notes,
         final_summary: frontmatter.final_summary,
         references: frontmatter.references,
+        extra: frontmatter.extra,
         created_at: frontmatter.created_at,
         updated_at: frontmatter.updated_at,
         description,
@@ -68,6 +69,7 @@ pub fn render_ticket(ticket: &Ticket) -> String {
         notes: ticket.notes.clone(),
         final_summary: ticket.final_summary.clone(),
         references: ticket.references.clone(),
+        extra: ticket.extra.clone(),
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,
     };
@@ -114,6 +116,7 @@ pub fn new_ticket_content(
         notes: vec![],
         final_summary: None,
         references: vec![],
+        extra: std::collections::HashMap::new(),
         created_at: now,
         updated_at: now,
     };

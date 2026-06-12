@@ -1,5 +1,6 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 /// One acceptance-criteria item.
@@ -83,6 +84,11 @@ pub struct Frontmatter {
     pub references: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+
+    /// Catch-all for arbitrary user-defined YAML fields. Preserved across
+    /// round-trips (parse → serialize) so custom metadata is never lost.
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_yaml::Value>,
 }
 
 /// A fully resolved ticket combining frontmatter fields and runtime context.
@@ -108,6 +114,10 @@ pub struct Ticket {
     pub references: Vec<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+
+    /// Arbitrary user-defined fields from YAML frontmatter. Preserved across
+    /// round-trips (parse → render) so custom metadata is never lost.
+    pub extra: HashMap<String, serde_yaml::Value>,
 
     // Runtime context (not in frontmatter)
     pub path: PathBuf,
