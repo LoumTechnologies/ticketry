@@ -41,9 +41,12 @@ default_location = "work"
     // Ensure .ticketry/ (and its index.db) is gitignored.
     ensure_gitignore(&repo_root)?;
     // If .ticketry/ was accidentally committed before, untrack it now.
+    // Redirect stderr to /dev/null to suppress "pathspec did not match"
+    // when .ticketry/ was never tracked (the common case on first init).
     let _ = std::process::Command::new("git")
         .args(["rm", "--cached", "-r", "-q", ".ticketry/"])
         .current_dir(&repo_root)
+        .stderr(std::process::Stdio::null())
         .status();
 
     // Load config (guaranteed to exist at this point)
