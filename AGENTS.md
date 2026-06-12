@@ -4,6 +4,18 @@ Tickets are Markdown files with YAML frontmatter, committed to git
 (default: `work/`). A SQLite index (`.ticketry/index.db`,
 never committed) enables fast queries across branches.
 
+### Commit convention
+
+**Always include the task slug in commit messages** (e.g. `task-42`).
+This enables `ticketry commits` to trace work back to tickets:
+
+```
+git commit -m "task-42: add user authentication"
+git commit -m "feat(auth): implement login (task-42)"
+```
+
+Slugs appear anywhere in the subject line — prefix, suffix, or inline.
+
 ### Core commands
 
 ```
@@ -17,12 +29,16 @@ ticketry list -c slug,title,assignee        # custom columns (reduce context)
 ticketry list next                          # unblocked tickets
 ticketry list blocked                       # waiting on dependencies
 ticketry board                              # kanban view
+ticketry commits <slug-or-id> [...]         # find commits mentioning ticket slugs/UUIDs
+ticketry commits --plain <slug>             # machine-readable commit list
 ```
 
 Append `--help` to any command for full flag reference.
 
 MCP tools mirror CLI structure: `list_tickets` accepts `mode` ("all"|"next"|"blocked")
-and `query` for search. Use the MCP `describe` helper to inspect parameters.
+and `query` for search. `find_ticket_commits` searches git history for ticket
+references (case-insensitive, with child-ticket awareness). Use the MCP `describe`
+helper to inspect parameters.
 
 ### Key concepts
 
@@ -38,4 +54,5 @@ and `query` for search. Use the MCP `describe` helper to inspect parameters.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
 
 [//]: # (END TICKETRY DESCRIPTION)
+
 
