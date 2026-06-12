@@ -183,13 +183,11 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
         "list_tickets" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
             let filter = TicketFilter {
-                branch: Some(branch.to_string()),
                 status: args["status"].as_str().map(str::to_string),
                 assignee: args["assignee"].as_str().map(str::to_string),
                 milestone_id,
                 label: args["label"].as_str().map(str::to_string),
                 is_milestone: Some(false),
-                all_branches: args["all_branches"].as_bool().unwrap_or(false),
                 ..Default::default()
             };
             let tickets = server.db.query_tickets(&filter)?;
@@ -464,7 +462,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "list_unblocked" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
-            let tickets = server.db.query_unblocked(branch, false, milestone_id.as_deref(), &[], None)?;
+            let tickets = server.db.query_unblocked(milestone_id.as_deref(), &[], None)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
             Ok(json!({
@@ -474,7 +472,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "list_blocked" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
-            let tickets = server.db.query_blocked(branch, false, milestone_id.as_deref(), &[], None)?;
+            let tickets = server.db.query_blocked(milestone_id.as_deref(), &[], None)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
             Ok(json!({
@@ -583,8 +581,7 @@ fn tools_manifest() -> Value {
                     "status": { "type": "string" },
                     "assignee": { "type": "string" },
                     "milestone": { "type": "string" },
-                    "label": { "type": "string" },
-                    "all_branches": { "type": "boolean" }
+                    "label": { "type": "string" }
                 }
             }
         },

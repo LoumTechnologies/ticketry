@@ -131,8 +131,9 @@ impl SortSpec {
 
 #[derive(Debug, Default)]
 pub struct TicketFilter {
+    /// Internal: filter by branch (not exposed via CLI; queries default to all branches).
+    #[doc(hidden)]
     pub branch: Option<String>,
-    pub all_branches: bool,
     pub status: Option<String>,
     pub assignee: Option<String>,
     pub milestone_id: Option<String>,
@@ -379,12 +380,8 @@ impl Database {
     }
 
     pub fn get_ticket(&self, id: &str, branch: &str) -> Result<Ticket> {
-        let filter = TicketFilter {
-            branch: Some(branch.to_string()),
-            ..Default::default()
-        };
-        let mut tickets = self.query_tickets(&filter)?;
-        tickets.retain(|t| t.id == id);
+        let mut tickets = self.query_tickets(&TicketFilter::default())?;
+        tickets.retain(|t| t.id == id && t.branch == branch);
         let mut ticket = tickets
             .into_iter()
             .next()
@@ -429,11 +426,9 @@ impl Database {
         let mut wheres: Vec<String> = vec![];
         let mut params: Vec<Value> = vec![];
 
-        if !filter.all_branches {
-            if let Some(ref b) = filter.branch {
-                wheres.push(format!("t.branch = ?{}", params.len() + 1));
-                params.push(Value::Text(b.clone()));
-            }
+        if let Some(ref b) = filter.branch {
+            wheres.push(format!("t.branch = ?{}", params.len() + 1));
+            params.push(Value::Text(b.clone()));
         }
         if let Some(ref s) = filter.status {
             wheres.push(format!("t.status = ?{}", params.len() + 1));
@@ -770,7 +765,7 @@ impl Database {
     /// Returns one representative snapshot per ticket ID that exists on at least
     /// one branch other than `current_branch` but is absent from `current_branch`.
     pub fn get_tickets_not_on_branch(&self, current_branch: &str) -> Result<Vec<Ticket>> {
-        let all = self.query_tickets(&TicketFilter { all_branches: true, ..Default::default() })?;
+        let all = self.query_tickets(&TicketFilter::default())?;
         let current_ids: HashSet<String> = all
             .iter()
             .filter(|t| t.branch == current_branch)
@@ -1002,8 +997,6 @@ impl Database {
     /// all depends_on tickets are done, and tickets with no dependencies at all.
     pub fn query_unblocked(
         &self,
-        branch: &str,
-        all_branches: bool,
         milestone_id: Option<&str>,
         field_filters: &[FieldFilter],
         sort_by: Option<&SortSpec>,
@@ -1031,11 +1024,6 @@ impl Database {
         );
 
         let mut params_vec: Vec<Value> = vec![];
-
-        if !all_branches {
-            sql.push_str(&format!(" AND t.branch = ?{}", params_vec.len() + 1));
-            params_vec.push(Value::Text(branch.to_string()));
-        }
 
         if let Some(ms_id) = milestone_id {
             sql.push_str(&format!(
@@ -1067,8 +1055,6 @@ impl Database {
     /// least one dependency that is not done. Excludes milestones.
     pub fn query_blocked(
         &self,
-        branch: &str,
-        all_branches: bool,
         milestone_id: Option<&str>,
         field_filters: &[FieldFilter],
         sort_by: Option<&SortSpec>,
@@ -1098,11 +1084,6 @@ impl Database {
         );
 
         let mut params_vec: Vec<Value> = vec![];
-
-        if !all_branches {
-            sql.push_str(&format!(" AND t.branch = ?{}", params_vec.len() + 1));
-            params_vec.push(Value::Text(branch.to_string()));
-        }
 
         if let Some(ms_id) = milestone_id {
             sql.push_str(&format!(

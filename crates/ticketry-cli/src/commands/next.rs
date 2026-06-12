@@ -4,7 +4,7 @@ use colored::Colorize;
 use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
 use ticketry_core::db::{FieldFilter, SortSpec};
 
-use super::list::{id_cell, status_colored};
+use super::list::{dedup_by_branch, id_cell, status_colored};
 
 #[derive(Args)]
 pub struct NextArgs {
@@ -19,10 +19,6 @@ pub struct NextArgs {
     /// Sort by any field (prefix with - for descending, e.g. --sort priority or --sort -effort)
     #[arg(short = 'S', long = "sort")]
     pub sort: Option<String>,
-
-    /// Show tickets across all branches
-    #[arg(long)]
-    pub all_branches: bool,
 }
 
 pub fn run(args: NextArgs) -> Result<()> {
@@ -44,27 +40,26 @@ pub fn run(args: NextArgs) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{}", e))?;
     let sort_by = args.sort.as_deref().map(SortSpec::parse);
 
-    let tickets = db.query_unblocked(&branch, args.all_branches, milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let mut tickets = db.query_unblocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    dedup_by_branch(&mut tickets, &branch);
 
     if tickets.is_empty() {
         let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
-        let branch_info = if args.all_branches { "any branch" } else { &branch };
-        println!("No unblocked tickets{scope} on {}.", branch_info);
+        println!("No unblocked tickets{scope}.");
         return Ok(());
     }
 
+    let other_count = tickets.iter().filter(|t| t.branch != branch).count();
+
     let mut table = Table::new();
     table.load_preset(UTF8_BORDERS_ONLY);
-    let mut header = vec![
+    table.set_header(vec![
         Cell::new("SLUG").fg(Color::Cyan),
         Cell::new("STATUS").fg(Color::Cyan),
         Cell::new("TITLE").fg(Color::Cyan),
         Cell::new("BLOCKED BY").fg(Color::Cyan),
-    ];
-    if args.all_branches {
-        header.push(Cell::new("BRANCH").fg(Color::Cyan));
-    }
-    table.set_header(header);
+        Cell::new("BRANCH").fg(Color::Cyan),
+    ]);
 
     for t in &tickets {
         let blocked_by = if t.depends_on.is_empty() {
@@ -76,25 +71,37 @@ pub fn run(args: NextArgs) -> Result<()> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let mut row = vec![
+        let branch_cell = if t.branch == branch {
+            Cell::new(&t.branch)
+        } else {
+            Cell::new(format!("{} ⬡", t.branch)).fg(Color::Yellow)
+        };
+        table.add_row(vec![
             Cell::new(id_cell(t)),
             Cell::new(status_colored(&t.status)),
             Cell::new(&t.title),
             Cell::new(blocked_by.dimmed()),
-        ];
-        if args.all_branches {
-            row.push(Cell::new(&t.branch));
-        }
-        table.add_row(row);
+            branch_cell,
+        ]);
     }
 
     println!("{table}");
-    let branch_label = if args.all_branches { "all branches" } else { &branch };
-    println!(
-        "  {} unblocked ticket{} on {}",
-        tickets.len(),
-        if tickets.len() == 1 { "" } else { "s" },
-        branch_label.cyan()
-    );
+    let on_current = tickets.len() - other_count;
+    if other_count > 0 {
+        println!(
+            "  {} unblocked ticket{} on {}, {} from other branches",
+            on_current,
+            if on_current == 1 { "" } else { "s" },
+            branch.cyan(),
+            other_count,
+        );
+    } else {
+        println!(
+            "  {} unblocked ticket{} on {}",
+            tickets.len(),
+            if tickets.len() == 1 { "" } else { "s" },
+            branch.cyan()
+        );
+    }
     Ok(())
 }
