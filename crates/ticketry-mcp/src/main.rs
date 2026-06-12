@@ -2,7 +2,8 @@
 ///
 /// Tools exposed:
 ///   list_tickets, get_ticket, create_ticket, set_status, get_status, delete_ticket,
-///   list_milestones, create_milestone, promote_ticket, demote_ticket, sync
+///   list_milestones, create_milestone, promote, demote,
+///   next, blocked, index, search, board
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -412,7 +413,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             Ok(json!({ "id": ticket.id, "slug": ticket.slug, "status": ticket.status }))
         }
 
-        "promote_ticket" => {
+        "promote" => {
             let id = args["id"].as_str().unwrap_or("");
             let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
             let statuses = &server.config.statuses.list;
@@ -442,7 +443,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             Ok(json!({ "id": id, "status": new_status, "auto_closed": auto_closed }))
         }
 
-        "demote_ticket" => {
+        "demote" => {
             let id = args["id"].as_str().unwrap_or("");
             let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
             let statuses = &server.config.statuses.list;
@@ -460,7 +461,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             Ok(json!({ "id": id, "status": new_status }))
         }
 
-        "list_unblocked" => {
+        "next" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
             let tickets = server.db.query_unblocked(milestone_id.as_deref(), &[], None)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
@@ -470,7 +471,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             }))
         }
 
-        "list_blocked" => {
+        "blocked" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
             let tickets = server.db.query_blocked(milestone_id.as_deref(), &[], None)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
@@ -480,13 +481,61 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             }))
         }
 
-        "sync" => {
+        "index" => {
             let branches = git::list_local_branches(&server.repo_root)?;
             let mut count = 0;
             for b in &branches {
                 count += server.db.reindex_branch(&server.repo_root, b)?;
             }
             Ok(json!({ "indexed": count, "branches": branches.len() }))
+        }
+
+        "search" => {
+            let query = args["query"].as_str().unwrap_or("");
+            let filter = TicketFilter {
+                search_query: Some(query.to_string()),
+                ..Default::default()
+            };
+            let mut tickets = server.db.query_tickets(&filter)?;
+            // Dedup: prefer current branch
+            tickets.sort_by(|a, b| {
+                let a_cur = if a.branch == branch { 0 } else { 1 };
+                let b_cur = if b.branch == branch { 0 } else { 1 };
+                a_cur.cmp(&b_cur).then_with(|| a.slug.cmp(&b.slug))
+            });
+            tickets.dedup_by(|a, b| a.id == b.id);
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
+            let divergent_ids = server.db.find_divergent_ticket_ids()?;
+            let other_count = tickets.iter().filter(|t| t.branch != branch).count();
+            Ok(json!({
+                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
+                "on_current_branch": tickets.len() - other_count,
+                "from_other_branches": other_count
+            }))
+        }
+
+        "board" => {
+            let filter = TicketFilter {
+                branch: Some(branch.to_string()),
+                milestone_id: args["milestone"].as_str().map(str::to_string),
+                is_milestone: Some(false),
+                ..Default::default()
+            };
+            let all = server.db.query_tickets(&filter)?;
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
+            let divergent_ids = server.db.find_divergent_ticket_ids()?;
+            let mut columns: serde_json::Map<String, Value> = serde_json::Map::new();
+            for status in &server.config.statuses.list {
+                if status == "archived" && !args["include_archived"].as_bool().unwrap_or(false) {
+                    continue;
+                }
+                let col: Vec<_> = all.iter()
+                    .filter(|t| &t.status == status)
+                    .map(|t| ticket_summary(t, &cycle_ids, &divergent_ids))
+                    .collect();
+                columns.insert(status.clone(), json!(col));
+            }
+            Ok(json!({"columns": columns}))
         }
 
         other => anyhow::bail!("Unknown tool: {other}"),
@@ -667,7 +716,7 @@ fn tools_manifest() -> Value {
             }
         },
         {
-            "name": "promote_ticket",
+            "name": "promote",
             "description": "Advance a ticket to the next status in the configured pipeline.",
             "inputSchema": {
                 "type": "object",
@@ -676,7 +725,7 @@ fn tools_manifest() -> Value {
             }
         },
         {
-            "name": "demote_ticket",
+            "name": "demote",
             "description": "Move a ticket back to the previous status in the configured pipeline.",
             "inputSchema": {
                 "type": "object",
@@ -685,7 +734,7 @@ fn tools_manifest() -> Value {
             }
         },
         {
-            "name": "list_unblocked",
+            "name": "next",
             "description": "Show tickets with no unfinished dependencies.",
             "inputSchema": {
                 "type": "object",
@@ -695,7 +744,7 @@ fn tools_manifest() -> Value {
             }
         },
         {
-            "name": "list_blocked",
+            "name": "blocked",
             "description": "Show tickets waiting on dependencies.",
             "inputSchema": {
                 "type": "object",
@@ -705,9 +754,31 @@ fn tools_manifest() -> Value {
             }
         },
         {
-            "name": "sync",
+            "name": "index",
             "description": "Re-index all branches into the database.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "search",
+            "description": "Search tickets by title and description.",
+            "inputSchema": {
+                "type": "object",
+                "required": ["query"],
+                "properties": {
+                    "query": { "type": "string", "description": "Search term (matched against title and description)" }
+                }
+            }
+        },
+        {
+            "name": "board",
+            "description": "Show kanban board grouped by status.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "milestone": { "type": "string", "description": "Filter by milestone (slug or UUID)" },
+                    "include_archived": { "type": "boolean", "description": "Include archived tickets" }
+                }
+            }
         }
     ])
 }
