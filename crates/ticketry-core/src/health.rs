@@ -51,6 +51,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_gitignore(&mut issues, repo_root);
     check_status_conflicts(&mut issues, db, branch);
     check_depends_on_slugs(&mut issues, db, branch);
+    check_reserved_extra_fields(&mut issues, db, branch);
     issues
 }
 
@@ -202,6 +203,54 @@ fn check_depends_on_slugs(issues: &mut Vec<HealthIssue>, db: &Database, branch: 
             report.trim_end()
         ),
         true,
+    ));
+}
+
+/// YAML frontmatter field names that are inferred by ticketry (e.g. branch
+/// comes from git, author from commit history). Putting these in YAML is
+/// misleading since the value will be ignored in favor of the inferred one.
+const RESERVED_EXTRA_FIELDS: &[&str] = &["branch", "author"];
+
+/// Warn when tickets have YAML frontmatter fields whose names collide with
+/// values that ticketry infers from context (git branch, commit author, etc.).
+/// These fields end up in `extra` but are never used — ticketry always uses
+/// the inferred value instead.
+fn check_reserved_extra_fields(issues: &mut Vec<HealthIssue>, db: &Database, branch: &str) {
+    let tickets = match db.query_tickets(&crate::TicketFilter {
+        branch: Some(branch.to_string()),
+        ..Default::default()
+    }) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+
+    let mut violations: Vec<(String, String)> = Vec::new();
+    for t in &tickets {
+        for field in RESERVED_EXTRA_FIELDS {
+            if t.extra.contains_key(*field) {
+                violations.push((t.slug.clone(), field.to_string()));
+            }
+        }
+    }
+
+    if violations.is_empty() {
+        return;
+    }
+
+    let mut report = String::new();
+    for (slug, field) in &violations {
+        report.push_str(&format!("  {slug}: '{field}' is inferred, remove from YAML\n"));
+    }
+
+    issues.push(HealthIssue::warn(
+        "RESERVED_EXTRA_FIELD",
+        format!("{} ticket(s) have reserved field names in YAML frontmatter", violations.len()),
+        format!(
+            "These field names are inferred by ticketry from context and should not \
+             appear in YAML frontmatter. The YAML value is ignored.\n\n{}\n             Remove these fields manually from the ticket files.",
+            report.trim_end()
+        ),
+        false, // not auto-fixable — user must decide to remove
     ));
 }
 
