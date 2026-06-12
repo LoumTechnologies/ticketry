@@ -206,6 +206,20 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         }
     }
 
+    // Per-branch count of ticket-matched commits not yet merged to the
+    // mainline. Computed up-front so the in-graph branch labels and the
+    // bottom summary share the same numbers.
+    let mut unmerged: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (c, is_match) in &commits_with_gaps {
+        let effective = *is_match && !(args.no_merges && c.is_merge);
+        if !effective || c.is_merge || c.merged {
+            continue;
+        }
+        for branch in branch_refs(&c.refs, &main_branch) {
+            *unmerged.entry(branch.to_string()).or_insert(0) += 1;
+        }
+    }
+
     let mut gap_graph = String::new();
     let mut gap_count: usize = 0;
     let mut seen_first_match = false;
@@ -251,14 +265,42 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 c.short_hash.red().bold()
             };
 
-            // Print: graph  hash (refs)  author  [slugs]  subject
+            // Branch-tip label on its own line above the commit. Carries the
+            // branch name (and, for unmerged branches, the not-yet-merged
+            // count) so long ref names don't push the data columns around.
             let padded = pad_graph(&side_lane(&c.graph, c.merged), graph_width);
+            let names = branch_refs(&c.refs, &main_branch);
+            if !names.is_empty() {
+                let joined = names.join(", ");
+                // Merged branches keep the `*` for graph neatness; unmerged
+                // branches blank it so there's breathing room above the tip.
+                let label_graph = if c.merged {
+                    padded.clone()
+                } else {
+                    padded.replace('*', " ")
+                };
+                let branch_color: fn(colored::ColoredString) -> colored::ColoredString =
+                    if c.merged { |s| s.green().bold() } else { |s| s.red().bold() };
+                let text = if c.merged {
+                    format!("({} {})", "branch".dimmed(), branch_color(joined.into()))
+                } else {
+                    let count: usize = names.iter().map(|b| unmerged.get(*b).copied().unwrap_or(0)).sum();
+                    format!(
+                        "({} {}{})",
+                        "branch".dimmed(),
+                        branch_color(joined.into()),
+                        format!(
+                            "; {count} commit{} not yet merged to {main_branch}",
+                            if count == 1 { "" } else { "s" },
+                        ).dimmed(),
+                    )
+                };
+                println!("{} {}", colorize_graph(&label_graph, c.merged), text);
+            }
+
+            // Print: graph  hash  author  [slugs]  subject
             let colored = colorize_graph(&padded, c.merged);
             print!("{} {}", colored, hash_color);
-            if !c.refs.is_empty() {
-                let refs_display = decorate_refs(&c.refs, c.merged);
-                print!(" ({})", refs_display);
-            }
             // Author column (left-aligned, fixed width)
             print!("  {:author_width$}", c.author.dimmed(), author_width = author_col_width);
             // Slug annotation column
@@ -292,24 +334,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     println!("{}", sep.dimmed());
     println!("  {} matching commit(s).", match_count);
 
-    // Summarise unmerged branches: only count ticket-matched commits that
-    // are NOT marked as merged (red hashes) and have a non-main branch ref.
-    let mut unmerged: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    for (c, is_match) in &commits_with_gaps {
-        let effective = *is_match && !(args.no_merges && c.is_merge);
-        if !effective || c.is_merge || c.merged {
-            continue;
-        }
-        for part in c.refs.split(", ") {
-            let branch = part.trim().trim_start_matches("HEAD -> ");
-            if branch.is_empty() || branch == main_branch
-                || branch.starts_with("origin/") || branch.starts_with("tag: ")
-            {
-                continue;
-            }
-            *unmerged.entry(branch.to_string()).or_insert(0) += 1;
-        }
-    }
+    // Summarise unmerged branches (same numbers as the in-graph labels).
     for (branch, count) in &unmerged {
         println!(
             "  {} on {} ({})",
@@ -348,27 +373,19 @@ fn colorize_graph(graph: &str, merged: bool) -> String {
     result
 }
 
-/// Format refs like git's `--decorate`: color by merge status.
-fn decorate_refs(refs: &str, merged: bool) -> String {
-    if refs.is_empty() {
-        return String::new();
-    }
-    let branch_color: fn(colored::ColoredString) -> colored::ColoredString =
-        if merged { |s| s.green() } else { |s| s.red() };
-    let parts: Vec<String> = refs
-        .split(", ")
-        .map(|r| {
-            if r.starts_with("HEAD -> ") {
-                let target = r.strip_prefix("HEAD -> ").unwrap_or("");
-                format!("{} -> {}", "HEAD".cyan().bold(), branch_color(target.bold()))
-            } else if r.starts_with("tag: ") {
-                format!("{}: {}", "tag".yellow(), r.strip_prefix("tag: ").unwrap_or("").yellow())
-            } else {
-                branch_color(r.bold()).to_string()
-            }
+/// Extract displayable local branch names from a commit's ref string,
+/// skipping the mainline, remote-tracking refs, tags, and the bare HEAD
+/// marker. Used to label branch tips in the graph.
+fn branch_refs<'a>(refs: &'a str, main_branch: &str) -> Vec<&'a str> {
+    refs.split(", ")
+        .map(|p| p.trim().trim_start_matches("HEAD -> "))
+        .filter(|b| {
+            !b.is_empty()
+                && *b != main_branch
+                && !b.starts_with("origin/")
+                && !b.starts_with("tag: ")
         })
-        .collect();
-    parts.join(", ")
+        .collect()
 }
 
 /// Highlight known ticket slugs within a subject line using ANSI colour.
