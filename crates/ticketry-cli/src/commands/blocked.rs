@@ -2,6 +2,7 @@ use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
 use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
+use ticketry_core::db::{ExtraFilter, SortSpec};
 
 use super::list::{id_cell, status_colored};
 
@@ -10,6 +11,14 @@ pub struct BlockedArgs {
     /// Filter by milestone (slug or UUID)
     #[arg(short, long)]
     pub milestone: Option<String>,
+
+    /// Filter by extra YAML fields (e.g. -e "effort<=3" -e "priority=p0")
+    #[arg(short = 'e', long = "extra")]
+    pub extra: Vec<String>,
+
+    /// Sort by an extra YAML field (prefix with - for descending, e.g. --sort priority or --sort -effort)
+    #[arg(short = 'S', long = "sort")]
+    pub sort: Option<String>,
 
     /// Show tickets across all branches
     #[arg(long)]
@@ -28,7 +37,13 @@ pub fn run(args: BlockedArgs) -> Result<()> {
         None
     };
 
-    let tickets = db.query_blocked(&branch, milestone_id.as_deref())?;
+    let extra_filters: Vec<ExtraFilter> = args.extra.iter()
+        .map(|e| ExtraFilter::parse(e))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("{}", e))?;
+    let sort_extra = args.sort.as_deref().map(SortSpec::parse);
+
+    let tickets = db.query_blocked(&branch, milestone_id.as_deref(), &extra_filters, sort_extra.as_ref())?;
 
     if tickets.is_empty() {
         let scope = if milestone_id.is_some() { " in that milestone" } else { "" };

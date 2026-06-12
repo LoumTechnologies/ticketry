@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use tracing::info;
 
 use crate::{
-    error::Result,
+    error::{Error, Result},
     ticket::{AcItem, Priority, Ticket},
 };
 
@@ -15,6 +15,92 @@ use crate::parser;
 
 pub struct Database {
     conn: Connection,
+}
+
+/// Comparison operator for extra field filters.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExtraOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+/// A filter on an arbitrary YAML frontmatter field (stored as JSON in `extra_json`).
+#[derive(Debug, Clone)]
+pub struct ExtraFilter {
+    /// Dot-separated path into the JSON (e.g. "effort", "meta.priority").
+    pub key: String,
+    pub op: ExtraOp,
+    pub value: String,
+}
+
+/// Sort specification for an extra field.
+#[derive(Debug, Clone)]
+pub struct SortSpec {
+    pub key: String,
+    pub desc: bool,
+}
+
+impl ExtraFilter {
+    /// Parse a filter expression like `"effort<=3"`, `"priority=p0"`, `"count>5"`.
+    pub fn parse(expr: &str) -> Result<Self> {
+        let (key, op, value) = if let Some(pos) = expr.find("<=") {
+            (&expr[..pos], ExtraOp::Le, &expr[pos+2..])
+        } else if let Some(pos) = expr.find(">=") {
+            (&expr[..pos], ExtraOp::Ge, &expr[pos+2..])
+        } else if let Some(pos) = expr.find("!=") {
+            (&expr[..pos], ExtraOp::Ne, &expr[pos+2..])
+        } else if let Some(pos) = expr.find("<>") {
+            (&expr[..pos], ExtraOp::Ne, &expr[pos+2..])
+        } else if let Some(pos) = expr.find('<') {
+            (&expr[..pos], ExtraOp::Lt, &expr[pos+1..])
+        } else if let Some(pos) = expr.find('>') {
+            (&expr[..pos], ExtraOp::Gt, &expr[pos+1..])
+        } else if let Some(pos) = expr.find('=') {
+            (&expr[..pos], ExtraOp::Eq, &expr[pos+1..])
+        } else {
+            return Err(Error::Parse(format!(
+                "Invalid extra filter '{}': expected key=value, key<=value, etc.", expr
+            )));
+        };
+        if key.is_empty() || value.is_empty() {
+            return Err(Error::Parse(format!(
+                "Invalid extra filter '{}': key and value must not be empty", expr
+            )));
+        }
+        Ok(ExtraFilter { key: key.to_string(), op, value: value.to_string() })
+    }
+
+    /// Build the SQL expression for this filter (e.g. `json_extract(extra_json, '$.effort') <= 3`).
+    /// Returns the SQL fragment and the parameter value.
+    pub fn to_sql(&self, param_idx: usize) -> (String, Value) {
+        let json_path = format!("$.{}", self.key);
+        let extract = format!("json_extract(t.extra_json, '{}')", json_path);
+        let param = format!("?{}", param_idx);
+        let sql = match &self.op {
+            ExtraOp::Eq => format!("{} = {}", extract, param),
+            ExtraOp::Ne => format!("{} != {} OR {} IS NULL", extract, param, extract),
+            ExtraOp::Lt => format!("CAST({} AS REAL) < CAST({} AS REAL)", extract, param),
+            ExtraOp::Le => format!("CAST({} AS REAL) <= CAST({} AS REAL)", extract, param),
+            ExtraOp::Gt => format!("CAST({} AS REAL) > CAST({} AS REAL)", extract, param),
+            ExtraOp::Ge => format!("CAST({} AS REAL) >= CAST({} AS REAL)", extract, param),
+        };
+        (sql, Value::Text(self.value.clone()))
+    }
+}
+
+impl SortSpec {
+    /// Parse a sort expression like `"priority"` or `"-effort"` (descending).
+    pub fn parse(expr: &str) -> Self {
+        if let Some(key) = expr.strip_prefix('-') {
+            SortSpec { key: key.to_string(), desc: true }
+        } else {
+            SortSpec { key: expr.to_string(), desc: false }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -29,6 +115,10 @@ pub struct TicketFilter {
     pub is_milestone: Option<bool>,
     /// Substring match against title and description (case-insensitive).
     pub search_query: Option<String>,
+    /// Filters on arbitrary YAML frontmatter fields.
+    pub extra_filters: Vec<ExtraFilter>,
+    /// Sort by an arbitrary extra field (e.g. "priority" or "-effort").
+    pub sort_extra: Option<SortSpec>,
 }
 
 impl Database {
@@ -117,6 +207,8 @@ impl Database {
         self.add_column_if_missing("tickets", "final_summary", "TEXT")?;
         // Migrate for slug column (added for UUID/slug scheme).
         self.add_column_if_missing("tickets", "slug", "TEXT")?;
+        // Migrate for extra_json column (arbitrary YAML frontmatter fields).
+        self.add_column_if_missing("tickets", "extra_json", "TEXT")?;
         Ok(())
     }
 
@@ -137,11 +229,16 @@ impl Database {
     }
 
     pub fn upsert_ticket(&self, ticket: &Ticket) -> Result<()> {
+        let extra_json = if ticket.extra.is_empty() {
+            None
+        } else {
+            Some(serde_json::to_string(&ticket.extra)?)
+        };
         self.conn.execute(
             "INSERT OR REPLACE INTO tickets
              (id, slug, branch, status, parent_id, is_milestone, title, description,
-              assignee, priority, created_at, updated_at, path, plan, final_summary)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)",
+              assignee, priority, created_at, updated_at, path, plan, final_summary, extra_json)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
             params![
                 ticket.id,
                 ticket.slug,
@@ -158,6 +255,7 @@ impl Database {
                 ticket.path.to_string_lossy().as_ref(),
                 ticket.plan,
                 ticket.final_summary,
+                extra_json,
             ],
         )?;
 
@@ -352,17 +450,35 @@ impl Database {
             ));
         }
 
+        // Extra field filters.
+        for ef in &filter.extra_filters {
+            let (sql_frag, val) = ef.to_sql(params.len() + 1);
+            wheres.push(sql_frag);
+            params.push(val);
+        }
+
         let where_clause = if wheres.is_empty() {
             "1=1".to_string()
         } else {
             wheres.join(" AND ")
         };
 
+        // Build ORDER BY clause.
+        let order_by = if let Some(ref sort) = filter.sort_extra {
+            let dir = if sort.desc { "DESC" } else { "ASC" };
+            format!(
+                "json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC",
+                sort.key, dir
+            )
+        } else {
+            "t.id".to_string()
+        };
+
         let sql = format!(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    t.plan, t.final_summary,
+                    t.plan, t.final_summary, t.extra_json,
                     GROUP_CONCAT(DISTINCT tl.label)         AS labels,
                     GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
@@ -372,7 +488,7 @@ impl Database {
              LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
              WHERE {where_clause}
              GROUP BY t.id, t.branch
-             ORDER BY t.id"
+             ORDER BY {order_by}"
         );
 
         let mut stmt = self.conn.prepare(&sql)?;
@@ -387,9 +503,10 @@ impl Database {
             let plan: Option<String> = row.get(13)?;
             let final_summary: Option<String> = row.get(14)?;
 
-            let labels_str: Option<String> = row.get(15)?;
-            let ms_str: Option<String> = row.get(16)?;
-            let dep_str: Option<String> = row.get(17)?;
+            let extra_json_str: Option<String> = row.get(15)?;
+            let labels_str: Option<String> = row.get(16)?;
+            let ms_str: Option<String> = row.get(17)?;
+            let dep_str: Option<String> = row.get(18)?;
 
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
@@ -427,8 +544,10 @@ impl Database {
                 acceptance_criteria: vec![],
                 notes: vec![],
                 references: vec![],
-                // Not available from DB rows; populated when reading from disk.
-                extra: HashMap::new(),
+                extra: extra_json_str
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default(),
             })
         })?;
 
@@ -863,12 +982,14 @@ impl Database {
         &self,
         branch: &str,
         milestone_id: Option<&str>,
+        extra_filters: &[ExtraFilter],
+        sort_extra: Option<&SortSpec>,
     ) -> Result<Vec<Ticket>> {
         let mut sql = String::from(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    t.plan, t.final_summary,
+                    t.plan, t.final_summary, t.extra_json,
                     GROUP_CONCAT(DISTINCT tl.label)         AS labels,
                     GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td2.depends_on_id) AS dep_ids
@@ -897,7 +1018,21 @@ impl Database {
             params_vec.push(Value::Text(ms_id.to_string()));
         }
 
-        sql.push_str(" GROUP BY t.id, t.branch ORDER BY t.slug");
+        // Extra field filters.
+        for ef in extra_filters {
+            let (sql_frag, val) = ef.to_sql(params_vec.len() + 1);
+            sql.push_str(&format!(" AND {}", sql_frag));
+            params_vec.push(val);
+        }
+
+        // Order by.
+        let order = if let Some(sort) = sort_extra {
+            let dir = if sort.desc { "DESC" } else { "ASC" };
+            format!("json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC", sort.key, dir)
+        } else {
+            "t.slug".to_string()
+        };
+        sql.push_str(&format!(" GROUP BY t.id, t.branch ORDER BY {}", order));
 
         self.query_tickets_raw(&sql, &params_vec)
     }
@@ -908,12 +1043,14 @@ impl Database {
         &self,
         branch: &str,
         milestone_id: Option<&str>,
+        extra_filters: &[ExtraFilter],
+        sort_extra: Option<&SortSpec>,
     ) -> Result<Vec<Ticket>> {
         let mut sql = String::from(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    t.plan, t.final_summary,
+                    t.plan, t.final_summary, t.extra_json,
                     GROUP_CONCAT(DISTINCT tl.label)         AS labels,
                     GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
@@ -944,7 +1081,21 @@ impl Database {
             params_vec.push(Value::Text(ms_id.to_string()));
         }
 
-        sql.push_str(" GROUP BY t.id, t.branch ORDER BY t.slug");
+        // Extra field filters.
+        for ef in extra_filters {
+            let (sql_frag, val) = ef.to_sql(params_vec.len() + 1);
+            sql.push_str(&format!(" AND {}", sql_frag));
+            params_vec.push(val);
+        }
+
+        // Order by.
+        let order = if let Some(sort) = sort_extra {
+            let dir = if sort.desc { "DESC" } else { "ASC" };
+            format!("json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC", sort.key, dir)
+        } else {
+            "t.slug".to_string()
+        };
+        sql.push_str(&format!(" GROUP BY t.id, t.branch ORDER BY {}", order));
 
         self.query_tickets_raw(&sql, &params_vec)
     }
@@ -961,9 +1112,10 @@ impl Database {
             let path_str: String = row.get(12)?;
             let plan: Option<String> = row.get(13)?;
             let final_summary: Option<String> = row.get(14)?;
-            let labels_str: Option<String> = row.get(15)?;
-            let ms_str: Option<String> = row.get(16)?;
-            let dep_str: Option<String> = row.get(17)?;
+            let extra_json_str: Option<String> = row.get(15)?;
+            let labels_str: Option<String> = row.get(16)?;
+            let ms_str: Option<String> = row.get(17)?;
+            let dep_str: Option<String> = row.get(18)?;
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
                 .unwrap_or_else(|_| chrono::Utc::now());
@@ -992,8 +1144,10 @@ impl Database {
                 acceptance_criteria: vec![],
                 notes: vec![],
                 references: vec![],
-                // Not available from DB rows; populated when reading from disk.
-                extra: HashMap::new(),
+                extra: extra_json_str
+                    .as_deref()
+                    .and_then(|s| serde_json::from_str(s).ok())
+                    .unwrap_or_default(),
             })
         })?;
         let mut tickets = vec![];

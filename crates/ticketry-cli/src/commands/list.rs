@@ -2,6 +2,7 @@ use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
 use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
+use ticketry_core::db::{ExtraFilter, SortSpec};
 use ticketry_core::TicketFilter;
 
 #[derive(Args)]
@@ -21,6 +22,14 @@ pub struct ListArgs {
     /// Filter by label
     #[arg(short, long)]
     pub label: Option<String>,
+
+    /// Filter by extra YAML fields (e.g. -e "effort<=3" -e "priority=p0")
+    #[arg(short = 'e', long = "extra")]
+    pub extra: Vec<String>,
+
+    /// Sort by an extra YAML field (prefix with - for descending, e.g. --sort priority or --sort -effort)
+    #[arg(short = 'S', long = "sort")]
+    pub sort: Option<String>,
 
     /// Show only milestones
     #[arg(long)]
@@ -56,6 +65,12 @@ pub fn run(args: ListArgs) -> Result<()> {
         None
     };
 
+    let extra_filters: Vec<ExtraFilter> = args.extra.iter()
+        .map(|e| ExtraFilter::parse(e))
+        .collect::<std::result::Result<Vec<_>, _>>()
+        .map_err(|e| anyhow::anyhow!("{}", e))?;
+    let sort_extra = args.sort.as_deref().map(SortSpec::parse);
+
     let filter = TicketFilter {
         branch: Some(branch.clone()),
         all_branches: args.all_branches,
@@ -64,6 +79,8 @@ pub fn run(args: ListArgs) -> Result<()> {
         milestone_id,
         label: args.label,
         is_milestone,
+        extra_filters,
+        sort_extra,
         ..Default::default()
     };
 
