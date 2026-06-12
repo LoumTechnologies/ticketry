@@ -176,6 +176,30 @@ Default status for new tickets: **{default_status}**
 A ticket joins a milestone by listing the milestone's ID in its `milestones`
 frontmatter array. One ticket can belong to multiple milestones simultaneously.
 
+### Dependency tracking
+
+The `depends_on` frontmatter field lists tickets that must be `done` before this
+ticket is unblocked. References can use either **slugs** or **UUIDs**:
+
+```yaml
+depends_on:
+  - "task-2"           # slug — resolved to UUID automatically on reindex
+  - "a1b2c3d4-..."     # UUID — canonical, conflict-free
+```
+
+**Auto-normalization**: during `ticketry index`, any slug-based `depends_on`
+entries that resolve to a **unique** ticket are automatically rewritten to UUIDs
+in the YAML frontmatter. If a slug is ambiguous (multiple tickets share it), the
+slug is preserved and the dependency is resolved at query time.
+
+Query unblocked work:
+
+```sh
+ticketry next                                    # tickets with no pending dependencies
+ticketry blocked                                 # tickets waiting on something else
+ticketry next --milestone milestone-1        # unblocked within a milestone
+```
+
 ### Workflow examples
 
 ```
