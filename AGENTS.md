@@ -1,8 +1,8 @@
 ## Ticketry — ticket management
 
 Tickets are Markdown files with YAML frontmatter, committed to git
-(default: `work/`). A SQLite index (`.ticketry/index.db`, never
-committed) enables fast queries across branches.
+(default: `work/`). A SQLite index (`.ticketry/index.db`,
+never committed) enables fast queries across branches.
 
 ### Core commands
 
@@ -26,7 +26,7 @@ and `query` for search. Use the MCP `describe` helper to inspect parameters.
 ### Key concepts
 
 - **IDs are UUIDs** (canonical), **slugs are labels** (`task-42`). Use either.
-- **Status lifecycle**: draft → todo → in-progress → done → archived.
+- **Status lifecycle**: draft, todo, in-progress, done, blocked, archived.
 - **Dependencies**: `ticketry new --depends-on <slug>`. `ticketry list next`
   shows unblocked work, `ticketry list blocked` shows waiting work.
 - **Milestones**: `ticketry milestone new "title"`, then
@@ -34,3 +34,5 @@ and `query` for search. Use the MCP `describe` helper to inspect parameters.
 - **Custom fields**: any YAML frontmatter fields survive round-trips.
   Filter with `-f key=value`, sort with `-S key`.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
+
+[//]: # (END TICKETRY DESCRIPTION)
