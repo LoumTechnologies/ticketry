@@ -353,7 +353,8 @@ pub fn find_commits_with_gaps(
     Ok(all_commits
         .into_iter()
         .map(|c| {
-            let is_match = matching.contains(&c.hash);
+            // Always show merge commits to preserve branch topology
+            let is_match = c.is_merge || matching.contains(&c.hash);
             (c, is_match)
         })
         .collect())
@@ -370,6 +371,8 @@ pub struct CommitInfo {
     pub author: String,
     pub date: String,
     pub refs: String,
+    /// Whether this is a merge commit (has more than one parent).
+    pub is_merge: bool,
     pub subject: String,
     /// Full commit message (subject + body), used for detecting
     /// slugs/UUIDs that matched outside the visible subject line.
@@ -388,7 +391,7 @@ fn get_all_commit_info(
         "log",
         "--graph",
         "--all",
-        "--format=--COMMIT--%x00%H%x00%h%x00%an%x00%aI%x00%d%x00%s%x00%B%x00",
+        "--format=--COMMIT--%x00%H%x00%h%x00%an%x00%aI%x00%d%x00%P%x00%s%x00%B%x00",
     ]);
 
     if let Some(n) = max_count {
@@ -414,8 +417,8 @@ fn get_all_commit_info(
 
         // Data part starts with \0; strip it
         let data = data_part.strip_prefix('\0').unwrap_or(data_part);
-        let fields: Vec<&str> = data.splitn(7, '\0').collect();
-        if fields.len() < 6 {
+        let fields: Vec<&str> = data.splitn(8, '\0').collect();
+        if fields.len() < 7 {
             continue;
         }
 
@@ -428,6 +431,10 @@ fn get_all_commit_info(
             .to_string();
         let refs = refs.strip_prefix(", ").unwrap_or(&refs).to_string();
 
+        // Detect merge: %P contains space if there are multiple parents
+        let parents = fields[5];
+        let is_merge = parents.contains(' ');
+
         results.push(CommitInfo {
             graph: graph_part.to_string(),
             hash: fields[0].to_string(),
@@ -435,8 +442,9 @@ fn get_all_commit_info(
             author: fields[2].to_string(),
             date: fields[3].to_string(),
             refs,
-            subject: fields[5].to_string(),
-            body: fields.get(6).map(|s| s.to_string()).unwrap_or_default(),
+            is_merge,
+            subject: fields[6].to_string(),
+            body: fields.get(7).map(|s| s.to_string()).unwrap_or_default(),
         });
     }
 

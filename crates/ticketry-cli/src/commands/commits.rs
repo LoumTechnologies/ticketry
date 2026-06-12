@@ -11,6 +11,10 @@ pub struct CommitsArgs {
     #[arg(short, long)]
     pub branch: Option<String>,
 
+    /// Mainline branch for graph context (default: auto-detect master or main)
+    #[arg(short = 'M', long)]
+    pub main_branch: Option<String>,
+
     /// Maximum number of commits to show
     #[arg(short = 'n', long)]
     pub max_count: Option<usize>,
@@ -23,6 +27,19 @@ pub struct CommitsArgs {
 pub fn run(args: CommitsArgs) -> Result<()> {
     let (repo_root, _, db, current_branch) = super::open_db()?;
     let branch = args.branch.unwrap_or(current_branch);
+
+    // Detect mainline branch: explicit flag, or auto-detect master/main
+    let main_branch = args.main_branch.unwrap_or_else(|| {
+        let branches = ticketry_core::git::list_local_branches(&repo_root).unwrap_or_default();
+        if branches.iter().any(|b| b == "master") {
+            "master".to_string()
+        } else if branches.iter().any(|b| b == "main") {
+            "main".to_string()
+        } else {
+            // Fall back to current branch
+            branch.clone()
+        }
+    });
 
     // Resolve all tickets
     let mut tickets = Vec::new();
@@ -82,6 +99,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             tickets.len().to_string().bold()
         );
     }
+    // Show main branch label
+    println!("  {} {}", "on".dimmed(), main_branch.green().bold());
     if !all_descendants.is_empty() {
         let mut desc_slugs: Vec<String> = Vec::new();
         for id in &all_descendants {
@@ -90,14 +109,11 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
         }
         desc_slugs.sort();
-        println!();
         println!(
             "  {} {}",
             "Including descendants:".dimmed(),
             desc_slugs.join(", ")
         );
-    } else {
-        println!();
     }
     println!("{}", sep.dimmed());
 
@@ -150,10 +166,15 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             gap_graph.clear();
             seen_first_match = true;
 
-            // Determine which slugs need annotating (matched but not visible in subject)
-            let needed = slugs_not_visible_in_subject(
-                &c.subject, &c.body, &slug_uuid_pairs,
-            );
+            // Determine which slugs need annotating (matched but not visible in subject).
+            // Merge commits are structural — skip slug annotation for cleaner display.
+            let needed = if c.is_merge {
+                Vec::new()
+            } else {
+                slugs_not_visible_in_subject(
+                    &c.subject, &c.body, &slug_uuid_pairs,
+                )
+            };
 
             // Highlight slugs visible in the subject
             let highlighted_subject = highlight_slugs(&c.subject, &slug_uuid_pairs);
