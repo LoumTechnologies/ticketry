@@ -30,8 +30,8 @@ transport is available — they cover the same surface.
 | `ticketry milestones` | `list_milestones` | List all milestones |
 | `ticketry milestone <title>` | `create_milestone` | Create a milestone |
 | `ticketry index` | `index` | Re-index all branches |
-| `ticketry next [-e KEY=VALUE] [-S KEY]` | `list_unblocked` | Show tickets with no unfinished dependencies |
-| `ticketry blocked [-e KEY=VALUE] [-S KEY]` | `list_blocked` | Show tickets waiting on dependencies |
+| `ticketry next [--all-branches] [-f KEY=VALUE] [-S KEY]` | `list_unblocked` | Show tickets with no unfinished dependencies |
+| `ticketry blocked [--all-branches] [-f KEY=VALUE] [-S KEY]` | `list_blocked` | Show tickets waiting on dependencies |
 
 ### Agent workflow
 
@@ -202,9 +202,10 @@ ticketry list --all-branches
 ticketry next
 ticketry blocked
 
-# Filter by custom YAML fields
-ticketry list -e "effort<=3" -S severity         # low-effort tickets, sorted by priority
-ticketry next -e "preferred-model=claude-sonnet"  # unblocked tickets for a specific AI model
+# Filter and sort by any field (core or custom)
+ticketry list -f "effort<=3" -S severity         # low-effort tickets, sorted by priority
+ticketry next -f "preferred-model=claude-sonnet"  # unblocked tickets for a specific AI model
+ticketry list --all-branches -f "status=in-progress"  # in-progress tickets across all branches
 ```
 
 ```
