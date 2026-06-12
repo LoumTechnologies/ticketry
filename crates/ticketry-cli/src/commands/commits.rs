@@ -242,12 +242,12 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     println!("{}", sep.dimmed());
     println!("  {} matching commit(s).", match_count);
 
-    // Summarise unmerged branches: ticket-matched non-merge commits with refs
-    // pointing to branches that aren't the main line.
+    // Summarise unmerged branches: only count ticket-matched commits that
+    // are NOT marked as merged (red hashes) and have a non-main branch ref.
     let mut unmerged: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
     for (c, is_match) in &commits_with_gaps {
         let effective = *is_match && !(args.no_merges && c.is_merge);
-        if !effective || c.is_merge {
+        if !effective || c.is_merge || c.merged {
             continue;
         }
         for part in c.refs.split(", ") {

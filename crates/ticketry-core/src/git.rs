@@ -351,9 +351,7 @@ pub fn find_commits_with_gaps(
     }
 
     // Tag merge commits as relevant only if ticket-matched commits
-    // appear on the side branch they created (i.e. they actually
-    // brought ticket work into the main line).
-    // all_commits is newest-first; side-branch commits follow their merge.
+    // appear on the side branch they created.
     let mut relevant_merges: std::collections::HashSet<String> = std::collections::HashSet::new();
     for i in 0..all_commits.len() {
         let c = &all_commits[i];
@@ -391,8 +389,12 @@ pub fn find_commits_with_gaps(
             let merged = if on_side_branch {
                 merge_active
             } else {
-                merge_active = false;
-                // Main-line commit. Still check if an unmerged branch points here.
+                // Main-line commit. Only clear merge-active if it's NOT a
+                // merge itself — the merge needs to stay active for the
+                // side-branch commits that follow it.
+                if !c.is_merge {
+                    merge_active = false;
+                }
                 !has_non_main_ref(&c.refs, &main_branch)
             };
             let is_match = is_relevant_merge || matching.contains(&c.hash);
