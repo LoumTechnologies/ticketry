@@ -8,3 +8,5 @@ updated_at: 2026-06-12T21:52:32.240667539Z
 ---
 
 We need to implement user authentication by end of sprint. I'm thinking OAuth2 with GitHub as the primary provider, plus email/password as fallback.
+
+OAuth2 is fine but let's not build email/password from scratch. Use a library like Lucia Auth or NextAuth. We don't have the security review bandwidth for custom auth.
