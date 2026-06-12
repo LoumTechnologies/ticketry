@@ -320,6 +320,9 @@ pub struct CommitInfo {
     pub date: String,
     pub refs: String,
     pub subject: String,
+    /// Full commit message (subject + body), used for detecting
+    /// slugs/UUIDs that matched outside the visible subject line.
+    pub body: String,
 }
 
 /// Get all commits in `git log --all` order with basic metadata.
@@ -328,10 +331,12 @@ fn get_all_commit_info(
     max_count: Option<usize>,
 ) -> Result<Vec<CommitInfo>> {
     let mut cmd = std::process::Command::new("git");
+    // Use --COMMIT-- as a stable prefix before each commit record.
+    // Fields within a record are null-delimited; the body (%B) may contain newlines.
     cmd.args([
         "log",
         "--all",
-        "--format=%H%x00%h%x00%an%x00%aI%x00%d%x00%s",
+        "--format=--COMMIT--%x00%H%x00%h%x00%an%x00%aI%x00%d%x00%s%x00%B%x00",
     ]);
 
     if let Some(n) = max_count {
@@ -343,11 +348,14 @@ fn get_all_commit_info(
     let text = String::from_utf8_lossy(&output.stdout);
 
     let mut results = Vec::new();
-    for line in text.lines() {
-        if line.is_empty() {
+    for commit_text in text.split("--COMMIT--") {
+        // First byte after --COMMIT-- is the null we prepended
+        let commit_text = commit_text.strip_prefix('\0').unwrap_or(commit_text).trim();
+        if commit_text.is_empty() {
             continue;
         }
-        let fields: Vec<&str> = line.split('\0').collect();
+        // Fields: hash, short, author, date, refs, subject, [body]
+        let fields: Vec<&str> = commit_text.splitn(7, '\0').collect();
         if fields.len() < 6 {
             continue;
         }
@@ -368,6 +376,7 @@ fn get_all_commit_info(
             date: fields[3].to_string(),
             refs,
             subject: fields[5].to_string(),
+            body: fields.get(6).map(|s| s.to_string()).unwrap_or_default(),
         });
     }
 

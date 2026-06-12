@@ -111,47 +111,59 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         return Ok(());
     }
 
-    // Build the set of all known slugs for multi-match detection
-    let all_slugs = collect_all_slugs(&tickets, &all_descendants, &db, &branch);
+    // Build list of (slug, UUID) pairs for all tickets and descendants
+    let mut slug_uuid_pairs: Vec<(String, String)> = tickets
+        .iter()
+        .map(|t| (t.slug.clone(), t.id.clone()))
+        .collect();
+    for id in &all_descendants {
+        if let Ok(t) = db.get_ticket(id, &branch) {
+            slug_uuid_pairs.push((t.slug, t.id));
+        }
+    }
+    slug_uuid_pairs.sort();
+    slug_uuid_pairs.dedup();
+
+    // Compute column width: longest slug, with padding for readability
+    let slug_col_width = slug_uuid_pairs
+        .iter()
+        .map(|(s, _)| s.len())
+        .max()
+        .unwrap_or(0)
+        .max(8)
+        + 2; // padding
 
     let mut gap = false;
     let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
         if *is_match {
             seen_first_match = true;
-            // Print the commit line in --oneline style
+
+            // Determine which slugs need annotating (matched but not visible in subject)
+            let needed = slugs_not_visible_in_subject(
+                &c.subject, &c.body, &slug_uuid_pairs,
+            );
+
+            // Print: * hash (refs)  [slugs]  subject
             print!("  {}", "*".yellow());
             print!(" {}", c.short_hash.yellow().bold());
             if !c.refs.is_empty() {
-                // Decorate with refs like git does
                 let refs_display = decorate_refs(&c.refs);
                 print!(" ({})", refs_display);
             }
-            println!(" {}", c.subject);
-
-            // Only show sub-line when 0 or 2+ distinct slugs appear
-            let matched = distinct_slugs_in_subject(&c.subject, &all_slugs);
-            if matched.len() != 1 {
-                let label = if matched.is_empty() {
-                    "(via UUID or child)".to_string()
-                } else {
-                    matched.join(", ")
-                };
-                println!(
-                    "      {} {}  {} {}",
-                    "├─ matched:".dimmed(),
-                    label.dimmed(),
-                    c.author.dimmed(),
-                    format_date(&c.date).dimmed()
-                );
+            print!("  ");
+            if needed.is_empty() {
+                // Pad to slug column width
+                print!("{:width$}", "", width = slug_col_width);
+            } else {
+                let label = needed.join(", ");
+                print!("{:width$}", label.dimmed(), width = slug_col_width);
             }
+            println!("{}", c.subject);
+
             gap = false;
         } else if seen_first_match && !gap {
-            // First non-matching commit after a match: print ellipsis
-            println!(
-                "  {}",
-                "...".dimmed()
-            );
+            println!("  {}", "...".dimmed());
             gap = true;
         }
     }
@@ -182,43 +194,38 @@ fn decorate_refs(refs: &str) -> String {
     parts.join(", ")
 }
 
-/// Collect all slugs from tickets and their descendants.
-fn collect_all_slugs(
-    tickets: &[ticketry_core::Ticket],
-    descendants: &std::collections::HashSet<String>,
-    db: &ticketry_core::Database,
-    branch: &str,
+/// Return slugs whose slug or UUID matched in the full commit message
+/// but whose slug is NOT visible in the subject line (case-insensitive).
+fn slugs_not_visible_in_subject(
+    subject: &str,
+    body: &str,
+    slug_uuid_pairs: &[(String, String)],
 ) -> Vec<String> {
-    let mut slugs: Vec<String> = tickets.iter().map(|t| t.slug.clone()).collect();
-    for id in descendants {
-        if let Ok(t) = db.get_ticket(id, branch) {
-            slugs.push(t.slug);
-        }
-    }
-    slugs.sort();
-    slugs.dedup();
-    slugs
-}
-
-/// Return distinct slugs that appear (case-insensitively) in the subject line.
-fn distinct_slugs_in_subject(subject: &str, all_slugs: &[String]) -> Vec<String> {
     let subject_lower = subject.to_lowercase();
-    let mut found: Vec<String> = all_slugs
-        .iter()
-        .filter(|s| subject_lower.contains(&s.to_lowercase()))
-        .cloned()
-        .collect();
-    found.sort();
-    found
+    let full_lower = format!("{}\n{}", subject, body).to_lowercase();
+
+    let mut needed = Vec::new();
+    for (slug, uuid) in slug_uuid_pairs {
+        let slug_lower = slug.to_lowercase();
+        let uuid_lower = uuid.to_lowercase();
+
+        // Did this ticket match at all? (slug or UUID in full message)
+        let matched = full_lower.contains(&slug_lower) || full_lower.contains(&uuid_lower);
+        if !matched {
+            continue;
+        }
+
+        // Is the slug visible in the subject line?
+        if subject_lower.contains(&slug_lower) {
+            continue; // slug is already visible, skip
+        }
+
+        // UUID is in subject but slug is not — show the slug for readability
+        // Or neither is in subject but matched in body — show the slug
+        needed.push(slug.clone());
+    }
+
+    needed.sort();
+    needed
 }
 
-/// Format an ISO 8601 date string to a shorter display form.
-fn format_date(iso: &str) -> String {
-    if let Some(idx) = iso.find('+').or_else(|| iso.rfind('-').filter(|&i| i > 19)) {
-        iso[..idx].replace('T', " ")
-    } else if iso.len() > 16 {
-        iso[..16].replace('T', " ")
-    } else {
-        iso.replace('T', " ")
-    }
-}
