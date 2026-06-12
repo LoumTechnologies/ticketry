@@ -50,6 +50,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_db_not_tracked(&mut issues, repo_root);
     check_gitignore(&mut issues, repo_root);
     check_status_conflicts(&mut issues, db, branch);
+    check_depends_on_slugs(&mut issues, db, branch);
     issues
 }
 
@@ -175,6 +176,35 @@ fn check_status_conflicts(issues: &mut Vec<HealthIssue>, db: &Database, current_
     }
 }
 
+/// Check for depends_on entries that use slugs instead of UUIDs.
+fn check_depends_on_slugs(issues: &mut Vec<HealthIssue>, db: &Database, branch: &str) {
+    let slug_entries = match db.find_slug_depends_on(branch) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+
+    if slug_entries.is_empty() {
+        return;
+    }
+
+    let mut report = String::new();
+    for (ticket_id, dep_slug) in &slug_entries {
+        report.push_str(&format!("  {} depends on '{}' (slug, should be UUID)\n", ticket_id, dep_slug));
+    }
+
+    issues.push(HealthIssue::warn(
+        "DEPENDS_ON_SLUGS",
+        format!("{} depends_on reference(s) use slugs instead of UUIDs", slug_entries.len()),
+        format!(
+            "Some tickets reference dependencies by slug instead of UUID. \
+             Slugs can collide across branches; UUIDs are canonical. \
+             Run `ticketry fix` to normalize them.\n\n{}",
+            report.trim_end()
+        ),
+        true,
+    ));
+}
+
 // ── Fixes ────────────────────────────────────────────────────────────────────
 
 /// Run auto-fixes for all fixable issues found by health checks.
@@ -196,6 +226,11 @@ pub fn run_fixes(db: &Database, repo_root: &Path, branch: &str) -> Result<Vec<St
             "NO_GITIGNORE" | "GITIGNORE_MISSING_ENTRY" => {
                 if fix_gitignore(repo_root).is_ok() {
                     fixed.push("Added /.ticketry/ to .gitignore".to_string());
+                }
+            }
+            "DEPENDS_ON_SLUGS" => {
+                if let Ok(count) = fix_depends_on_slugs(db, repo_root, branch) {
+                    fixed.push(format!("Normalized {} depends_on reference(s) from slugs to UUIDs", count));
                 }
             }
             _ => {}
@@ -232,4 +267,19 @@ fn fix_gitignore(repo_root: &Path) -> Result<()> {
         std::fs::write(&gi_path, entry)?;
     }
     Ok(())
+}
+
+/// Normalize depends_on entries from slugs to UUIDs across all ticket files
+/// on a branch. Uses the existing `normalize_depends_on_in_frontmatter` logic
+/// from the Database, which resolves each slug to its canonical UUID and
+/// rewrites the YAML frontmatter. Returns the number of files modified.
+fn fix_depends_on_slugs(db: &Database, repo_root: &Path, branch: &str) -> Result<usize> {
+    let paths = crate::parser::scan_repo(repo_root)?;
+    let mut count = 0;
+    for path in &paths {
+        if db.normalize_depends_on_in_frontmatter(branch, path)? {
+            count += 1;
+        }
+    }
+    Ok(count)
 }

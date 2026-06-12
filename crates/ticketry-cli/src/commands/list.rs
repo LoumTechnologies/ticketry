@@ -200,6 +200,7 @@ fn run_next(
 
     let mut tickets = db.query_unblocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
     dedup_by_branch(&mut tickets, &branch);
+    let slug_display = db.get_slug_display(&branch)?;
 
     if tickets.is_empty() {
         let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
@@ -224,7 +225,10 @@ fn run_next(
             "-".to_string()
         } else {
             t.depends_on.iter()
-                .map(|d| format!("{} ✓", d))
+                .map(|d| {
+                    let label = slug_display.resolve(d);
+                    format!("{} ✓", label)
+                })
                 .collect::<Vec<_>>()
                 .join(", ")
         };
@@ -277,6 +281,7 @@ fn run_blocked(
 
     let mut tickets = db.query_blocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
     dedup_by_branch(&mut tickets, &branch);
+    let slug_display = db.get_slug_display(&branch)?;
 
     if tickets.is_empty() {
         let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
@@ -302,7 +307,7 @@ fn run_blocked(
         } else {
             t.depends_on
                 .iter()
-                .map(|d| d.to_string())
+                .map(|d| slug_display.resolve(d))
                 .collect::<Vec<_>>()
                 .join(", ")
         };

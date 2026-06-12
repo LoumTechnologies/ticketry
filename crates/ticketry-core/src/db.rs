@@ -148,7 +148,53 @@ pub struct TicketFilter {
     pub sort_by: Option<SortSpec>,
 }
 
+/// Resolved slug display information for a branch.
+/// Maps IDs to slugs and tracks which slugs are ambiguous (collisions).
+#[derive(Debug, Clone)]
+pub struct SlugDisplay {
+    pub map: std::collections::HashMap<String, String>,
+    pub collisions: std::collections::HashSet<String>,
+}
+
+impl SlugDisplay {
+    /// Resolve a ticket ID to its display form: slug if unique, ID if ambiguous.
+    pub fn resolve(&self, id: &str) -> String {
+        if let Some(slug) = self.map.get(id) {
+            if self.collisions.contains(slug) {
+                id.to_string()
+            } else {
+                slug.clone()
+            }
+        } else {
+            id.to_string()
+        }
+    }
+}
+
 impl Database {
+    /// Build a SlugDisplay for a branch: maps ticket IDs to slugs and flags
+    /// slugs that are ambiguous (multiple IDs share the same slug).
+    pub fn get_slug_display(&self, branch: &str) -> Result<SlugDisplay> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, slug FROM tickets WHERE branch=?1",
+        )?;
+        let rows = stmt.query_map(params![branch], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
+        let mut map = std::collections::HashMap::new();
+        let mut slug_to_ids: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+        for row in rows {
+            let (id, slug) = row?;
+            slug_to_ids.entry(slug.clone()).or_default().push(id.clone());
+            map.insert(id, slug);
+        }
+        let collisions: std::collections::HashSet<String> = slug_to_ids
+            .into_iter()
+            .filter(|(_, ids)| ids.len() > 1)
+            .map(|(slug, _)| slug)
+            .collect();
+        Ok(SlugDisplay { map, collisions })
+    }
     pub fn open(path: &Path) -> Result<Self> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -1200,6 +1246,24 @@ impl Database {
         })?;
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
+
+    /// Return (ticket_id, depends_on_id) pairs where the depends_on_id is a slug
+    /// (not a UUID) and should be normalized.
+    pub fn find_slug_depends_on(&self, branch: &str) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT td.ticket_id, td.depends_on_id FROM ticket_dependencies td WHERE td.branch=?1",
+        )?;
+        let rows: Vec<(String, String)> = stmt
+            .query_map(params![branch], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?
+            .filter_map(|r| r.ok())
+            .collect();
+        Ok(rows
+            .into_iter()
+            .filter(|(_, dep_id)| !looks_like_uuid(dep_id))
+            .collect())
+    }
 }
 
 // ── Cycle detection helpers (free functions) ─────────────────────────────────
@@ -1276,7 +1340,7 @@ fn ancestor_ids(id: &str) -> Vec<String> {
 /// Heuristic: does this string look like a UUID?
 /// UUIDs have the pattern 8-4-4-4-12 hex digits, e.g.
 /// `550e8400-e29b-41d4-a716-446655440000`.
-fn looks_like_uuid(s: &str) -> bool {
+pub fn looks_like_uuid(s: &str) -> bool {
     let chars: Vec<char> = s.chars().collect();
     if chars.len() != 36 {
         return false;
