@@ -124,14 +124,20 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     slug_uuid_pairs.sort();
     slug_uuid_pairs.dedup();
 
-    // Compute column width: longest slug, with padding for readability
-    let slug_col_width = slug_uuid_pairs
+    // Compute column width: max single slug or all slugs joined (for file-only matches)
+    let all_joined_len = slug_uuid_pairs
+        .iter()
+        .map(|(s, _)| s.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+        .len();
+    let max_single = slug_uuid_pairs
         .iter()
         .map(|(s, _)| s.len())
         .max()
         .unwrap_or(0)
-        .max(8)
-        + 2; // padding
+        .max(5);
+    let slug_col_width = all_joined_len.max(max_single + 2);
 
     let mut gap = false;
     let mut seen_first_match = false;
@@ -159,7 +165,12 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 print!("{:width$}", "", width = slug_col_width);
             } else {
                 let label = needed.join(", ");
-                print!("{:width$}", label.dimmed(), width = slug_col_width);
+                // Pad label to column width; if it overflows, add a trailing space
+                if label.len() < slug_col_width {
+                    print!("{:width$}", label.dimmed(), width = slug_col_width);
+                } else {
+                    print!("{} ", label.dimmed());
+                }
             }
             println!("{}", highlighted_subject);
 
@@ -251,6 +262,8 @@ fn highlight_slugs(subject: &str, slug_uuid_pairs: &[(String, String)]) -> Strin
 
 /// Return slugs whose slug or UUID matched in the full commit message
 /// but whose slug is NOT visible in the subject line (case-insensitive).
+/// If no slug or UUID appears in the message at all (file-only match),
+/// returns all slugs — the commit touched ticket files without naming them.
 fn slugs_not_visible_in_subject(
     subject: &str,
     body: &str,
@@ -260,6 +273,8 @@ fn slugs_not_visible_in_subject(
     let full_lower = format!("{}\n{}", subject, body).to_lowercase();
 
     let mut needed = Vec::new();
+    let mut any_message_match = false;
+
     for (slug, uuid) in slug_uuid_pairs {
         let slug_lower = slug.to_lowercase();
         let uuid_lower = uuid.to_lowercase();
@@ -269,18 +284,26 @@ fn slugs_not_visible_in_subject(
         if !matched {
             continue;
         }
+        any_message_match = true;
 
         // Is the slug visible in the subject line?
         if subject_lower.contains(&slug_lower) {
             continue; // slug is already visible, skip
         }
 
-        // UUID is in subject but slug is not — show the slug for readability
-        // Or neither is in subject but matched in body — show the slug
+        // UUID in subject but slug not, or matched in body only
         needed.push(slug.clone());
     }
 
+    // File-only match: no slugs/UUIDs in the message at all
+    if !any_message_match {
+        for (slug, _) in slug_uuid_pairs {
+            needed.push(slug.clone());
+        }
+    }
+
     needed.sort();
+    needed.dedup();
     needed
 }
 

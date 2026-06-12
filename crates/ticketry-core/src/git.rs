@@ -182,6 +182,45 @@ pub fn last_commit_info(
     Ok(Some((hash.to_string(), author.to_string())))
 }
 
+/// Get commit hashes that touched any of the given file paths (relative to repo root).
+/// Returns a set of full commit hashes.
+pub fn find_file_commit_hashes(
+    repo_root: &Path,
+    file_paths: &[String],
+    max_count: Option<usize>,
+) -> Result<std::collections::HashSet<String>> {
+    if file_paths.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+
+    let mut cmd = std::process::Command::new("git");
+    cmd.arg("log")
+        .arg("--all")
+        .arg("--format=%H");
+
+    if let Some(n) = max_count {
+        cmd.arg(format!("-n{n}"));
+    }
+
+    // Separator + paths
+    cmd.arg("--");
+    for path in file_paths {
+        cmd.arg(path);
+    }
+
+    cmd.current_dir(repo_root);
+    let output = cmd.output()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+
+    let hashes: std::collections::HashSet<String> = text
+        .lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| l.trim().to_string())
+        .collect();
+
+    Ok(hashes)
+}
+
 /// Search git history for commits whose messages contain any of the given
 /// search terms (case-insensitive). Returns matches with the specific term
 /// that triggered each match.
@@ -278,21 +317,24 @@ pub fn find_commits_by_terms(
 
 /// Get full commit history with markers indicating which commits matched.
 /// Returns `(commit_info, is_match)` pairs for all commits in `--all` log.
-/// The caller can use `is_match` to insert ellipsis between matching clusters.
+/// Matches come from two sources: (1) terms in commit messages, (2) commits
+/// that touched the given file paths. The caller can use `is_match` to
+/// insert ellipsis between matching clusters.
 pub fn find_commits_with_gaps(
     repo_root: &Path,
     terms: &[String],
+    file_paths: &[String],
     max_count: Option<usize>,
 ) -> Result<Vec<(CommitInfo, bool)>> {
-    if terms.is_empty() {
+    if terms.is_empty() && file_paths.is_empty() {
         return Ok(vec![]);
     }
 
     // Get all commits first
     let all_commits = get_all_commit_info(repo_root, max_count)?;
 
-    // Build a set of hashes that match (collect owned Strings to break borrow)
-    let matching: std::collections::HashSet<String> = terms
+    // Build a set of hashes that match from message terms
+    let mut matching: std::collections::HashSet<String> = terms
         .iter()
         .flat_map(|term| {
             all_commits
@@ -301,6 +343,12 @@ pub fn find_commits_with_gaps(
                 .map(|c| c.hash.clone())
         })
         .collect();
+
+    // Add commits that touched ticket files
+    if !file_paths.is_empty() {
+        let file_hashes = find_file_commit_hashes(repo_root, file_paths, max_count)?;
+        matching.extend(file_hashes);
+    }
 
     Ok(all_commits
         .into_iter()

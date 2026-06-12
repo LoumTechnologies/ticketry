@@ -78,12 +78,14 @@ pub fn find_ticket_commits(
     branch: &str,
     max_count: Option<usize>,
 ) -> Result<Vec<CommitMatch>> {
-    let terms = collect_ticket_terms(db, ticket_ids, branch)?;
+    let (terms, _file_paths) = collect_ticket_search_data(db, ticket_ids, branch, repo_root)?;
     git::find_commits_by_terms(repo_root, &terms, None, max_count)
 }
 
 /// Like `find_ticket_commits` but returns the full commit history with
-/// match markers. Use this for graph-like display with gap ellipsis.
+/// match markers. Also includes commits that modified the ticket files
+/// themselves (even without slug/UUID in the message). Use this for
+/// graph-like display with gap ellipsis.
 pub fn find_ticket_commits_with_gaps(
     db: &Database,
     repo_root: &std::path::Path,
@@ -91,27 +93,45 @@ pub fn find_ticket_commits_with_gaps(
     branch: &str,
     max_count: Option<usize>,
 ) -> Result<Vec<(CommitInfo, bool)>> {
-    let terms = collect_ticket_terms(db, ticket_ids, branch)?;
-    git::find_commits_with_gaps(repo_root, &terms, max_count)
+    let (terms, file_paths) = collect_ticket_search_data(db, ticket_ids, branch, repo_root)?;
+    git::find_commits_with_gaps(repo_root, &terms, &file_paths, max_count)
 }
 
-/// Collect all search terms (slug + UUID) for multiple tickets and their descendants.
-fn collect_ticket_terms(db: &Database, ticket_ids: &[&str], branch: &str) -> Result<Vec<String>> {
+/// Collect search terms and relative file paths for multiple tickets and descendants.
+fn collect_ticket_search_data(
+    db: &Database,
+    ticket_ids: &[&str],
+    branch: &str,
+    repo_root: &std::path::Path,
+) -> Result<(Vec<String>, Vec<String>)> {
     let mut terms = Vec::new();
+    let mut file_paths = Vec::new();
     for ticket_id in ticket_ids {
         let ticket = db.get_ticket(ticket_id, branch)?;
         let descendant_ids = db.get_descendant_ids(ticket_id, branch)?;
 
         terms.push(ticket.slug.clone());
         terms.push(ticket.id.clone());
+        if let Ok(rel) = ticket.path.strip_prefix(repo_root) {
+            if let Some(s) = rel.to_str() {
+                file_paths.push(s.to_string());
+            }
+        }
         for id in &descendant_ids {
             if let Ok(t) = db.get_ticket(id, branch) {
                 terms.push(t.slug);
                 terms.push(t.id);
+                if let Ok(rel) = t.path.strip_prefix(repo_root) {
+                    if let Some(s) = rel.to_str() {
+                        file_paths.push(s.to_string());
+                    }
+                }
             }
         }
     }
     terms.sort();
     terms.dedup();
-    Ok(terms)
+    file_paths.sort();
+    file_paths.dedup();
+    Ok((terms, file_paths))
 }
