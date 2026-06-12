@@ -44,22 +44,27 @@ pub fn run(args: NextArgs) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{}", e))?;
     let sort_by = args.sort.as_deref().map(SortSpec::parse);
 
-    let tickets = db.query_unblocked(&branch, milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let tickets = db.query_unblocked(&branch, args.all_branches, milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
 
     if tickets.is_empty() {
         let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
-        println!("No unblocked tickets{scope} on branch {}.", branch);
+        let branch_info = if args.all_branches { "any branch" } else { &branch };
+        println!("No unblocked tickets{scope} on {}.", branch_info);
         return Ok(());
     }
 
     let mut table = Table::new();
     table.load_preset(UTF8_BORDERS_ONLY);
-    table.set_header(vec![
+    let mut header = vec![
         Cell::new("SLUG").fg(Color::Cyan),
         Cell::new("STATUS").fg(Color::Cyan),
         Cell::new("TITLE").fg(Color::Cyan),
         Cell::new("BLOCKED BY").fg(Color::Cyan),
-    ]);
+    ];
+    if args.all_branches {
+        header.push(Cell::new("BRANCH").fg(Color::Cyan));
+    }
+    table.set_header(header);
 
     for t in &tickets {
         let blocked_by = if t.depends_on.is_empty() {
@@ -71,20 +76,25 @@ pub fn run(args: NextArgs) -> Result<()> {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        table.add_row(vec![
+        let mut row = vec![
             Cell::new(id_cell(t)),
             Cell::new(status_colored(&t.status)),
             Cell::new(&t.title),
             Cell::new(blocked_by.dimmed()),
-        ]);
+        ];
+        if args.all_branches {
+            row.push(Cell::new(&t.branch));
+        }
+        table.add_row(row);
     }
 
     println!("{table}");
+    let branch_label = if args.all_branches { "all branches" } else { &branch };
     println!(
-        "  {} unblocked ticket{} on branch {}",
+        "  {} unblocked ticket{} on {}",
         tickets.len(),
         if tickets.len() == 1 { "" } else { "s" },
-        branch.cyan()
+        branch_label.cyan()
     );
     Ok(())
 }

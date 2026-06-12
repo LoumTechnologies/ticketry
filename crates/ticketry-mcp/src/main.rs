@@ -464,7 +464,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "list_unblocked" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
-            let tickets = server.db.query_unblocked(branch, milestone_id.as_deref(), &[], None)?;
+            let tickets = server.db.query_unblocked(branch, false, milestone_id.as_deref(), &[], None)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
             Ok(json!({
@@ -474,7 +474,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "list_blocked" => {
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
-            let tickets = server.db.query_blocked(branch, milestone_id.as_deref(), &[], None)?;
+            let tickets = server.db.query_blocked(branch, false, milestone_id.as_deref(), &[], None)?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
             Ok(json!({

@@ -1003,6 +1003,7 @@ impl Database {
     pub fn query_unblocked(
         &self,
         branch: &str,
+        all_branches: bool,
         milestone_id: Option<&str>,
         field_filters: &[FieldFilter],
         sort_by: Option<&SortSpec>,
@@ -1019,8 +1020,7 @@ impl Database {
              LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
              LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
              LEFT JOIN ticket_dependencies td2 ON td2.ticket_id=t.id AND td2.branch=t.branch
-             WHERE t.branch = ?1
-               AND t.is_milestone = 0
+             WHERE t.is_milestone = 0
                AND t.status IN ('draft','todo','in-progress','blocked')
                AND NOT EXISTS (
                  SELECT 1 FROM ticket_dependencies td
@@ -1030,7 +1030,12 @@ impl Database {
                )",
         );
 
-        let mut params_vec: Vec<Value> = vec![Value::Text(branch.to_string())];
+        let mut params_vec: Vec<Value> = vec![];
+
+        if !all_branches {
+            sql.push_str(&format!(" AND t.branch = ?{}", params_vec.len() + 1));
+            params_vec.push(Value::Text(branch.to_string()));
+        }
 
         if let Some(ms_id) = milestone_id {
             sql.push_str(&format!(
@@ -1063,6 +1068,7 @@ impl Database {
     pub fn query_blocked(
         &self,
         branch: &str,
+        all_branches: bool,
         milestone_id: Option<&str>,
         field_filters: &[FieldFilter],
         sort_by: Option<&SortSpec>,
@@ -1079,8 +1085,7 @@ impl Database {
              LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
              LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
              LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
-             WHERE t.branch = ?1
-               AND t.is_milestone = 0
+             WHERE t.is_milestone = 0
                AND (
                  t.status = 'blocked'
                  OR EXISTS (
@@ -1092,7 +1097,12 @@ impl Database {
                )",
         );
 
-        let mut params_vec: Vec<Value> = vec![Value::Text(branch.to_string())];
+        let mut params_vec: Vec<Value> = vec![];
+
+        if !all_branches {
+            sql.push_str(&format!(" AND t.branch = ?{}", params_vec.len() + 1));
+            params_vec.push(Value::Text(branch.to_string()));
+        }
 
         if let Some(ms_id) = milestone_id {
             sql.push_str(&format!(

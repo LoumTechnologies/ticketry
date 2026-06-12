@@ -43,22 +43,27 @@ pub fn run(args: BlockedArgs) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{}", e))?;
     let sort_by = args.sort.as_deref().map(SortSpec::parse);
 
-    let tickets = db.query_blocked(&branch, milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let tickets = db.query_blocked(&branch, args.all_branches, milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
 
     if tickets.is_empty() {
         let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
-        println!("No blocked tickets{scope} on branch {}.", branch);
+        let branch_info = if args.all_branches { "any branch" } else { &branch };
+        println!("No blocked tickets{scope} on {}.", branch_info);
         return Ok(());
     }
 
     let mut table = Table::new();
     table.load_preset(UTF8_BORDERS_ONLY);
-    table.set_header(vec![
+    let mut header = vec![
         Cell::new("SLUG").fg(Color::Cyan),
         Cell::new("STATUS").fg(Color::Cyan),
         Cell::new("TITLE").fg(Color::Cyan),
         Cell::new("WAITING ON").fg(Color::Cyan),
-    ]);
+    ];
+    if args.all_branches {
+        header.push(Cell::new("BRANCH").fg(Color::Cyan));
+    }
+    table.set_header(header);
 
     for t in &tickets {
         let waiting_on: String = if t.status == "blocked" && t.depends_on.is_empty() {
@@ -71,20 +76,25 @@ pub fn run(args: BlockedArgs) -> Result<()> {
                 .join(", ")
         };
         let waiting_display = if waiting_on.is_empty() { "-".to_string() } else { waiting_on };
-        table.add_row(vec![
+        let mut row = vec![
             Cell::new(id_cell(t)),
             Cell::new(status_colored(&t.status)),
             Cell::new(&t.title),
             Cell::new(waiting_display.red()),
-        ]);
+        ];
+        if args.all_branches {
+            row.push(Cell::new(&t.branch));
+        }
+        table.add_row(row);
     }
 
     println!("{table}");
+    let branch_label = if args.all_branches { "all branches" } else { &branch };
     println!(
-        "  {} blocked ticket{} on branch {}",
+        "  {} blocked ticket{} on {}",
         tickets.len(),
         if tickets.len() == 1 { "" } else { "s" },
-        branch.cyan()
+        branch_label.cyan()
     );
     Ok(())
 }
