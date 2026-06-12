@@ -73,15 +73,20 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         if !all_descendants.is_empty() {
             println!("descendant_count: {}", all_descendants.len());
         }
-        let match_count = commits_with_gaps.iter().filter(|(_, m)| *m).count();
-        println!("commit_count: {}", match_count);
-        for (c, is_match) in &commits_with_gaps {
-            if *is_match {
-                println!(
-                    "{} {} {} {}",
-                    c.short_hash, c.author, c.date, c.subject
-                );
-            }
+        let matching: Vec<_> = commits_with_gaps.iter().filter(|(_, m)| *m).collect();
+        println!("commit_count: {}", matching.len());
+        // Compute column widths for aligned plain output
+        let hash_width = matching.iter().map(|(c, _)| c.short_hash.len()).max().unwrap_or(7);
+        let author_width = matching.iter().map(|(c, _)| c.author.len()).max().unwrap_or(6);
+        let date_width = matching.iter().map(|(c, _)| c.date.len()).max().unwrap_or(10);
+        for (c, _) in &matching {
+            println!(
+                "{:hash_width$}  {:author_width$}  {:date_width$}  {}",
+                c.short_hash, c.author, c.date, c.subject,
+                hash_width = hash_width,
+                author_width = author_width,
+                date_width = date_width,
+            );
         }
         return Ok(());
     }
@@ -159,6 +164,36 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         .max(5);
     let slug_col_width = all_joined_len.max(max_single + 2);
 
+    // Compute author column width from visible commits
+    let author_col_width = commits_with_gaps
+        .iter()
+        .filter(|(c, m)| *m && !(args.no_merges && c.is_merge))
+        .map(|(c, _)| c.author.len())
+        .max()
+        .unwrap_or(0)
+        .max(6);
+
+    // Compute max graph width so hashes align regardless of branch topology.
+    // Strip git's per-commit trailing spaces first so merge-commits don't
+    // inflate the column.
+    let graph_width = commits_with_gaps
+        .iter()
+        .flat_map(|(c, _)| {
+            let mut widths = vec![c.graph.trim_end().len()];
+            widths.extend(c.pre_graph.iter().map(|p| p.len()));
+            widths
+        })
+        .max()
+        .unwrap_or(0);
+
+    /// Strip git's trailing spaces from the graph, then right-pad to `width`.
+    /// This normalises merge-commit spacing so all `*` and `|` markers land
+    /// at the same columns regardless of git's per-commit padding decisions.
+    fn pad_graph(raw: &str, width: usize) -> String {
+        let trimmed = raw.trim_end();
+        format!("{:width$}", trimmed, width = width)
+    }
+
     let mut gap_graph = String::new();
     let mut gap_count: usize = 0;
     let mut seen_first_match = false;
@@ -171,7 +206,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                     gap_count,
                     if gap_count == 1 { "" } else { "s" },
                 );
-                println!("{}{}", colorize_graph(&gap_graph), summary.dimmed());
+                let padded = pad_graph(&gap_graph, graph_width);
+                println!("{} {}", colorize_graph(&padded, true), summary.dimmed());
             }
             gap_graph.clear();
             gap_count = 0;
@@ -179,7 +215,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
 
             // Print pre-graph lines (|\, |/, etc.) above this commit
             for pg in &c.pre_graph {
-                println!("{}", colorize_graph(pg));
+                let padded = pad_graph(pg, graph_width);
+                println!("{}", colorize_graph(&padded, c.merged));
             }
 
             // Determine which slugs need annotating (matched but not visible in subject).
@@ -202,28 +239,28 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 c.short_hash.red().bold()
             };
 
-            // Print: graph  hash (refs)  [slugs]  subject
-            print!("{}", colorize_graph(&c.graph));
-            print!(" {}", hash_color);
+            // Print: graph  hash (refs)  author  [slugs]  subject
+            let padded = pad_graph(&c.graph, graph_width);
+            let colored = colorize_graph(&padded, c.merged);
+            print!("{} {}", colored, hash_color);
             if !c.refs.is_empty() {
                 let refs_display = decorate_refs(&c.refs, c.merged);
                 print!(" ({})", refs_display);
             }
-            print!("  ");
+            // Author column (left-aligned, fixed width)
+            print!("  {:author_width$}", c.author.dimmed(), author_width = author_col_width);
+            // Slug annotation column
             if needed.is_empty() {
-                print!("{:width$}", "", width = slug_col_width);
+                print!("  {:width$}", "", width = slug_col_width);
             } else {
                 let label = needed.join(", ");
                 if label.len() < slug_col_width {
-                    print!("{:width$}", label.dimmed(), width = slug_col_width);
+                    print!("  {:width$}", label.dimmed(), width = slug_col_width);
                 } else {
-                    print!("{} ", label.dimmed());
+                    print!("  {} ", label.dimmed());
                 }
             }
-            print!("{}", highlighted_subject);
-            if !c.author.is_empty() {
-                print!("  {}", format!("({})", c.author).dimmed());
-            }
+            print!(" {}", highlighted_subject);
             println!();
         } else {
             gap_graph = c.graph.clone();
@@ -236,7 +273,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             gap_count,
             if gap_count == 1 { "" } else { "s" },
         );
-        println!("{}{}", colorize_graph(&gap_graph), summary.dimmed());
+        let padded = pad_graph(&gap_graph, graph_width);
+        println!("{} {}", colorize_graph(&padded, true), summary.dimmed());
     }
 
     println!("{}", sep.dimmed());
@@ -272,42 +310,27 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     Ok(())
 }
 
-/// Color a git graph string with a rotating palette like `git log --graph`.
-/// Each branch level gets its own colour; `*` is bold.
-fn colorize_graph(graph: &str) -> String {
+/// Color a git graph string.
+/// - Master/main-line commits: blue `*` (bold) and blue pipes.
+/// - Unmerged commits: red `*` (bold), pipes are blue (master line).
+fn colorize_graph(graph: &str, merged: bool) -> String {
     use colored::Color;
     use colored::Colorize;
 
-    let palette = [
-        Color::Red,
-        Color::Green,
-        Color::Yellow,
-        Color::Blue,
-        Color::Magenta,
-        Color::Cyan,
-    ];
+    let star_color = if merged { Color::Blue } else { Color::Red };
+    let pipe_color = Color::Blue;
 
-    let star_pos = graph.find('*');
     let mut result = String::new();
-    let mut depth = 0usize;
-
-    for (i, ch) in graph.char_indices() {
+    for ch in graph.chars() {
         if ch == ' ' {
             result.push(' ');
             continue;
         }
-        let color = palette[depth % palette.len()];
         let styled = match ch {
-            '*' => ch.to_string().color(color).bold().to_string(),
-            _ => ch.to_string().color(color).to_string(),
+            '*' => ch.to_string().color(star_color).bold().to_string(),
+            _ => ch.to_string().color(pipe_color).to_string(),
         };
         result.push_str(&styled);
-
-        // Only advance depth after rendering this character.
-        // `|` increments depth; `/` and `\` follow the same column.
-        if ch == '|' || (i == star_pos.unwrap_or(0)) {
-            depth += 1;
-        }
     }
 
     result
