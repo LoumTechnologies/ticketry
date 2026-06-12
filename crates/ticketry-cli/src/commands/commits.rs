@@ -282,15 +282,14 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 let branch_color: fn(colored::ColoredString) -> colored::ColoredString =
                     if c.merged { |s| s.green().bold() } else { |s| s.red().bold() };
                 let text = if c.merged {
-                    format!("({} {})", "branch".dimmed(), branch_color(joined.into()))
+                    branch_color(joined.into()).to_string()
                 } else {
                     let count: usize = names.iter().map(|b| unmerged.get(*b).copied().unwrap_or(0)).sum();
                     format!(
-                        "({} {}{})",
-                        "branch".dimmed(),
+                        "{} {}",
                         branch_color(joined.into()),
                         format!(
-                            "; {count} commit{} not yet merged to {main_branch}",
+                            "({count} commit{} not yet merged to {main_branch})",
                             if count == 1 { "" } else { "s" },
                         ).dimmed(),
                     )
