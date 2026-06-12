@@ -819,10 +819,15 @@ impl Database {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
-    /// IDs of tickets that appear on more than one branch with differing statuses.
+    /// IDs of tickets that appear on three or more branches with differing statuses.
+    ///
+    /// Requiring ≥3 branches avoids false positives from stale branches: if a ticket
+    /// only exists on two branches with different statuses, the most likely cause is
+    /// that one branch is simply out of date — not that someone independently modified
+    /// the ticket's status.
     pub fn find_divergent_ticket_ids(&self) -> Result<HashSet<String>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id FROM tickets GROUP BY id HAVING COUNT(DISTINCT status) > 1",
+            "SELECT id FROM tickets GROUP BY id HAVING COUNT(DISTINCT status) > 1 AND COUNT(*) > 2",
         )?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
         Ok(rows.filter_map(|r| r.ok()).collect())
@@ -923,7 +928,13 @@ impl Database {
         // Pass 2: normalize depends_on slugs → UUIDs now that all tickets
         // are indexed and slug collisions are fully known.
         for path in &ticket_paths {
-            let _ = self.normalize_depends_on_in_frontmatter(branch, path);
+            if self.normalize_depends_on_in_frontmatter(branch, path)? {
+                // Re-parse and re-upsert so that ticket_dependencies
+                // reflects the normalized UUIDs, not the old slugs.
+                if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
+                    self.upsert_ticket(&ticket)?;
+                }
+            }
         }
         Ok(count)
     }

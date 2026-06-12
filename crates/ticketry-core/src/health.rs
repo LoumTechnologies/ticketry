@@ -49,6 +49,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     let mut issues = Vec::new();
     check_db_not_tracked(&mut issues, repo_root);
     check_gitignore(&mut issues, repo_root);
+    check_stale_fetch(&mut issues, repo_root);
     check_status_conflicts(&mut issues, db, branch);
     check_depends_on_slugs(&mut issues, db, branch);
     check_reserved_extra_fields(&mut issues, db, branch);
@@ -115,6 +116,55 @@ fn check_gitignore(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
             true,
         ));
     }
+}
+
+/// Duration after which the last fetch/pull is considered stale.
+const STALE_FETCH_HOURS: u64 = 6;
+
+/// Check whether `git fetch` (or `git pull`) hasn't been run recently.
+/// A stale FETCH_HEAD means the local view of remote branches may be out of
+/// date, which can cause false STATUS_CONFLICT warnings and missed updates.
+fn check_stale_fetch(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
+    let fetch_head = repo_root.join(".git").join("FETCH_HEAD");
+    let mtime = match std::fs::metadata(&fetch_head) {
+        Ok(meta) => match meta.modified() {
+            Ok(t) => t,
+            Err(_) => return,
+        },
+        Err(_) => return, // no FETCH_HEAD yet (fresh clone, never fetched)
+    };
+
+    let elapsed = match std::time::SystemTime::now().duration_since(mtime) {
+        Ok(d) => d,
+        Err(_) => return, // clock skew
+    };
+
+    let hours = elapsed.as_secs() / 3600;
+    if hours < STALE_FETCH_HOURS {
+        return;
+    }
+
+    let detail = if hours >= 24 {
+        format!(
+            "The last git fetch was {} days ago. Run `git fetch --all` to update \
+             your local view of remote branches. Stale branch data can cause \
+             false STATUS_CONFLICT warnings and hide recent ticket changes.",
+            hours / 24
+        )
+    } else {
+        format!(
+            "The last git fetch was {} hours ago (threshold: {}h). Run `git fetch --all` \
+             to update your local view of remote branches.",
+            hours, STALE_FETCH_HOURS
+        )
+    };
+
+    issues.push(HealthIssue::warn(
+        "STALE_FETCH",
+        format!("Last git fetch was {} hours ago", hours),
+        detail,
+        false, // not auto-fixable — requires network
+    ));
 }
 
 /// Check for tickets whose status differs across branches (planning conflict).
@@ -327,6 +377,11 @@ fn fix_depends_on_slugs(db: &Database, repo_root: &Path, branch: &str) -> Result
     let mut count = 0;
     for path in &paths {
         if db.normalize_depends_on_in_frontmatter(branch, path)? {
+            // Re-parse and re-upsert so ticket_dependencies reflects the
+            // normalized UUIDs, not the old slugs.
+            if let Ok(ticket) = crate::parser::parse_ticket_file(path, branch) {
+                db.upsert_ticket(&ticket)?;
+            }
             count += 1;
         }
     }
