@@ -160,17 +160,21 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     let slug_col_width = all_joined_len.max(max_single + 2);
 
     let mut gap_graph = String::new();
+    let mut gap_count: usize = 0;
     let mut seen_first_match = false;
     for (c, is_match) in &commits_with_gaps {
         let effective_match = *is_match && !(args.no_merges && c.is_merge);
         if effective_match {
             // Print ellipsis for collapsed non-matching commits before this match.
-            // Only show the direct graph line, not pre_graph lines — those are
-            // ambiguous without the commits they connect to.
-            if seen_first_match && !gap_graph.is_empty() {
-                println!("{}{}", colorize_graph(&gap_graph), "...".dimmed());
+            if seen_first_match && gap_count > 0 {
+                let summary = format!("... ({} unrelated commit{})",
+                    gap_count,
+                    if gap_count == 1 { "" } else { "s" },
+                );
+                println!("{}{}", colorize_graph(&gap_graph), summary.dimmed());
             }
             gap_graph.clear();
+            gap_count = 0;
             seen_first_match = true;
 
             // Print pre-graph lines (|\, |/, etc.) above this commit
@@ -211,13 +215,17 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
             println!("{}", highlighted_subject);
         } else {
-            // Track the graph line from non-matching commits
             gap_graph = c.graph.clone();
+            gap_count += 1;
         }
     }
     // Trailing ellipsis for non-matching commits after the last match
-    if seen_first_match && !gap_graph.is_empty() {
-        println!("{}{}", colorize_graph(&gap_graph), "...".dimmed());
+    if seen_first_match && gap_count > 0 {
+        let summary = format!("... ({} unrelated commit{})",
+            gap_count,
+            if gap_count == 1 { "" } else { "s" },
+        );
+        println!("{}{}", colorize_graph(&gap_graph), summary.dimmed());
     }
 
     println!("{}", sep.dimmed());
