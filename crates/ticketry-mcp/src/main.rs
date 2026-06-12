@@ -562,6 +562,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 "ticket_id": ticket.id,
                 "ticket_slug": ticket.slug,
                 "ticket_title": ticket.title,
+                "file_path": ticket.path.display().to_string(),
                 "assignee": ticket.assignee,
                 "caller": caller,
                 "caller_is_assignee": is_assignee,

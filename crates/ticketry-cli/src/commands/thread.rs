@@ -63,6 +63,15 @@ pub fn run(args: ThreadArgs) -> Result<()> {
             } else {
                 render_show_colored(&ticket, &utterances, &agent_name, is_assignee);
             }
+
+            // Always show file path at the bottom
+            if args.plain {
+                println!("file: {}", ticket.path.display());
+                println!("edit this file to contribute to the conversation");
+            } else {
+                println!("{} {}", "File:".dimmed(), ticket.path.display().to_string().dimmed());
+                println!("  {}", "Edit this file to contribute to the conversation.".dimmed());
+            }
         }
 
         ThreadCmd::History => {
