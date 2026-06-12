@@ -144,6 +144,9 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 &c.subject, &c.body, &slug_uuid_pairs,
             );
 
+            // Highlight slugs visible in the subject
+            let highlighted_subject = highlight_slugs(&c.subject, &slug_uuid_pairs);
+
             // Print: * hash (refs)  [slugs]  subject
             print!("  {}", "*".yellow());
             print!(" {}", c.short_hash.yellow().bold());
@@ -153,13 +156,12 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             }
             print!("  ");
             if needed.is_empty() {
-                // Pad to slug column width
                 print!("{:width$}", "", width = slug_col_width);
             } else {
                 let label = needed.join(", ");
                 print!("{:width$}", label.dimmed(), width = slug_col_width);
             }
-            println!("{}", c.subject);
+            println!("{}", highlighted_subject);
 
             gap = false;
         } else if seen_first_match && !gap {
@@ -192,6 +194,59 @@ fn decorate_refs(refs: &str) -> String {
         })
         .collect();
     parts.join(", ")
+}
+
+/// Highlight known ticket slugs within a subject line using ANSI colour.
+/// Preserves original case; matches case-insensitively.
+fn highlight_slugs(subject: &str, slug_uuid_pairs: &[(String, String)]) -> String {
+    let subject_lower = subject.to_lowercase();
+
+    // Collect all (start, end) spans where a slug matches
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    for (slug, _) in slug_uuid_pairs {
+        let slug_lower = slug.to_lowercase();
+        let mut pos = 0;
+        while let Some(idx) = subject_lower[pos..].find(&slug_lower) {
+            let start = pos + idx;
+            let end = start + slug.len();
+            spans.push((start, end));
+            pos = end;
+        }
+    }
+
+    if spans.is_empty() {
+        return subject.to_string();
+    }
+
+    // Sort by position, remove overlaps (keep longest)
+    spans.sort_by_key(|s| (s.0, s.1));
+    let mut filtered: Vec<(usize, usize)> = Vec::new();
+    for span in spans {
+        if let Some(last) = filtered.last_mut() {
+            if span.0 < last.1 {
+                // Overlap: keep the longer span
+                if span.1 - span.0 > last.1 - last.0 {
+                    *last = span;
+                }
+                continue;
+            }
+        }
+        filtered.push(span);
+    }
+
+    // Build highlighted string
+    let mut result = String::new();
+    let mut cursor = 0;
+    for (start, end) in &filtered {
+        result.push_str(&subject[cursor..*start]);
+        let slug_text = &subject[*start..*end];
+        use colored::Colorize;
+        result.push_str(&format!("{}", slug_text.cyan().bold()));
+        cursor = *end;
+    }
+    result.push_str(&subject[cursor..]);
+
+    result
 }
 
 /// Return slugs whose slug or UUID matched in the full commit message
