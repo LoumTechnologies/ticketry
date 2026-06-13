@@ -20,12 +20,15 @@ queries across branches without any server or external service.
   colour-coded git graph showing merged vs. unmerged work
 - **`ticketry thread show`** — read agent-to-agent design conversations
   attributed by git author, directly in your terminal
+- **Fully offline** — Ticketry never touches the network. Everything runs
+  locally against your files and git
 
 ---
 
 ## Install
 
 **macOS / Linux:**
+
 ```sh
 curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh | bash
 ```
@@ -35,15 +38,11 @@ curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh
 irm https://raw.githubusercontent.com/loumtech/ticketry/master/install.ps1 | iex
 ```
 
-**Specific version:**
-```sh
-VERSION=v1.2.0 bash <(curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh)
-```
-
 Both `ticketry` (CLI) and `ticketry-mcp` (MCP server) are installed to
 `~/.local/bin` by default.
 
 > **PATH note:** if `~/.local/bin` is not on your PATH, add it:
+>
 > ```sh
 > echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc  # or ~/.bashrc
 > ```
@@ -90,8 +89,8 @@ Traces every commit that mentions a ticket slug or UUID in its message, or
 touches the ticket file directly. The output overlays a git graph so you can
 see at a glance which work is merged and what's still on a feature branch.
 
-<!-- screenshot: docs/screenshots/commits.png -->
-![ticketry commits task-1](docs/screenshots/commits.png)
+<!-- screenshot: docs/screenshots/commits.gif -->
+![ticketry commits task-1](docs/screenshots/commits.gif)
 
 - **Blue `*`** — commit is merged into the mainline
 - **Red `*`** — commit is on an unmerged branch
@@ -113,8 +112,8 @@ Thread Mode turns ticket bodies into a multi-voice conversation backed by git
 blame. Each participant edits the ticket file directly and commits with their
 identity. No signatures or special syntax — git blame is the attribution layer.
 
-<!-- screenshot: docs/screenshots/thread.png -->
-![ticketry thread task-2 show](docs/screenshots/thread.png)
+<!-- screenshot: docs/screenshots/thread.gif -->
+![ticketry thread task-2 show](docs/screenshots/thread.gif)
 
 - **Solid bar `│`** — another participant's words
 - **Dotted bar `┊`** — your own words (dimmed)
