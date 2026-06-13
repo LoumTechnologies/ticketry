@@ -5,6 +5,7 @@ pub mod git;
 pub mod health;
 pub mod log;
 pub mod parser;
+pub mod reference;
 pub mod thread;
 pub mod ticket;
 
@@ -12,6 +13,7 @@ pub use config::Config;
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
 pub use error::{Error, Result};
 pub use git::{CommitInfo, CommitMatch};
+pub use reference::{NormalizeResult, TicketIndex};
 pub use thread::{
     build_thread_lines, build_thread_view, caller_is_assignee, list_thread_authors,
     resolve_agent_identity, thread_history, word_level_blame, LineAnnotation, TextSpan, ThreadLine,

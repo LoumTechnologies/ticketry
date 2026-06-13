@@ -19,6 +19,7 @@ tracing-subscriber.workspace = true
 ignore.workspace = true
 uuid.workspace = true
 similar = "2"
+regex.workspace = true
 
 [dev-dependencies]
 tempfile = "3"
