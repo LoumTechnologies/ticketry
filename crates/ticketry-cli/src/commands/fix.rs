@@ -1,5 +1,6 @@
 use anyhow::Result;
 use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, Table};
+use std::path::Path;
 
 use ticketry_core::health::{HealthIssue, Severity};
 
@@ -8,11 +9,19 @@ pub struct FixArgs {
     /// Show the full detail for each issue (e.g. affected tickets/branches).
     #[arg(short, long)]
     pub details: bool,
+
+    /// Only fix reference issues in currently staged files (for pre-commit hook use).
+    /// Skips the health-check table and only normalizes ticket references.
+    #[arg(long, conflicts_with = "details")]
+    pub staged: bool,
 }
 
 pub fn run(args: FixArgs) -> Result<()> {
     let (repo_root, _config, db, branch) = super::open_db_quiet()?;
 
+    if args.staged {
+        return fix_staged_refs(&repo_root, &db, &branch);
+    }
     let issues = ticketry_core::health::run_checks(&db, &repo_root, &branch);
 
     if issues.is_empty() {
@@ -99,4 +108,52 @@ fn print_issue_table(issues: &[HealthIssue]) {
     }
 
     println!("{table}");
+}
+
+/// Normalize ticket references in staged markdown files only.
+/// Called from the pre-commit hook via `ticketry fix --staged`.
+fn fix_staged_refs(repo_root: &Path, db: &ticketry_core::Database, branch: &str) -> Result<()> {
+    let index = ticketry_core::reference::TicketIndex::from_db(db, repo_root, branch)?;
+
+    if index.slug_to_path.is_empty() && index.id_to_path.is_empty() {
+        return Ok(());
+    }
+
+    // Get list of staged files from git
+    let output = std::process::Command::new("git")
+        .args(["diff", "--cached", "--name-only", "--diff-filter=ACM"])
+        .current_dir(repo_root)
+        .output()?;
+
+    if !output.status.success() {
+        return Ok(());
+    }
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let staged: Vec<&str> = stdout.lines().filter(|l| l.ends_with(".md")).collect();
+
+    if staged.is_empty() {
+        return Ok(());
+    }
+
+    for file in &staged {
+        let abs_path = repo_root.join(file);
+        let content = match std::fs::read_to_string(&abs_path) {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let rel_path = Path::new(file);
+        let result = ticketry_core::reference::normalize_file(&content, &index, rel_path);
+
+        if result.is_modified() {
+            std::fs::write(&abs_path, &result.content)?;
+            // Re-stage so the fixed version is committed
+            std::process::Command::new("git")
+                .args(["add", file])
+                .current_dir(repo_root)
+                .status()?;
+        }
+    }
+
+    Ok(())
 }
