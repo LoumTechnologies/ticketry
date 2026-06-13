@@ -110,7 +110,7 @@ pub fn resolve_ticket(
 ) -> Result<Ticket> {
     // Try UUID lookup first.
     match db.get_ticket(id_or_slug, branch) {
-        Ok(t) => return Ok(t),
+        Ok(t) => Ok(t),
         Err(ticketry_core::Error::NotFound(_)) => {
             // Try slug lookup.
             let matches = db.get_tickets_by_slug(id_or_slug, branch)?;

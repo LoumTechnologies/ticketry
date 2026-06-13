@@ -83,6 +83,7 @@ pub fn render_ticket(ticket: &Ticket) -> String {
 
 /// Generate the initial markdown content for a new ticket.
 /// The `id` is auto-generated as a UUID v4. The `slug` is the human-readable label.
+#[allow(clippy::too_many_arguments)]
 pub fn new_ticket_content(
     slug: &str,
     status: &str,

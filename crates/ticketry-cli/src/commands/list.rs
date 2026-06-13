@@ -160,8 +160,8 @@ fn run_list(args: ListArgs) -> Result<()> {
     dedup_by_branch(&mut tickets, &branch);
 
     if tickets.is_empty() {
-        if query_text.is_some() {
-            println!("No tickets matching '{}'.", query_text.unwrap());
+        if let Some(q) = query_text {
+            println!("No tickets matching '{q}'.");
         } else {
             println!("No tickets found.");
         }

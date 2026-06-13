@@ -75,22 +75,22 @@ fn auto_detect_agents<'a>(repo_root: &Path, global: bool) -> Vec<&'a str> {
     agents.push("claude-code");
 
     // cursor: .cursor/ in repo root or ~/.cursor/ exists
-    if repo_root.join(".cursor").exists() || home.as_ref().map_or(false, |h| h.join(".cursor").exists()) {
+    if repo_root.join(".cursor").exists() || home.as_ref().is_some_and(|h| h.join(".cursor").exists()) {
         agents.push("cursor");
     }
 
     // windsurf: ~/.codeium/windsurf/ exists
-    if home.as_ref().map_or(false, |h| h.join(".codeium").join("windsurf").exists()) {
+    if home.as_ref().is_some_and(|h| h.join(".codeium").join("windsurf").exists()) {
         agents.push("windsurf");
     }
 
     // zed: ~/.config/zed/ exists
-    if home.as_ref().map_or(false, |h| h.join(".config").join("zed").exists()) {
+    if home.as_ref().is_some_and(|h| h.join(".config").join("zed").exists()) {
         agents.push("zed");
     }
 
     // codex: ~/.codex/ exists
-    if home.as_ref().map_or(false, |h| h.join(".codex").exists()) {
+    if home.as_ref().is_some_and(|h| h.join(".codex").exists()) {
         agents.push("codex");
     }
 

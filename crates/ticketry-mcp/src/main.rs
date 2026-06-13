@@ -184,7 +184,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let mode = args["mode"].as_str().unwrap_or("all");
             let query = args["query"].as_str().map(str::to_string);
             let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
-            let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
 
             match mode {
@@ -211,7 +211,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                         ..Default::default()
                     };
                     let tickets = server.db.query_tickets(&filter)?;
-                    let ghost_tickets = server.db.get_tickets_not_on_branch(&branch)?;
+                    let ghost_tickets = server.db.get_tickets_not_on_branch(branch)?;
                     Ok(json!({
                         "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
                         "tickets_on_other_branches": ghost_tickets.iter().map(|t| {
@@ -227,11 +227,11 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
         "get_ticket" => {
             let query = args["id"].as_str().unwrap_or("");
             // Try UUID lookup first
-            let t = match server.db.get_ticket(query, &branch) {
+            let t = match server.db.get_ticket(query, branch) {
                 Ok(t) => Some(t),
                 Err(ticketry_core::Error::NotFound(_)) => {
                     // Try slug lookup
-                    let slug_matches = server.db.get_tickets_by_slug(query, &branch)?;
+                    let slug_matches = server.db.get_tickets_by_slug(query, branch)?;
                     match slug_matches.len() {
                         0 => {
                             // Not found by UUID or slug — try cross-branch states
@@ -266,7 +266,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 Err(e) => return Err(e.into()),
             };
             let t = t.unwrap();
-            let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let warning = cycle_warning(&t.id, &cycle_ids);
             let states = server.db.get_ticket_branch_states(query)?;
             let mut val = serde_json::to_value(&t)?;
@@ -300,17 +300,17 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
             let (slug, parent_id) = match parent {
                 Some(pid) => {
-                    let child_slug = server.db.next_child_id(pid, &branch)?;
+                    let child_slug = server.db.next_child_id(pid, branch)?;
                     (child_slug, Some(pid.to_string()))
                 }
                 None => {
-                    let slug = config.next_slug(&server.db, &branch, false)?;
+                    let slug = config.next_slug(&server.db, branch, false)?;
                     (slug, None)
                 }
             };
 
             if !depends_on.is_empty() {
-                if let Some(cycle) = server.db.check_would_create_cycle(&branch, &slug, &depends_on)? {
+                if let Some(cycle) = server.db.check_would_create_cycle(branch, &slug, &depends_on)? {
                     anyhow::bail!("Circular dependency detected: {}", cycle.join(" → "));
                 }
             }
@@ -332,7 +332,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 parser::new_ticket_content(&slug, &status, parent_id.as_deref(), false, title, &milestones, &depends_on, dod),
             )?;
 
-            let ticket = parser::parse_ticket_file(&file_path, &branch)?;
+            let ticket = parser::parse_ticket_file(&file_path, branch)?;
             server.db.upsert_ticket(&ticket)?;
 
             let id = &ticket.id;
@@ -355,16 +355,16 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 anyhow::bail!("Invalid status '{new_status}'");
             }
 
-            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, branch)?;
             parser::set_status_in_frontmatter(&ticket.path, new_status)?;
-            let updated = parser::parse_ticket_file(&ticket.path, &branch)?;
+            let updated = parser::parse_ticket_file(&ticket.path, branch)?;
             server.db.upsert_ticket(&updated)?;
 
             // Auto-derive parent and milestone state.
             let mut auto_closed = json!({ "parents": [], "milestones": [] });
             if new_status == "done" {
                 if let Ok((parents, milestones)) = server.db.auto_derive_parent_and_milestone(
-                    &branch, &ticket.id,
+                    branch, &ticket.id,
                 ) {
                     auto_closed = json!({
                         "parents": parents,
@@ -378,9 +378,9 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "delete_ticket" => {
             let id = args["id"].as_str().unwrap_or("");
-            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, branch)?;
             std::fs::remove_file(&ticket.path)?;
-            server.db.delete_ticket(id, &branch)?;
+            server.db.delete_ticket(id, branch)?;
             Ok(json!({ "deleted": id }))
         }
 
@@ -390,7 +390,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 is_milestone: Some(true),
                 ..Default::default()
             })?;
-            let cycle_ids = server.db.find_cycle_ids_and_affected(&branch)?;
+            let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
             Ok(json!({
                 "milestones": milestones.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
@@ -405,14 +405,14 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 .to_string();
 
             let config = server.config.clone();
-            let slug = config.next_slug(&server.db, &branch, true)?;
+            let slug = config.next_slug(&server.db, branch, true)?;
 
             let dir = config.default_ticket_dir(&server.repo_root);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{slug}.milestone.md"));
             std::fs::write(&path, parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[]))?;
 
-            let ticket = parser::parse_ticket_file(&path, &branch)?;
+            let ticket = parser::parse_ticket_file(&path, branch)?;
             server.db.upsert_ticket(&ticket)?;
             let id = &ticket.id;
             let mut result = json!({
@@ -428,7 +428,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "get_status" => {
             let id = args["id"].as_str().unwrap_or("");
-            let ticket = get_or_import(&server.db, &server.repo_root, id, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, id, branch)?;
             Ok(json!({ "id": ticket.id, "slug": ticket.slug, "status": ticket.status }))
         }
 
@@ -485,10 +485,10 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let mut tickets = Vec::new();
             let mut all_descendant_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
             for query in &raw_ids {
-                let ticket = match server.db.get_ticket(query, &branch) {
+                let ticket = match server.db.get_ticket(query, branch) {
                     Ok(t) => t,
                     Err(ticketry_core::Error::NotFound(_)) => {
-                        let slug_matches = server.db.get_tickets_by_slug(query, &branch)?;
+                        let slug_matches = server.db.get_tickets_by_slug(query, branch)?;
                         if slug_matches.is_empty() {
                             anyhow::bail!("Ticket '{query}' not found on branch '{branch}'");
                         }
@@ -502,7 +502,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                     }
                     Err(e) => return Err(e.into()),
                 };
-                let descendants = server.db.get_descendant_ids(&ticket.id, &branch)?;
+                let descendants = server.db.get_descendant_ids(&ticket.id, branch)?;
                 all_descendant_ids.extend(descendants);
                 tickets.push(ticket);
             }
@@ -512,7 +512,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 &server.db,
                 &server.repo_root,
                 &ticket_ids,
-                &branch,
+                branch,
                 max_count,
             )?;
 
@@ -538,7 +538,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
         "thread_show" => {
             let query = args["id"].as_str().unwrap_or("");
             let caller_name = args["agent"].as_str().map(str::to_string);
-            let ticket = get_or_import(&server.db, &server.repo_root, query, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, query, branch)?;
 
             let rel_path = ticket.path.strip_prefix(&server.repo_root)
                 .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
@@ -596,7 +596,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
         "thread_history" => {
             let query = args["id"].as_str().unwrap_or("");
-            let ticket = get_or_import(&server.db, &server.repo_root, query, &branch)?;
+            let ticket = get_or_import(&server.db, &server.repo_root, query, branch)?;
 
             let rel_path = ticket.path.strip_prefix(&server.repo_root)
                 .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;

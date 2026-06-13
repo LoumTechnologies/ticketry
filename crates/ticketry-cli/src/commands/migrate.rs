@@ -163,18 +163,18 @@ fn inject_identity_fields(
     if let serde_yaml::Value::Mapping(ref mut m) = map {
         let key = |s: &str| serde_yaml::Value::String(s.to_string());
         let val = |s: &str| serde_yaml::Value::String(s.to_string());
-        if !m.contains_key(&key("id")) {
+        if !m.contains_key(key("id")) {
             m.insert(key("id"), val(id));
         }
-        if !m.contains_key(&key("status")) {
+        if !m.contains_key(key("status")) {
             m.insert(key("status"), val(status));
         }
         if let Some(pid) = parent_id {
-            if !m.contains_key(&key("parent_id")) {
+            if !m.contains_key(key("parent_id")) {
                 m.insert(key("parent_id"), val(pid));
             }
         }
-        if is_milestone && !m.contains_key(&key("is_milestone")) {
+        if is_milestone && !m.contains_key(key("is_milestone")) {
             m.insert(key("is_milestone"), serde_yaml::Value::Bool(true));
         }
     }

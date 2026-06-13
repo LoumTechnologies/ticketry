@@ -137,11 +137,7 @@ fn render_show_colored(
     );
     print!("  {} {}", "Viewing as".dimmed(), caller.cyan().bold());
     if let Some(ref a) = ticket.assignee {
-        if is_assignee {
-            println!("  {} {}", "(assignee:".dimmed(), format!("{a})").dimmed());
-        } else {
-            println!("  {} {}", "(assignee:".dimmed(), format!("{a})").dimmed());
-        }
+        println!("  {} {}", "(assignee:".dimmed(), format!("{a})").dimmed());
     } else {
         println!("  {}", "(no assignee)".dimmed());
     }

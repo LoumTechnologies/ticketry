@@ -140,7 +140,7 @@ pub fn word_level_blame(repo_root: &Path, file_path: &str) -> Result<Vec<TextSpa
         ])
         .current_dir(repo_root)
         .output()
-        .map_err(|e| Error::Io(e))?;
+        .map_err(Error::Io)?;
 
     let text = String::from_utf8_lossy(&output.stdout);
     let commits: Vec<(String, String, String)> = text
@@ -284,7 +284,7 @@ fn show_file_at_commit(repo_root: &Path, rel_path: &Path, commit: &str) -> Resul
         .args(["show", &format!("{commit}:{rel_str}")])
         .current_dir(repo_root)
         .output()
-        .map_err(|e| Error::Io(e))?;
+        .map_err(Error::Io)?;
 
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -508,7 +508,7 @@ pub fn list_thread_authors(repo_root: &Path, file_path: &str) -> Result<Vec<Stri
         .args(["log", "--follow", "--format=%an", "--", file_path])
         .current_dir(repo_root)
         .output()
-        .map_err(|e| Error::Io(e))?;
+        .map_err(Error::Io)?;
 
     let text = String::from_utf8_lossy(&output.stdout);
     let mut authors: Vec<String> = text
@@ -531,7 +531,7 @@ pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSna
         ])
         .current_dir(repo_root)
         .output()
-        .map_err(|e| Error::Io(e))?;
+        .map_err(Error::Io)?;
 
     let text = String::from_utf8_lossy(&output.stdout);
     let mut snapshots = Vec::new();

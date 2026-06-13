@@ -1335,10 +1335,8 @@ fn can_reach(
         if next == target {
             return true;
         }
-        if seen.insert(next.clone()) {
-            if can_reach(deps, next, target, seen) {
-                return true;
-            }
+        if seen.insert(next.clone()) && can_reach(deps, next, target, seen) {
+            return true;
         }
     }
     false

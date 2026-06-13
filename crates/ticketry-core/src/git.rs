@@ -359,8 +359,7 @@ pub fn find_commits_with_gaps(
             continue;
         }
         // Look forward (older commits) for ticket matches on a side branch
-        for j in (i + 1)..all_commits.len() {
-            let next = &all_commits[j];
+        for next in all_commits.iter().skip(i + 1) {
             // Stop at the next main-line merge (different branch segment)
             if next.is_merge && next.graph.trim_start().starts_with('*') {
                 break;
