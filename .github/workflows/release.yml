@@ -2,15 +2,87 @@ name: Release
 
 on:
   push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+    branches: [master]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: write
 
 jobs:
+  version:
+    name: Compute Version
+    runs-on: ubuntu-22.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      skip: ${{ steps.version.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version
+        id: version
+        run: |
+          # When triggered by a manual tag push, use it directly
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${{ github.ref_name }}" >> $GITHUB_OUTPUT
+            echo "skip=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Skip if HEAD is already tagged with a semver tag
+          if git tag --points-at HEAD | grep -qE '^v[0-9]'; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Find latest semver tag
+          LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
+          if [ -z "$LATEST" ]; then
+            LATEST="v0.0.0"
+          fi
+
+          # Collect commits since last tag (or all commits if no tag yet)
+          if [ "$LATEST" = "v0.0.0" ]; then
+            COMMITS=$(git log --format="%s" HEAD)
+          else
+            COMMITS=$(git log --format="%s" "${LATEST}..HEAD")
+          fi
+
+          if [ -z "$COMMITS" ]; then
+            echo "skip=true" >> $GITHUB_OUTPUT
+            exit 0
+          fi
+
+          # Determine bump type from conventional commits
+          # BREAKING CHANGE or !: → major, feat: → minor, everything else → patch
+          VER="${LATEST#v}"
+          MAJOR="${VER%%.*}"; REST="${VER#*.}"
+          MINOR="${REST%%.*}"; PATCH="${REST#*.}"
+          BUMP="patch"
+
+          while IFS= read -r msg; do
+            if echo "$msg" | grep -qiE 'BREAKING[[:space:]-]CHANGE|!:'; then
+              BUMP="major"; break
+            elif echo "$msg" | grep -qE '^feat(\([^)]+\))?:'; then
+              [ "$BUMP" = "patch" ] && BUMP="minor"
+            fi
+          done <<< "$COMMITS"
+
+          case "$BUMP" in
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            patch) PATCH=$((PATCH + 1)) ;;
+          esac
+
+          NEW_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+          echo "tag=$NEW_TAG" >> $GITHUB_OUTPUT
+          echo "skip=false" >> $GITHUB_OUTPUT
+
   build:
     name: Build ${{ matrix.target }}
+    needs: version
+    if: needs.version.outputs.skip != 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -18,20 +90,15 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             os: ubuntu-22.04
-            artifact: ticketry
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04
-            artifact: ticketry
             use_cross: true
           - target: x86_64-apple-darwin
             os: macos-13
-            artifact: ticketry
           - target: aarch64-apple-darwin
             os: macos-14
-            artifact: ticketry
           - target: x86_64-pc-windows-msvc
             os: windows-2022
-            artifact: ticketry.exe
 
     steps:
       - uses: actions/checkout@v4
@@ -40,30 +107,32 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
+      - uses: Swatinem/rust-cache@v2
+
       - name: Install cross
-        if: matrix.use_cross
+        if: matrix.use_cross == true
         run: cargo install cross --locked
 
       - name: Build
         run: |
           if [ "${{ matrix.use_cross }}" = "true" ]; then
-            cross build --release --bin ticketry --target ${{ matrix.target }}
+            cross build --release --bin ticketry --bin ticketry-mcp --target ${{ matrix.target }}
           else
-            cargo build --release --bin ticketry --target ${{ matrix.target }}
+            cargo build --release --bin ticketry --bin ticketry-mcp --target ${{ matrix.target }}
           fi
         shell: bash
 
       - name: Package
         run: |
-          TAG="${{ github.ref_name }}"
+          TAG="${{ needs.version.outputs.tag }}"
           TARGET="${{ matrix.target }}"
-          BIN="target/$TARGET/release/${{ matrix.artifact }}"
-          ARCHIVE="ticketry-$TAG-$TARGET"
           mkdir -p dist
           if [[ "$TARGET" == *windows* ]]; then
-            cp "$BIN" "dist/$ARCHIVE.exe"
+            cp "target/$TARGET/release/ticketry.exe"     "dist/ticketry-$TAG-$TARGET.exe"
+            cp "target/$TARGET/release/ticketry-mcp.exe" "dist/ticketry-mcp-$TAG-$TARGET.exe"
           else
-            tar -czf "dist/$ARCHIVE.tar.gz" -C "target/$TARGET/release" ticketry
+            tar -czf "dist/ticketry-$TAG-$TARGET.tar.gz"     -C "target/$TARGET/release" ticketry
+            tar -czf "dist/ticketry-mcp-$TAG-$TARGET.tar.gz" -C "target/$TARGET/release" ticketry-mcp
           fi
         shell: bash
 
@@ -74,7 +143,7 @@ jobs:
 
   release:
     name: Create GitHub Release
-    needs: build
+    needs: [version, build]
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/download-artifact@v4
@@ -84,5 +153,24 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ needs.version.outputs.tag }}
           files: artifacts/**
           generate_release_notes: true
+          body: |
+            ## Install
+
+            **macOS / Linux**
+            ```sh
+            curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh | bash
+            ```
+
+            **Windows (PowerShell)**
+            ```powershell
+            irm https://raw.githubusercontent.com/loumtech/ticketry/master/install.ps1 | iex
+            ```
+
+            Installs both `ticketry` (CLI) and `ticketry-mcp` (MCP server).
+
+            ### Manual download
+            Pick the archive for your platform from the assets below.
+            Extract and place the binaries somewhere on your `PATH`.
