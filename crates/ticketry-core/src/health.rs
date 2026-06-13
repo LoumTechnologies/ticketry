@@ -32,15 +32,48 @@ pub struct HealthIssue {
 }
 
 impl HealthIssue {
-    fn error(code: &'static str, title: impl Into<String>, detail: impl Into<String>, fixable: bool) -> Self {
-        Self { severity: Severity::Error, code, title: title.into(), detail: detail.into(), fixable }
+    fn error(
+        code: &'static str,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        fixable: bool,
+    ) -> Self {
+        Self {
+            severity: Severity::Error,
+            code,
+            title: title.into(),
+            detail: detail.into(),
+            fixable,
+        }
     }
-    fn warn(code: &'static str, title: impl Into<String>, detail: impl Into<String>, fixable: bool) -> Self {
-        Self { severity: Severity::Warning, code, title: title.into(), detail: detail.into(), fixable }
+    fn warn(
+        code: &'static str,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        fixable: bool,
+    ) -> Self {
+        Self {
+            severity: Severity::Warning,
+            code,
+            title: title.into(),
+            detail: detail.into(),
+            fixable,
+        }
     }
     #[allow(dead_code)]
-    fn info(code: &'static str, title: impl Into<String>, detail: impl Into<String>, fixable: bool) -> Self {
-        Self { severity: Severity::Info, code, title: title.into(), detail: detail.into(), fixable }
+    fn info(
+        code: &'static str,
+        title: impl Into<String>,
+        detail: impl Into<String>,
+        fixable: bool,
+    ) -> Self {
+        Self {
+            severity: Severity::Info,
+            code,
+            title: title.into(),
+            detail: detail.into(),
+            fixable,
+        }
     }
 }
 
@@ -240,12 +273,18 @@ fn check_depends_on_slugs(issues: &mut Vec<HealthIssue>, db: &Database, branch: 
 
     let mut report = String::new();
     for (ticket_id, dep_slug) in &slug_entries {
-        report.push_str(&format!("  {} depends on '{}' (slug, should be UUID)\n", ticket_id, dep_slug));
+        report.push_str(&format!(
+            "  {} depends on '{}' (slug, should be UUID)\n",
+            ticket_id, dep_slug
+        ));
     }
 
     issues.push(HealthIssue::warn(
         "DEPENDS_ON_SLUGS",
-        format!("{} depends_on reference(s) use slugs instead of UUIDs", slug_entries.len()),
+        format!(
+            "{} depends_on reference(s) use slugs instead of UUIDs",
+            slug_entries.len()
+        ),
         format!(
             "Some tickets reference dependencies by slug instead of UUID. \
              Slugs can collide across branches; UUIDs are canonical. \
@@ -289,7 +328,9 @@ fn check_reserved_extra_fields(issues: &mut Vec<HealthIssue>, db: &Database, bra
 
     let mut report = String::new();
     for (slug, field) in &violations {
-        report.push_str(&format!("  {slug}: '{field}' is inferred, remove from YAML\n"));
+        report.push_str(&format!(
+            "  {slug}: '{field}' is inferred, remove from YAML\n"
+        ));
     }
 
     issues.push(HealthIssue::warn(
@@ -329,7 +370,10 @@ pub fn run_fixes(db: &Database, repo_root: &Path, branch: &str) -> Result<Vec<St
             }
             "DEPENDS_ON_SLUGS" => {
                 if let Ok(count) = fix_depends_on_slugs(db, repo_root, branch) {
-                    fixed.push(format!("Normalized {} depends_on reference(s) from slugs to UUIDs", count));
+                    fixed.push(format!(
+                        "Normalized {} depends_on reference(s) from slugs to UUIDs",
+                        count
+                    ));
                 }
             }
             _ => {}
@@ -346,7 +390,9 @@ fn fix_db_not_tracked(repo_root: &Path) -> Result<()> {
         .output()?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(crate::Error::Git(git2::Error::from_str(&format!("git rm --cached failed: {stderr}"))));
+        return Err(crate::Error::Git(git2::Error::from_str(&format!(
+            "git rm --cached failed: {stderr}"
+        ))));
     }
     Ok(())
 }

@@ -36,14 +36,22 @@ struct RpcError {
 
 impl Response {
     fn ok(id: Value, result: Value) -> Self {
-        Self { jsonrpc: "2.0", id, result: Some(result), error: None }
+        Self {
+            jsonrpc: "2.0",
+            id,
+            result: Some(result),
+            error: None,
+        }
     }
     fn err(id: Value, code: i32, message: impl Into<String>) -> Self {
         Self {
             jsonrpc: "2.0",
             id,
             result: None,
-            error: Some(RpcError { code, message: message.into() }),
+            error: Some(RpcError {
+                code,
+                message: message.into(),
+            }),
         }
     }
 }
@@ -62,7 +70,11 @@ impl Server {
         let repo_root = git::find_repo_root(&cwd)?;
         let config = Config::load(&repo_root)?;
         let db = Database::open(&repo_root.join(".ticketry").join("index.db"))?;
-        Ok(Self { repo_root, config, db })
+        Ok(Self {
+            repo_root,
+            config,
+            db,
+        })
     }
 
     fn branch(&self) -> String {
@@ -108,11 +120,13 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
     // reindex. The SAVEPOINT in db.reindex_branch ensures old data survives a failure.
     let reindex_err = ticketry_core::reindex_branch(&server.db, &server.repo_root, &branch)
         .err()
-        .map(|e| format!(
-            "REINDEX FAILED ({e}). The DB index may be stale. \
+        .map(|e| {
+            format!(
+                "REINDEX FAILED ({e}). The DB index may be stale. \
              A write lock is likely held by another ticketry process (e.g. `ticketry ui`). \
              Close it, then run `ticketry index` to rebuild the index."
-        ));
+            )
+        });
 
     let mut value = dispatch_tool(server, name, args, &branch)?;
 
@@ -132,9 +146,17 @@ fn call_tool(server: &Server, name: &str, args: &Value) -> Result<Value> {
             ticketry_core::health::Severity::Warning => "WARNING",
             ticketry_core::health::Severity::Info => "INFO",
         };
-        let fixable = if issue.fixable { " (fixable with `ticketry fix`)" } else { "" };
-        warnings.push(format!("HEALTH_{severity} [{code}]: {title}{fixable} — {detail}",
-            code = issue.code, title = issue.title, detail = issue.detail));
+        let fixable = if issue.fixable {
+            " (fixable with `ticketry fix`)"
+        } else {
+            ""
+        };
+        warnings.push(format!(
+            "HEALTH_{severity} [{code}]: {title}{fixable} — {detail}",
+            code = issue.code,
+            title = issue.title,
+            detail = issue.detail
+        ));
     }
 
     // Orphaned milestone references.
@@ -183,19 +205,24 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
         "list_tickets" => {
             let mode = args["mode"].as_str().unwrap_or("all");
             let query = args["query"].as_str().map(str::to_string);
-            let milestone_id = resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
+            let milestone_id =
+                resolve_milestone_optional(&server.db, branch, args["milestone"].as_str())?;
             let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
             let divergent_ids = server.db.find_divergent_ticket_ids()?;
 
             match mode {
                 "next" => {
-                    let tickets = server.db.query_unblocked(milestone_id.as_deref(), &[], None)?;
+                    let tickets = server
+                        .db
+                        .query_unblocked(milestone_id.as_deref(), &[], None)?;
                     Ok(json!({
                         "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
                     }))
                 }
                 "blocked" => {
-                    let tickets = server.db.query_blocked(milestone_id.as_deref(), &[], None)?;
+                    let tickets = server
+                        .db
+                        .query_blocked(milestone_id.as_deref(), &[], None)?;
                     Ok(json!({
                         "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
                     }))
@@ -271,7 +298,10 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let states = server.db.get_ticket_branch_states(query)?;
             let mut val = serde_json::to_value(&t)?;
             if states.len() > 1 {
-                val["branch_states"] = json!(states.iter().map(|(b, s)| json!({"branch": b, "status": s})).collect::<Vec<_>>());
+                val["branch_states"] = json!(states
+                    .iter()
+                    .map(|(b, s)| json!({"branch": b, "status": s}))
+                    .collect::<Vec<_>>());
             }
             if let Some(w) = warning {
                 val["_warning"] = json!(w);
@@ -288,11 +318,19 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let parent = args["parent"].as_str();
             let milestones: Vec<String> = args["milestones"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
                 .unwrap_or_default();
             let depends_on: Vec<String> = args["depends_on"]
                 .as_array()
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
                 .unwrap_or_default();
             let path_arg = args["path"].as_str();
 
@@ -310,16 +348,26 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             };
 
             if !depends_on.is_empty() {
-                if let Some(cycle) = server.db.check_would_create_cycle(branch, &slug, &depends_on)? {
+                if let Some(cycle) =
+                    server
+                        .db
+                        .check_would_create_cycle(branch, &slug, &depends_on)?
+                {
                     anyhow::bail!("Circular dependency detected: {}", cycle.join(" → "));
                 }
             }
 
             let file_path = if let Some(p) = path_arg {
                 let p = std::path::PathBuf::from(p);
-                if p.is_absolute() { p } else { server.repo_root.join(p) }
+                if p.is_absolute() {
+                    p
+                } else {
+                    server.repo_root.join(p)
+                }
             } else {
-                config.default_ticket_dir(&server.repo_root).join(format!("{slug}.task.md"))
+                config
+                    .default_ticket_dir(&server.repo_root)
+                    .join(format!("{slug}.task.md"))
             };
 
             if let Some(dir) = file_path.parent() {
@@ -329,7 +377,16 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let dod = &server.config.ticket.definition_of_done;
             std::fs::write(
                 &file_path,
-                parser::new_ticket_content(&slug, &status, parent_id.as_deref(), false, title, &milestones, &depends_on, dod),
+                parser::new_ticket_content(
+                    &slug,
+                    &status,
+                    parent_id.as_deref(),
+                    false,
+                    title,
+                    &milestones,
+                    &depends_on,
+                    dod,
+                ),
             )?;
 
             let ticket = parser::parse_ticket_file(&file_path, branch)?;
@@ -363,9 +420,10 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             // Auto-derive parent and milestone state.
             let mut auto_closed = json!({ "parents": [], "milestones": [] });
             if new_status == "done" {
-                if let Ok((parents, milestones)) = server.db.auto_derive_parent_and_milestone(
-                    branch, &ticket.id,
-                ) {
+                if let Ok((parents, milestones)) = server
+                    .db
+                    .auto_derive_parent_and_milestone(branch, &ticket.id)
+                {
                     auto_closed = json!({
                         "parents": parents,
                         "milestones": milestones,
@@ -410,7 +468,10 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let dir = config.default_ticket_dir(&server.repo_root);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{slug}.milestone.md"));
-            std::fs::write(&path, parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[]))?;
+            std::fs::write(
+                &path,
+                parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[]),
+            )?;
 
             let ticket = parser::parse_ticket_file(&path, branch)?;
             server.db.upsert_ticket(&ticket)?;
@@ -431,7 +492,6 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let ticket = get_or_import(&server.db, &server.repo_root, id, branch)?;
             Ok(json!({ "id": ticket.id, "slug": ticket.slug, "status": ticket.status }))
         }
-
 
         "index" => {
             let branches = git::list_local_branches(&server.repo_root)?;
@@ -457,7 +517,8 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 if status == "archived" && !args["include_archived"].as_bool().unwrap_or(false) {
                     continue;
                 }
-                let col: Vec<_> = all.iter()
+                let col: Vec<_> = all
+                    .iter()
                     .filter(|t| &t.status == status)
                     .map(|t| ticket_summary(t, &cycle_ids, &divergent_ids))
                     .collect();
@@ -469,9 +530,15 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
         "find_ticket_commits" => {
             // Accept either "id" (string) or "ids" (array of strings)
             let raw_ids: Vec<String> = if let Some(arr) = args["ids"].as_array() {
-                arr.iter().filter_map(|v| v.as_str().map(String::from)).collect()
+                arr.iter()
+                    .filter_map(|v| v.as_str().map(String::from))
+                    .collect()
             } else if let Some(s) = args["id"].as_str() {
-                if s.is_empty() { vec![] } else { vec![s.to_string()] }
+                if s.is_empty() {
+                    vec![]
+                } else {
+                    vec![s.to_string()]
+                }
             } else {
                 vec![]
             };
@@ -483,7 +550,8 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
             // Resolve each ID (UUID first, then slug)
             let mut tickets = Vec::new();
-            let mut all_descendant_ids: std::collections::HashSet<String> = std::collections::HashSet::new();
+            let mut all_descendant_ids: std::collections::HashSet<String> =
+                std::collections::HashSet::new();
             for query in &raw_ids {
                 let ticket = match server.db.get_ticket(query, branch) {
                     Ok(t) => t,
@@ -540,9 +608,12 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let caller_name = args["agent"].as_str().map(str::to_string);
             let ticket = get_or_import(&server.db, &server.repo_root, query, branch)?;
 
-            let rel_path = ticket.path.strip_prefix(&server.repo_root)
+            let rel_path = ticket
+                .path
+                .strip_prefix(&server.repo_root)
                 .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
-            let file_path = rel_path.to_str()
+            let file_path = rel_path
+                .to_str()
                 .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 ticket path"))?;
 
             let agent = if let Some(ref raw) = caller_name {
@@ -555,7 +626,8 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let spans = ticketry_core::word_level_blame(&server.repo_root, file_path)?;
             let lines = ticketry_core::build_thread_lines(&ticket.description, &spans, &caller);
             let utterances = ticketry_core::build_thread_view(&ticket.description, &spans, &caller);
-            let is_assignee = ticketry_core::caller_is_assignee(&caller, ticket.assignee.as_deref());
+            let is_assignee =
+                ticketry_core::caller_is_assignee(&caller, ticket.assignee.as_deref());
 
             let authors = ticketry_core::list_thread_authors(&server.repo_root, file_path)?;
 
@@ -598,9 +670,12 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let query = args["id"].as_str().unwrap_or("");
             let ticket = get_or_import(&server.db, &server.repo_root, query, branch)?;
 
-            let rel_path = ticket.path.strip_prefix(&server.repo_root)
+            let rel_path = ticket
+                .path
+                .strip_prefix(&server.repo_root)
                 .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
-            let file_path = rel_path.to_str()
+            let file_path = rel_path
+                .to_str()
                 .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 ticket path"))?;
 
             let snapshots = ticketry_core::thread_history(&server.repo_root, file_path)?;
@@ -672,7 +747,9 @@ fn min_body_warning(config: &Config, body: &str, slug: &str) -> Option<String> {
         Some(format!(
             "Ticket '{}' body is {} chars (minimum is {}). \
              Consider adding acceptance criteria or a `See parent:` reference.",
-            slug, trimmed.len(), min
+            slug,
+            trimmed.len(),
+            min
         ))
     } else {
         None
@@ -694,7 +771,7 @@ fn resolve_milestone_optional(
     // Try direct UUID lookup first
     match db.get_ticket(raw, branch) {
         Ok(t) if t.is_milestone => return Ok(Some(t.id)),
-        _ => {},
+        _ => {}
     }
     // Try slug resolution
     if let Some(uuid) = db.resolve_milestone_slug(branch, raw)? {

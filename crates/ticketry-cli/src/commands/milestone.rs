@@ -72,14 +72,20 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
     std::fs::create_dir_all(&dir)?;
     let file_path = dir.join(format!("{slug}.milestone.md"));
 
-    let content = parser::new_ticket_content(&slug, &status, None, true, &args.title, &[], &[], &[]);
+    let content =
+        parser::new_ticket_content(&slug, &status, None, true, &args.title, &[], &[], &[]);
     std::fs::write(&file_path, &content)?;
 
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
     db.upsert_ticket(&ticket)?;
 
     let id = &ticket.id;
-    println!("Created milestone {} ({}) — {}", slug, id, file_path.display());
+    println!(
+        "Created milestone {} ({}) — {}",
+        slug,
+        id,
+        file_path.display()
+    );
 
     // Warn if body is below min_body threshold.
     // Note: only top-level `new.rs` exports check_min_body; we inline the same logic here
@@ -131,7 +137,10 @@ fn cmd_show(args: MilestoneShowArgs) -> Result<()> {
         Err(e) => return Err(e.into()),
     };
 
-    println!("◆ {} — {} [{}]", milestone.id, milestone.title, milestone.status);
+    println!(
+        "◆ {} — {} [{}]",
+        milestone.id, milestone.title, milestone.status
+    );
 
     let tickets = db.query_tickets(&TicketFilter {
         branch: Some(branch),
@@ -178,7 +187,10 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
     let refreshed = parser::parse_ticket_file(&ticket.path, &branch)?;
     db.upsert_ticket(&refreshed)?;
 
-    println!("Added '{}' to milestone '{}'", args.ticket_id, args.milestone_id);
+    println!(
+        "Added '{}' to milestone '{}'",
+        args.ticket_id, args.milestone_id
+    );
     Ok(())
 }
 

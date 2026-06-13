@@ -14,8 +14,7 @@ pub fn run() -> Result<()> {
 
         if let Some(worktree_path) = worktrees.get(branch.as_str()) {
             // Branch has an active worktree — read from the filesystem.
-            let branch_config =
-                Config::load(worktree_path).unwrap_or_else(|_| config.clone());
+            let branch_config = Config::load(worktree_path).unwrap_or_else(|_| config.clone());
             let paths = match parser::scan_repo(worktree_path) {
                 Ok(p) => p,
                 Err(e) => {
@@ -38,14 +37,13 @@ pub fn run() -> Result<()> {
             let _ = branch_config; // loaded for potential future use
         } else {
             // Branch is not checked out — read from git objects.
-            let files =
-                match git::read_ticket_files_from_branch(&repo_root, branch) {
-                    Ok(f) => f,
-                    Err(e) => {
-                        eprintln!("Warning: cannot read branch '{}': {}", branch, e);
-                        continue;
-                    }
-                };
+            let files = match git::read_ticket_files_from_branch(&repo_root, branch) {
+                Ok(f) => f,
+                Err(e) => {
+                    eprintln!("Warning: cannot read branch '{}': {}", branch, e);
+                    continue;
+                }
+            };
 
             for (rel_path, content) in files {
                 let fake_path = repo_root.join(&rel_path);

@@ -219,7 +219,10 @@ fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
         let existing = fs::read_to_string(&gitignore)?;
         // Match the exact line rather than a substring to avoid false positives
         // (e.g. a comment mentioning ".ticketry").
-        if existing.lines().any(|l| l.trim() == "/.ticketry/" || l.trim() == ".ticketry/") {
+        if existing
+            .lines()
+            .any(|l| l.trim() == "/.ticketry/" || l.trim() == ".ticketry/")
+        {
             println!(".ticketry/ already gitignored — skipping");
             return Ok(());
         }

@@ -53,7 +53,11 @@ pub fn run(args: NewArgs) -> Result<()> {
     let (slug, parent_id) = match args.parent {
         Some(ref parent_id) => {
             if db.get_ticket(parent_id, &branch).is_err() {
-                bail!("Parent ticket '{}' not found on branch '{}'", parent_id, branch);
+                bail!(
+                    "Parent ticket '{}' not found on branch '{}'",
+                    parent_id,
+                    branch
+                );
             }
             let child_slug = db.next_child_id(parent_id, &branch)?;
             (child_slug, Some(parent_id.as_str()))
@@ -137,7 +141,11 @@ pub fn resolve_ticket_path(
     id: &str,
     is_milestone: bool,
 ) -> Result<PathBuf> {
-    let ext = if is_milestone { ".milestone.md" } else { ".task.md" };
+    let ext = if is_milestone {
+        ".milestone.md"
+    } else {
+        ".task.md"
+    };
     let filename = format!("{id}{ext}");
 
     if let Some(p) = path_arg {

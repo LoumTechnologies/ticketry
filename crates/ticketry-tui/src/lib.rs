@@ -40,14 +40,23 @@ use ticketry_core::{git, parser, reindex_branch, Config, Database, Ticket, Ticke
 // ── Theme ─────────────────────────────────────────────────────────────────────
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum ThemeName { Dark, Light }
+enum ThemeName {
+    Dark,
+    Light,
+}
 
 impl ThemeName {
     fn next(self) -> Self {
-        match self { Self::Dark => Self::Light, Self::Light => Self::Dark }
+        match self {
+            Self::Dark => Self::Light,
+            Self::Light => Self::Dark,
+        }
     }
     fn label(self) -> &'static str {
-        match self { Self::Dark => "Dark", Self::Light => "Light" }
+        match self {
+            Self::Dark => "Dark",
+            Self::Light => "Light",
+        }
     }
 }
 
@@ -388,15 +397,10 @@ fn handle_normal(app: &mut App, key: KeyEvent) -> bool {
                 if let Some(next_status) = app.move_status(&ticket) {
                     let next_status = next_status.to_string();
                     if parser::set_status_in_frontmatter(&ticket.path, &next_status).is_ok() {
-                        if let Ok(updated) =
-                            parser::parse_ticket_file(&ticket.path, &app.branch)
-                        {
+                        if let Ok(updated) = parser::parse_ticket_file(&ticket.path, &app.branch) {
                             let _ = app.db.upsert_ticket(&updated);
                         }
-                        app.set_message(&format!(
-                            "Moved {} → {}",
-                            ticket.id, next_status
-                        ));
+                        app.set_message(&format!("Moved {} → {}", ticket.id, next_status));
                         app.detail_scroll = 0;
                     }
                     let _ = app.reload();
@@ -654,14 +658,24 @@ fn render_list(f: &mut Frame, area: Rect, app: &App) {
             ListItem::new(Line::from(vec![
                 Span::raw(indent),
                 Span::raw(prefix),
-                Span::styled(format!("{:<20}", t.id), Style::default().fg(app.theme.accent).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    format!("{:<20}", t.id),
+                    Style::default()
+                        .fg(app.theme.accent)
+                        .add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(
                     format!("[{:^11}]", t.status),
-                    Style::default().fg(status_color).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(status_color)
+                        .add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(cycle_marker, Style::default().fg(Color::Red)),
                 Span::styled(divergent_marker, Style::default().fg(Color::Magenta)),
-                Span::styled(format!(" {}", t.title), Style::default().add_modifier(Modifier::ITALIC)),
+                Span::styled(
+                    format!(" {}", t.title),
+                    Style::default().add_modifier(Modifier::ITALIC),
+                ),
             ]))
         })
         .collect();
@@ -754,15 +768,11 @@ fn markdown_to_lines(md: &str, theme: &Theme) -> Vec<Line<'static>> {
 
         // ── Unordered list ────────────────────────────────────────
         if let Some(rest) = trimmed.strip_prefix("- ") {
-            lines.push(Line::from(inline_spans(
-                &format!("  • {rest}"), theme,
-            )));
+            lines.push(Line::from(inline_spans(&format!("  • {rest}"), theme)));
             continue;
         }
         if let Some(rest) = trimmed.strip_prefix("* ") {
-            lines.push(Line::from(inline_spans(
-                &format!("  • {rest}"), theme,
-            )));
+            lines.push(Line::from(inline_spans(&format!("  • {rest}"), theme)));
             continue;
         }
 
@@ -770,9 +780,7 @@ fn markdown_to_lines(md: &str, theme: &Theme) -> Vec<Line<'static>> {
         if let Some(rest) = strip_ordered_prefix(trimmed) {
             let prefix_end = trimmed.find(". ").unwrap() + 2;
             let num = &trimmed[..prefix_end];
-            lines.push(Line::from(inline_spans(
-                &format!("  {num}{rest}"), theme,
-            )));
+            lines.push(Line::from(inline_spans(&format!("  {num}{rest}"), theme)));
             continue;
         }
 
@@ -889,7 +897,10 @@ fn inline_spans(text: &str, theme: &Theme) -> Vec<Span<'static>> {
             if !code_text.is_empty() {
                 spans.push(Span::styled(
                     code_text,
-                    Style::default().fg(theme.code_fg).bg(theme.code_bg).add_modifier(Modifier::BOLD),
+                    Style::default()
+                        .fg(theme.code_fg)
+                        .bg(theme.code_bg)
+                        .add_modifier(Modifier::BOLD),
                 ));
             }
             continue;
@@ -905,7 +916,7 @@ fn inline_spans(text: &str, theme: &Theme) -> Vec<Span<'static>> {
                 i += 1;
             }
             i += 1; // skip ]
-            // Skip the (url) portion
+                    // Skip the (url) portion
             if i < len && chars[i] == '(' {
                 i += 1;
                 while i < len && chars[i] != ')' {
@@ -918,7 +929,9 @@ fn inline_spans(text: &str, theme: &Theme) -> Vec<Span<'static>> {
             if !link_text.is_empty() {
                 spans.push(Span::styled(
                     link_text,
-                    Style::default().fg(theme.accent).add_modifier(Modifier::UNDERLINED),
+                    Style::default()
+                        .fg(theme.accent)
+                        .add_modifier(Modifier::UNDERLINED),
                 ));
             }
             continue;
@@ -1007,7 +1020,9 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
     ];
 
     // ── Metadata fields (labels dim+italic, values normal or bold) ───
-    let label_style = Style::default().fg(t_theme.text_dim).add_modifier(Modifier::ITALIC);
+    let label_style = Style::default()
+        .fg(t_theme.text_dim)
+        .add_modifier(Modifier::ITALIC);
     let status_color = match t.status.as_str() {
         "done" => Color::Green,
         "in-progress" => Color::Yellow,
@@ -1022,7 +1037,10 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
 
     lines.push(Line::from(vec![
         Span::styled("File:      ", label_style),
-        Span::styled(t.path.display().to_string(), Style::default().fg(t_theme.text_dim)),
+        Span::styled(
+            t.path.display().to_string(),
+            Style::default().fg(t_theme.text_dim),
+        ),
     ]));
 
     if let Some(ref a) = t.assignee {
@@ -1070,7 +1088,10 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(
             "Branch States",
-            Style::default().fg(t_theme.text_dim).add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(t_theme.text_dim)
+                .add_modifier(Modifier::UNDERLINED)
+                .add_modifier(Modifier::BOLD),
         )]));
         for (b, s) in states {
             let is_current = b == &app.branch;
@@ -1091,7 +1112,10 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
         lines.push(Line::from(""));
         lines.push(Line::from(vec![Span::styled(
             "Description",
-            Style::default().fg(t_theme.text_dim).add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .fg(t_theme.text_dim)
+                .add_modifier(Modifier::UNDERLINED)
+                .add_modifier(Modifier::BOLD),
         )]));
         lines.extend(markdown_to_lines(&t.description, &app.theme));
     }
@@ -1114,7 +1138,10 @@ fn render_footer(f: &mut Frame, area: Rect, app: &App) {
     let line = match app.mode {
         Mode::Normal => footer_normal(app),
         Mode::Filter => Line::from(Span::styled(
-            format!(" FILTER: type to filter, Enter to apply, Esc to cancel  ▏{}█ ", app.filter),
+            format!(
+                " FILTER: type to filter, Enter to apply, Esc to cancel  ▏{}█ ",
+                app.filter
+            ),
             Style::default().bg(Color::Yellow).fg(Color::Black),
         )),
         Mode::ConfirmDelete => Line::from(Span::styled(
@@ -1142,8 +1169,12 @@ fn render_footer(f: &mut Frame, area: Rect, app: &App) {
 fn footer_normal(app: &App) -> Line<'static> {
     let mut parts: Vec<Span> = Vec::new();
 
-    let dim = Style::default().fg(app.theme.text_dim).add_modifier(Modifier::ITALIC);
-    let bright = Style::default().fg(app.theme.text).add_modifier(Modifier::BOLD);
+    let dim = Style::default()
+        .fg(app.theme.text_dim)
+        .add_modifier(Modifier::ITALIC);
+    let bright = Style::default()
+        .fg(app.theme.text)
+        .add_modifier(Modifier::BOLD);
 
     parts.push(Span::styled(" ", dim));
     parts.push(Span::styled("↑↓", bright));
@@ -1191,7 +1222,9 @@ fn render_settings(f: &mut Frame, app: &App) {
                 .add_modifier(Modifier::UNDERLINED),
         )),
         Line::from(""),
-        Line::from(Span::raw(format!("  Theme: {current}  ←→  Switch to {other}"))),
+        Line::from(Span::raw(format!(
+            "  Theme: {current}  ←→  Switch to {other}"
+        ))),
         Line::from(""),
         Line::from(""),
         Line::from(Span::styled(
@@ -1205,7 +1238,11 @@ fn render_settings(f: &mut Frame, app: &App) {
     ];
 
     let popup = Paragraph::new(text)
-        .block(Block::default().borders(Borders::ALL).style(Style::default().bg(theme.surface).fg(theme.text)))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .style(Style::default().bg(theme.surface).fg(theme.text)),
+        )
         .style(Style::default().fg(theme.text));
 
     let area = centered_rect(50, 14, f.size());
@@ -1229,7 +1266,10 @@ fn render_confirm_delete(f: &mut Frame, app: &App) {
                 .add_modifier(Modifier::UNDERLINED),
         )),
         Line::from(""),
-        Line::from(Span::styled(format!("  {ticket}"), Style::default().add_modifier(Modifier::ITALIC))),
+        Line::from(Span::styled(
+            format!("  {ticket}"),
+            Style::default().add_modifier(Modifier::ITALIC),
+        )),
         Line::from(""),
         Line::from(Span::styled(
             "  [y / Enter] confirm    [any other key] cancel",
@@ -1238,7 +1278,11 @@ fn render_confirm_delete(f: &mut Frame, app: &App) {
     ];
 
     let popup = Paragraph::new(text)
-        .block(Block::default().borders(Borders::ALL).style(Style::default().bg(app.theme.surface).fg(app.theme.text)))
+        .block(
+            Block::default()
+                .borders(Borders::ALL)
+                .style(Style::default().bg(app.theme.surface).fg(app.theme.text)),
+        )
         .style(Style::default().fg(app.theme.text));
 
     let area = centered_rect(50, 8, f.size());
@@ -1260,7 +1304,9 @@ fn render_help(f: &mut Frame, app: &App) {
         Line::from(""),
         Line::from(Span::styled(
             " Navigation",
-            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .add_modifier(Modifier::UNDERLINED)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from("    ↑↓ / j k        move up / down"),
         Line::from("    ←→              scroll detail pane"),
@@ -1270,7 +1316,9 @@ fn render_help(f: &mut Frame, app: &App) {
         Line::from(""),
         Line::from(Span::styled(
             " Actions",
-            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .add_modifier(Modifier::UNDERLINED)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from("    Enter           confirm / apply filter"),
         Line::from("    m               move ticket (cycle status)"),
@@ -1279,7 +1327,9 @@ fn render_help(f: &mut Frame, app: &App) {
         Line::from(""),
         Line::from(Span::styled(
             " Filter & Help",
-            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .add_modifier(Modifier::UNDERLINED)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from("    /               filter by id, title, or status"),
         Line::from("    Enter           apply filter"),
@@ -1288,7 +1338,9 @@ fn render_help(f: &mut Frame, app: &App) {
         Line::from(""),
         Line::from(Span::styled(
             " Quit",
-            Style::default().add_modifier(Modifier::UNDERLINED).add_modifier(Modifier::BOLD),
+            Style::default()
+                .add_modifier(Modifier::UNDERLINED)
+                .add_modifier(Modifier::BOLD),
         )),
         Line::from("    q               quit"),
     ];

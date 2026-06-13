@@ -11,8 +11,8 @@ pub fn run() -> Result<()> {
     let cwd = std::env::current_dir()?;
     let repo_root = ticketry_core::git::find_repo_root(&cwd)?;
     let config = Config::load(&repo_root)?;
-    let branch = ticketry_core::git::current_branch(&repo_root)
-        .unwrap_or_else(|_| "HEAD".to_string());
+    let branch =
+        ticketry_core::git::current_branch(&repo_root).unwrap_or_else(|_| "HEAD".to_string());
 
     // ── Phase 1: Old format migration (work/<status>/task-N.md) ──────────
     let (_, old_skipped) = migrate_old_format(&repo_root, &config)?;
@@ -38,9 +38,7 @@ pub fn run() -> Result<()> {
     }
     println!();
     println!("Re-indexing database…");
-    let db = ticketry_core::Database::open(
-        &repo_root.join(".ticketry").join("index.db"),
-    )?;
+    let db = ticketry_core::Database::open(&repo_root.join(".ticketry").join("index.db"))?;
     db.reindex_branch(&repo_root, &branch)?;
     println!("Done. Run `ticketry index` to sync all branches.");
     Ok(())
@@ -100,7 +98,11 @@ fn migrate_old_format(repo_root: &std::path::Path, config: &Config) -> Result<(u
                 }
             };
             let new_content = match inject_identity_fields(
-                &content, stem, status, parent_id.as_deref(), is_milestone,
+                &content,
+                stem,
+                status,
+                parent_id.as_deref(),
+                is_milestone,
             ) {
                 Ok(c) => c,
                 Err(_) => {
@@ -158,8 +160,8 @@ fn inject_identity_fields(
     };
     let yaml_str = &rest[..yaml_end];
     let body = &rest[body_start..];
-    let mut map: serde_yaml::Value = serde_yaml::from_str(yaml_str)
-        .unwrap_or(serde_yaml::Value::Mapping(Default::default()));
+    let mut map: serde_yaml::Value =
+        serde_yaml::from_str(yaml_str).unwrap_or(serde_yaml::Value::Mapping(Default::default()));
     if let serde_yaml::Value::Mapping(ref mut m) = map {
         let key = |s: &str| serde_yaml::Value::String(s.to_string());
         let val = |s: &str| serde_yaml::Value::String(s.to_string());
@@ -195,7 +197,9 @@ fn looks_like_uuid(s: &str) -> bool {
 }
 
 /// Collect all old sequential IDs that need UUIDs.
-fn collect_ids_needing_uuid(repo_root: &std::path::Path) -> Result<Vec<(std::path::PathBuf, String)>> {
+fn collect_ids_needing_uuid(
+    repo_root: &std::path::Path,
+) -> Result<Vec<(std::path::PathBuf, String)>> {
     let paths = parser::scan_repo(repo_root)?;
     let mut result = Vec::new();
     for path in &paths {
@@ -333,15 +337,19 @@ fn migrate_to_uuid_slug(repo_root: &std::path::Path, branch: &str) -> Result<(u3
         }
 
         // Update the DB entry.
-        if let Ok(db) = ticketry_core::Database::open(
-            &repo_root.join(".ticketry").join("index.db"),
-        ) {
+        if let Ok(db) = ticketry_core::Database::open(&repo_root.join(".ticketry").join("index.db"))
+        {
             if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
                 let _ = db.upsert_ticket(&ticket);
             }
         }
 
-        println!("  {} → uuid:{} slug:{}", path.file_name().unwrap_or_default().to_string_lossy(), &fm.id, &fm.slug);
+        println!(
+            "  {} → uuid:{} slug:{}",
+            path.file_name().unwrap_or_default().to_string_lossy(),
+            &fm.id,
+            &fm.slug
+        );
         migrated += 1;
     }
 

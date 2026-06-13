@@ -66,8 +66,14 @@ pub fn run(args: ShowArgs) -> Result<()> {
             let ids: Vec<_> = children.iter().map(|c| c.id.as_str()).collect();
             println!("children: {}", ids.join(", "));
         }
-        println!("created_at: {}", ticket.created_at.format("%Y-%m-%dT%H:%M:%SZ"));
-        println!("updated_at: {}", ticket.updated_at.format("%Y-%m-%dT%H:%M:%SZ"));
+        println!(
+            "created_at: {}",
+            ticket.created_at.format("%Y-%m-%dT%H:%M:%SZ")
+        );
+        println!(
+            "updated_at: {}",
+            ticket.updated_at.format("%Y-%m-%dT%H:%M:%SZ")
+        );
         println!("file: {}", ticket.path.display());
 
         if !ticket.acceptance_criteria.is_empty() {
@@ -161,18 +167,31 @@ pub fn run(args: ShowArgs) -> Result<()> {
 
     if cycle_ids.contains(&ticket.id) {
         println!();
-        println!("  {} Circular dependency detected — this ticket or one of its ancestors", "WARNING:".red().bold());
+        println!(
+            "  {} Circular dependency detected — this ticket or one of its ancestors",
+            "WARNING:".red().bold()
+        );
         println!("             is involved in a dependency cycle.");
     }
-    row("Created", &ticket.created_at.format("%Y-%m-%d %H:%M UTC").to_string());
-    row("Updated", &ticket.updated_at.format("%Y-%m-%d %H:%M UTC").to_string());
+    row(
+        "Created",
+        &ticket.created_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+    );
+    row(
+        "Updated",
+        &ticket.updated_at.format("%Y-%m-%d %H:%M UTC").to_string(),
+    );
     row("File", &ticket.path.display().to_string());
 
     if !ticket.acceptance_criteria.is_empty() {
         println!("{}", sep.dimmed());
         println!("  {}", "Acceptance Criteria".bold());
         for (i, ac) in ticket.acceptance_criteria.iter().enumerate() {
-            let mark = if ac.done { "[x]".green() } else { "[ ]".dimmed() };
+            let mark = if ac.done {
+                "[x]".green()
+            } else {
+                "[ ]".dimmed()
+            };
             println!("  {} {}. {}", mark, i + 1, ac.text);
         }
     }

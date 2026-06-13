@@ -12,7 +12,11 @@ pub use config::Config;
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
 pub use error::{Error, Result};
 pub use git::{CommitInfo, CommitMatch};
-pub use thread::{TextSpan, ThreadSnapshot, Utterance, ThreadLine, LineAnnotation, word_level_blame, build_thread_view, build_thread_lines, resolve_agent_identity, thread_history, list_thread_authors, caller_is_assignee};
+pub use thread::{
+    build_thread_lines, build_thread_view, caller_is_assignee, list_thread_authors,
+    resolve_agent_identity, thread_history, word_level_blame, LineAnnotation, TextSpan, ThreadLine,
+    ThreadSnapshot, Utterance,
+};
 pub use ticket::{Frontmatter, Priority, Ticket};
 
 /// Import a ticket file from another branch into the current working tree,
@@ -41,9 +45,8 @@ pub fn import_ticket_from_branch(
         .to_str()
         .ok_or_else(|| Error::Git(git2::Error::from_str("non-UTF-8 ticket path")))?;
 
-    let content = git::read_file_from_branch(repo_root, &source.branch, rel_str)?.ok_or_else(
-        || Error::NotFound(format!("File not found on branch '{}'", source.branch)),
-    )?;
+    let content = git::read_file_from_branch(repo_root, &source.branch, rel_str)?
+        .ok_or_else(|| Error::NotFound(format!("File not found on branch '{}'", source.branch)))?;
 
     let dest = repo_root.join(rel_path);
     if let Some(parent) = dest.parent() {

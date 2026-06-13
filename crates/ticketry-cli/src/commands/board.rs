@@ -41,10 +41,8 @@ pub fn run(args: BoardArgs) -> Result<()> {
         .map(|s| s.as_str())
         .collect();
 
-    let mut by_status: HashMap<&str, Vec<&Ticket>> = board_statuses
-        .iter()
-        .map(|&s| (s, vec![]))
-        .collect();
+    let mut by_status: HashMap<&str, Vec<&Ticket>> =
+        board_statuses.iter().map(|&s| (s, vec![])).collect();
 
     for t in &all_tickets {
         if let Some(col) = by_status.get_mut(t.status.as_str()) {
@@ -62,11 +60,7 @@ pub fn run(args: BoardArgs) -> Result<()> {
     Ok(())
 }
 
-fn render_terminal(
-    statuses: &[&str],
-    by_status: &HashMap<&str, Vec<&Ticket>>,
-    branch: &str,
-) {
+fn render_terminal(statuses: &[&str], by_status: &HashMap<&str, Vec<&Ticket>>, branch: &str) {
     let mut table = Table::new();
     table.load_preset(UTF8_FULL);
 

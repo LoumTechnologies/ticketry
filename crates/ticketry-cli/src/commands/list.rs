@@ -1,9 +1,7 @@
 use anyhow::Result;
 use clap::{Args, Subcommand};
 use colored::Colorize;
-use comfy_table::{
-    presets::UTF8_BORDERS_ONLY, Cell, Color, ColumnConstraint, Table, Width,
-};
+use comfy_table::{presets::UTF8_BORDERS_ONLY, Cell, Color, ColumnConstraint, Table, Width};
 use ticketry_core::db::{FieldFilter, SlugDisplay, SortSpec};
 use ticketry_core::TicketFilter;
 
@@ -113,12 +111,18 @@ pub fn run(mut args: ListArgs) -> Result<()> {
     }
 
     match args.command {
-        Some(ListCommand::Next { milestone, filter, sort, columns }) => {
-            run_next(milestone, filter, sort, columns)
-        }
-        Some(ListCommand::Blocked { milestone, filter, sort, columns }) => {
-            run_blocked(milestone, filter, sort, columns)
-        }
+        Some(ListCommand::Next {
+            milestone,
+            filter,
+            sort,
+            columns,
+        }) => run_next(milestone, filter, sort, columns),
+        Some(ListCommand::Blocked {
+            milestone,
+            filter,
+            sort,
+            columns,
+        }) => run_blocked(milestone, filter, sort, columns),
         Some(ListCommand::Status(_)) => unreachable!(),
         None => run_list(args),
     }
@@ -196,7 +200,11 @@ fn run_list(args: ListArgs) -> Result<()> {
             branch.cyan(),
             other_count,
         );
-        println!("  {} = ticket only on another branch, not on {}", "⬡".yellow(), branch.cyan());
+        println!(
+            "  {} = ticket only on another branch, not on {}",
+            "⬡".yellow(),
+            branch.cyan()
+        );
     } else {
         println!(
             "  {} ticket{} on {}",
@@ -221,12 +229,17 @@ fn run_next(
     let field_filters = parse_filters(&filter)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
 
-    let mut tickets = db.query_unblocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let mut tickets =
+        db.query_unblocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
     dedup_by_branch(&mut tickets, &branch);
     let slug_display = db.get_slug_display(&branch)?;
 
     if tickets.is_empty() {
-        let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
+        let scope = if milestone_id.is_some() {
+            " in that milestone"
+        } else {
+            ""
+        };
         println!("No unblocked tickets{scope}.");
         return Ok(());
     }
@@ -257,7 +270,11 @@ fn run_next(
             branch.cyan(),
             other_count,
         );
-        println!("  {} = ticket only on another branch, not on {}", "⬡".yellow(), branch.cyan());
+        println!(
+            "  {} = ticket only on another branch, not on {}",
+            "⬡".yellow(),
+            branch.cyan()
+        );
     } else {
         println!(
             "  {} unblocked ticket{} on {}",
@@ -282,12 +299,17 @@ fn run_blocked(
     let field_filters = parse_filters(&filter)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
 
-    let mut tickets = db.query_blocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let mut tickets =
+        db.query_blocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
     dedup_by_branch(&mut tickets, &branch);
     let slug_display = db.get_slug_display(&branch)?;
 
     if tickets.is_empty() {
-        let scope = if milestone_id.is_some() { " in that milestone" } else { "" };
+        let scope = if milestone_id.is_some() {
+            " in that milestone"
+        } else {
+            ""
+        };
         println!("No blocked tickets{scope}.");
         return Ok(());
     }
@@ -318,7 +340,11 @@ fn run_blocked(
             branch.cyan(),
             other_count,
         );
-        println!("  {} = ticket only on another branch, not on {}", "⬡".yellow(), branch.cyan());
+        println!(
+            "  {} = ticket only on another branch, not on {}",
+            "⬡".yellow(),
+            branch.cyan()
+        );
     } else {
         println!(
             "  {} blocked ticket{} on {}",
@@ -539,7 +565,12 @@ pub fn status_colored(status: &str) -> colored::ColoredString {
 /// Build a branch label for a ticket from another branch: includes author
 /// and short commit hash from the most recent commit touching the ticket.
 fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
-    let rel_path = t.path.strip_prefix(repo_root).ok().and_then(|p| p.to_str()).unwrap_or("?");
+    let rel_path = t
+        .path
+        .strip_prefix(repo_root)
+        .ok()
+        .and_then(|p| p.to_str())
+        .unwrap_or("?");
     let label = ticketry_core::git::last_commit_info(repo_root, &t.branch, rel_path)
         .ok()
         .flatten()

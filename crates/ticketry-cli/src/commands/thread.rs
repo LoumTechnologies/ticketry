@@ -26,8 +26,15 @@ pub fn run(args: ThreadArgs) -> Result<()> {
     let (repo_root, _config, db, current_branch) = super::open_db()?;
     let branch = args.branch.unwrap_or(current_branch);
 
-    let ticket = super::status::resolve_ticket(&db, &repo_root, &args.id, &branch)
-        .map_err(|e| anyhow::anyhow!("Ticket '{}' not found on branch '{}': {}", args.id, branch, e))?;
+    let ticket =
+        super::status::resolve_ticket(&db, &repo_root, &args.id, &branch).map_err(|e| {
+            anyhow::anyhow!(
+                "Ticket '{}' not found on branch '{}': {}",
+                args.id,
+                branch,
+                e
+            )
+        })?;
 
     let rel_path = ticket
         .path
@@ -56,8 +63,15 @@ pub fn run(args: ThreadArgs) -> Result<()> {
                 println!("edit this file to contribute to the conversation");
             } else {
                 println!();
-                println!("{} {}", "File:".dimmed(), ticket.path.display().to_string().dimmed());
-                println!("  {}", "Edit this file to contribute to the conversation.".dimmed());
+                println!(
+                    "{} {}",
+                    "File:".dimmed(),
+                    ticket.path.display().to_string().dimmed()
+                );
+                println!(
+                    "  {}",
+                    "Edit this file to contribute to the conversation.".dimmed()
+                );
             }
         }
 
@@ -109,7 +123,11 @@ fn render_show_plain(
             for a in &line.annotations {
                 let caret: String = (0..line.text.len())
                     .map(|i| {
-                        if i >= a.start_col && i < a.end_col { '^' } else { ' ' }
+                        if i >= a.start_col && i < a.end_col {
+                            '^'
+                        } else {
+                            ' '
+                        }
                     })
                     .collect();
                 println!("  anno: {}  ({})", caret, a.author);
@@ -194,7 +212,11 @@ fn render_show_colored(
         for a in &line.annotations {
             let caret: String = (0..line.text.len())
                 .map(|i| {
-                    if i >= a.start_col && i < a.end_col { '^' } else { ' ' }
+                    if i >= a.start_col && i < a.end_col {
+                        '^'
+                    } else {
+                        ' '
+                    }
                 })
                 .collect();
             let label = if a.is_caller {
@@ -202,7 +224,11 @@ fn render_show_colored(
             } else {
                 format!(" {}", a.author).yellow().to_string()
             };
-            println!("{bar} {}{}", " ".dimmed(), format!("{caret}{label}").yellow());
+            println!(
+                "{bar} {}{}",
+                " ".dimmed(),
+                format!("{caret}{label}").yellow()
+            );
         }
     }
 }

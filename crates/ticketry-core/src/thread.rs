@@ -87,8 +87,9 @@ pub fn resolve_agent_identity(as_arg: Option<&str>) -> Result<(String, String)> 
 
     let env_name = std::env::var("GIT_AUTHOR_NAME").ok();
     if let Some(name) = env_name {
-        let email = std::env::var("GIT_AUTHOR_EMAIL")
-            .unwrap_or_else(|_| format!("{}@ticketry.local", name.to_lowercase().replace(' ', "-")));
+        let email = std::env::var("GIT_AUTHOR_EMAIL").unwrap_or_else(|_| {
+            format!("{}@ticketry.local", name.to_lowercase().replace(' ', "-"))
+        });
         return Ok((name, email));
     }
 
@@ -124,7 +125,11 @@ fn git_config(key: &str) -> Option<String> {
         .ok()
         .and_then(|o| {
             let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
-            if s.is_empty() { None } else { Some(s) }
+            if s.is_empty() {
+                None
+            } else {
+                Some(s)
+            }
         })
 }
 
@@ -136,7 +141,12 @@ pub fn word_level_blame(repo_root: &Path, file_path: &str) -> Result<Vec<TextSpa
 
     let output = Command::new("git")
         .args([
-            "log", "--follow", "--format=%H%x00%an%x00%aI", "--reverse", "--", file_path,
+            "log",
+            "--follow",
+            "--format=%H%x00%an%x00%aI",
+            "--reverse",
+            "--",
+            file_path,
         ])
         .current_dir(repo_root)
         .output()
@@ -242,7 +252,13 @@ fn apply_word_diff(
                 new_pos += len;
             }
             ChangeTag::Insert => {
-                result.push((new_pos, new_pos + len, author.to_string(), hash.to_string(), date.to_string()));
+                result.push((
+                    new_pos,
+                    new_pos + len,
+                    author.to_string(),
+                    hash.to_string(),
+                    date.to_string(),
+                ));
                 new_pos += len;
             }
             ChangeTag::Delete => {
@@ -302,11 +318,7 @@ fn show_file_at_commit(repo_root: &Path, rel_path: &Path, commit: &str) -> Resul
 /// When authors simply append to the file, the output is a clean
 /// conversation. When edits are interspersed within existing lines,
 /// annotations mark the affected ranges compiler-error style.
-pub fn build_thread_lines(
-    body: &str,
-    spans: &[TextSpan],
-    caller_name: &str,
-) -> Vec<ThreadLine> {
+pub fn build_thread_lines(body: &str, spans: &[TextSpan], caller_name: &str) -> Vec<ThreadLine> {
     if spans.is_empty() || body.is_empty() {
         return vec![];
     }
@@ -383,12 +395,16 @@ pub fn build_thread_lines(
                 .filter(|s| s.author != primary.author)
                 .filter_map(|s| {
                     let start_col = s.start_byte.saturating_sub(line_start);
-                    let end_col = s.end_byte.saturating_sub(line_start).min(line_text_trimmed.len());
+                    let end_col = s
+                        .end_byte
+                        .saturating_sub(line_start)
+                        .min(line_text_trimmed.len());
                     if start_col >= end_col {
                         return None;
                     }
                     // Skip annotations that only cover whitespace
-                    let covered = &line_text_trimmed[start_col..end_col.min(line_text_trimmed.len())];
+                    let covered =
+                        &line_text_trimmed[start_col..end_col.min(line_text_trimmed.len())];
                     if covered.trim().is_empty() {
                         return None;
                     }
@@ -431,11 +447,7 @@ pub fn build_thread_lines(
 }
 
 /// Build utterance-level thread view (simpler, for MCP/plain output).
-pub fn build_thread_view(
-    body: &str,
-    spans: &[TextSpan],
-    caller_name: &str,
-) -> Vec<Utterance> {
+pub fn build_thread_view(body: &str, spans: &[TextSpan], caller_name: &str) -> Vec<Utterance> {
     if spans.is_empty() {
         return vec![];
     }
@@ -527,7 +539,12 @@ pub fn list_thread_authors(repo_root: &Path, file_path: &str) -> Result<Vec<Stri
 pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSnapshot>> {
     let output = Command::new("git")
         .args([
-            "log", "--follow", "--format=%H%x00%an%x00%aI%x00%s", "--reverse", "--", file_path,
+            "log",
+            "--follow",
+            "--format=%H%x00%an%x00%aI%x00%s",
+            "--reverse",
+            "--",
+            file_path,
         ])
         .current_dir(repo_root)
         .output()
@@ -552,15 +569,30 @@ pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSna
         let content = show_file_at_commit(repo_root, Path::new(file_path), &hash)?;
         let (_fm, body) = crate::parser::split_frontmatter(&content).unwrap_or_else(|_| {
             use crate::ticket::Frontmatter;
-            (Frontmatter {
-                id: String::new(), slug: String::new(), status: String::new(),
-                parent_id: None, is_milestone: false, title: String::new(),
-                assignee: None, labels: vec![], milestones: vec![], depends_on: vec![],
-                priority: None, acceptance_criteria: vec![], plan: None, notes: vec![],
-                final_summary: None, references: vec![],
-                created_at: chrono::Utc::now(), updated_at: chrono::Utc::now(),
-                extra: std::collections::HashMap::new(),
-            }, String::new())
+            (
+                Frontmatter {
+                    id: String::new(),
+                    slug: String::new(),
+                    status: String::new(),
+                    parent_id: None,
+                    is_milestone: false,
+                    title: String::new(),
+                    assignee: None,
+                    labels: vec![],
+                    milestones: vec![],
+                    depends_on: vec![],
+                    priority: None,
+                    acceptance_criteria: vec![],
+                    plan: None,
+                    notes: vec![],
+                    final_summary: None,
+                    references: vec![],
+                    created_at: chrono::Utc::now(),
+                    updated_at: chrono::Utc::now(),
+                    extra: std::collections::HashMap::new(),
+                },
+                String::new(),
+            )
         });
 
         let is_refactor = subject.contains("refactor thread");

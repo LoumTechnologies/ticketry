@@ -52,30 +52,36 @@ impl FieldFilter {
     /// Parse a filter expression like `"effort<=3"`, `"status=done"`, `"priority>=high"`.
     pub fn parse(expr: &str) -> Result<Self> {
         let (key, op, value) = if let Some(pos) = expr.find("<=") {
-            (&expr[..pos], FilterOp::Le, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Le, &expr[pos + 2..])
         } else if let Some(pos) = expr.find(">=") {
-            (&expr[..pos], FilterOp::Ge, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Ge, &expr[pos + 2..])
         } else if let Some(pos) = expr.find("!=") {
-            (&expr[..pos], FilterOp::Ne, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Ne, &expr[pos + 2..])
         } else if let Some(pos) = expr.find("<>") {
-            (&expr[..pos], FilterOp::Ne, &expr[pos+2..])
+            (&expr[..pos], FilterOp::Ne, &expr[pos + 2..])
         } else if let Some(pos) = expr.find('<') {
-            (&expr[..pos], FilterOp::Lt, &expr[pos+1..])
+            (&expr[..pos], FilterOp::Lt, &expr[pos + 1..])
         } else if let Some(pos) = expr.find('>') {
-            (&expr[..pos], FilterOp::Gt, &expr[pos+1..])
+            (&expr[..pos], FilterOp::Gt, &expr[pos + 1..])
         } else if let Some(pos) = expr.find('=') {
-            (&expr[..pos], FilterOp::Eq, &expr[pos+1..])
+            (&expr[..pos], FilterOp::Eq, &expr[pos + 1..])
         } else {
             return Err(Error::Parse(format!(
-                "Invalid filter '{}': expected key=value, key<=value, etc.", expr
+                "Invalid filter '{}': expected key=value, key<=value, etc.",
+                expr
             )));
         };
         if key.is_empty() || value.is_empty() {
             return Err(Error::Parse(format!(
-                "Invalid filter '{}': key and value must not be empty", expr
+                "Invalid filter '{}': key and value must not be empty",
+                expr
             )));
         }
-        Ok(FieldFilter { key: key.to_string(), op, value: value.to_string() })
+        Ok(FieldFilter {
+            key: key.to_string(),
+            op,
+            value: value.to_string(),
+        })
     }
 
     /// Returns `true` if this field is a core column (not an extra JSON field).
@@ -108,9 +114,15 @@ impl SortSpec {
     /// Parse a sort expression like `"priority"` or `"-effort"` (descending).
     pub fn parse(expr: &str) -> Self {
         if let Some(key) = expr.strip_prefix('-') {
-            SortSpec { key: key.to_string(), desc: true }
+            SortSpec {
+                key: key.to_string(),
+                desc: true,
+            }
         } else {
-            SortSpec { key: expr.to_string(), desc: false }
+            SortSpec {
+                key: expr.to_string(),
+                desc: false,
+            }
         }
     }
 
@@ -125,7 +137,10 @@ impl SortSpec {
         if self.is_core() {
             format!("t.{} {} NULLS LAST, t.slug ASC", self.key, dir)
         } else {
-            format!("json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC", self.key, dir)
+            format!(
+                "json_extract(t.extra_json, '$.{}') {} NULLS LAST, t.slug ASC",
+                self.key, dir
+            )
         }
     }
 }
@@ -176,17 +191,21 @@ impl Database {
     /// Build a SlugDisplay for a branch: maps ticket IDs to slugs and flags
     /// slugs that are ambiguous (multiple IDs share the same slug).
     pub fn get_slug_display(&self, branch: &str) -> Result<SlugDisplay> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id, slug FROM tickets WHERE branch=?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, slug FROM tickets WHERE branch=?1")?;
         let rows = stmt.query_map(params![branch], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
         let mut map = std::collections::HashMap::new();
-        let mut slug_to_ids: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+        let mut slug_to_ids: std::collections::HashMap<String, Vec<String>> =
+            std::collections::HashMap::new();
         for row in rows {
             let (id, slug) = row?;
-            slug_to_ids.entry(slug.clone()).or_default().push(id.clone());
+            slug_to_ids
+                .entry(slug.clone())
+                .or_default()
+                .push(id.clone());
             map.insert(id, slug);
         }
         let collisions: std::collections::HashSet<String> = slug_to_ids
@@ -403,9 +422,18 @@ impl Database {
     }
 
     pub fn delete_ticket(&self, id: &str, branch: &str) -> Result<()> {
-        self.conn
-            .execute("DELETE FROM tickets WHERE id=?1 AND branch=?2", params![id, branch])?;
-        for table in &["ticket_labels", "ticket_milestones", "ticket_dependencies", "ticket_ac", "ticket_notes", "ticket_refs"] {
+        self.conn.execute(
+            "DELETE FROM tickets WHERE id=?1 AND branch=?2",
+            params![id, branch],
+        )?;
+        for table in &[
+            "ticket_labels",
+            "ticket_milestones",
+            "ticket_dependencies",
+            "ticket_ac",
+            "ticket_notes",
+            "ticket_refs",
+        ] {
             self.conn.execute(
                 &format!("DELETE FROM {table} WHERE ticket_id=?1 AND branch=?2"),
                 params![id, branch],
@@ -417,7 +445,14 @@ impl Database {
     pub fn clear_branch(&self, branch: &str) -> Result<()> {
         self.conn
             .execute("DELETE FROM tickets WHERE branch=?1", params![branch])?;
-        for table in &["ticket_labels", "ticket_milestones", "ticket_dependencies", "ticket_ac", "ticket_notes", "ticket_refs"] {
+        for table in &[
+            "ticket_labels",
+            "ticket_milestones",
+            "ticket_dependencies",
+            "ticket_ac",
+            "ticket_notes",
+            "ticket_refs",
+        ] {
             self.conn.execute(
                 &format!("DELETE FROM {table} WHERE branch=?1"),
                 params![branch],
@@ -445,7 +480,10 @@ impl Database {
         )?;
         ticket.acceptance_criteria = stmt
             .query_map(params![ticket.id, ticket.branch], |row| {
-                Ok(AcItem { text: row.get(0)?, done: row.get::<_, i32>(1)? != 0 })
+                Ok(AcItem {
+                    text: row.get(0)?,
+                    done: row.get::<_, i32>(1)? != 0,
+                })
             })?
             .filter_map(|r| r.ok())
             .collect();
@@ -454,7 +492,9 @@ impl Database {
             "SELECT text FROM ticket_notes WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
         )?;
         ticket.notes = stmt
-            .query_map(params![ticket.id, ticket.branch], |row| row.get::<_, String>(0))?
+            .query_map(params![ticket.id, ticket.branch], |row| {
+                row.get::<_, String>(0)
+            })?
             .filter_map(|r| r.ok())
             .collect();
 
@@ -462,7 +502,9 @@ impl Database {
             "SELECT ref_text FROM ticket_refs WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
         )?;
         ticket.references = stmt
-            .query_map(params![ticket.id, ticket.branch], |row| row.get::<_, String>(0))?
+            .query_map(params![ticket.id, ticket.branch], |row| {
+                row.get::<_, String>(0)
+            })?
             .filter_map(|r| r.ok())
             .collect();
 
@@ -624,9 +666,9 @@ impl Database {
 
     /// Load all dependency edges for a branch as an adjacency map.
     fn load_all_deps(&self, branch: &str) -> Result<HashMap<String, Vec<String>>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT ticket_id, depends_on_id FROM ticket_dependencies WHERE branch=?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT ticket_id, depends_on_id FROM ticket_dependencies WHERE branch=?1")?;
         let rows = stmt.query_map(params![branch], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
@@ -648,7 +690,10 @@ impl Database {
         new_deps: &[String],
     ) -> Result<Option<Vec<String>>> {
         let mut all_deps = self.load_all_deps(branch)?;
-        all_deps.entry(from_id.to_string()).or_default().extend(new_deps.iter().cloned());
+        all_deps
+            .entry(from_id.to_string())
+            .or_default()
+            .extend(new_deps.iter().cloned());
         let path = find_cycle_path(&all_deps, from_id);
         Ok(path)
     }
@@ -658,18 +703,14 @@ impl Database {
     /// branch, it's replaced with that ticket's UUID. UUIDs and UUID-like strings
     /// pass through unchanged. Entries that look like slugs (no dashes in UUID
     /// positions) but don't match any known slug are silently dropped.
-    pub fn resolve_dependency_ids(
-        &self,
-        branch: &str,
-        dep_refs: &[String],
-    ) -> Result<Vec<String>> {
+    pub fn resolve_dependency_ids(&self, branch: &str, dep_refs: &[String]) -> Result<Vec<String>> {
         if dep_refs.is_empty() {
             return Ok(vec![]);
         }
         // Fetch all (id, slug) pairs for the branch once.
-        let mut stmt = self.conn.prepare(
-            "SELECT id, slug FROM tickets WHERE branch=?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id, slug FROM tickets WHERE branch=?1")?;
         let rows = stmt.query_map(params![branch], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
@@ -706,11 +747,7 @@ impl Database {
     /// Read a ticket file, resolve any slug-based `depends_on` entries to UUIDs,
     /// and rewrite the frontmatter if changes were made. Returns `true` if the
     /// file was modified.
-    pub fn normalize_depends_on_in_frontmatter(
-        &self,
-        branch: &str,
-        path: &Path,
-    ) -> Result<bool> {
+    pub fn normalize_depends_on_in_frontmatter(&self, branch: &str, path: &Path) -> Result<bool> {
         let content = std::fs::read_to_string(path)?;
         let (mut fm, description) = parser::split_frontmatter(&content)?;
         if fm.depends_on.is_empty() {
@@ -720,7 +757,12 @@ impl Database {
         if resolved == fm.depends_on {
             return Ok(false);
         }
-        info!("slug-or-uuid mismatch in depends_on for {}: {:?} → {:?}", path.display(), fm.depends_on, resolved);
+        info!(
+            "slug-or-uuid mismatch in depends_on for {}: {:?} → {:?}",
+            path.display(),
+            fm.depends_on,
+            resolved
+        );
         fm.depends_on = resolved;
         let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
         let new_content = if description.is_empty() {
@@ -736,9 +778,9 @@ impl Database {
     /// Looks up the parent's slug first, then finds children with pattern `{parent_slug}.N`.
     pub fn next_child_id(&self, parent_id: &str, branch: &str) -> Result<String> {
         // Get parent slug from parent ticket
-        let mut stmt = self.conn.prepare(
-            "SELECT slug FROM tickets WHERE id=?1 AND branch=?2",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT slug FROM tickets WHERE id=?1 AND branch=?2")?;
         let parent_slug: String = stmt
             .query_map(params![parent_id, branch], |row| row.get(0))?
             .filter_map(|r| r.ok())
@@ -770,7 +812,11 @@ impl Database {
 
     /// Recursively collect all descendant IDs (children, grandchildren, etc.)
     /// for a given ticket. Breadth-first traversal with cycle protection.
-    pub fn get_descendant_ids(&self, parent_id: &str, branch: &str) -> Result<std::collections::HashSet<String>> {
+    pub fn get_descendant_ids(
+        &self,
+        parent_id: &str,
+        branch: &str,
+    ) -> Result<std::collections::HashSet<String>> {
         let mut all = std::collections::HashSet::new();
         let mut queue: Vec<String> = vec![parent_id.to_string()];
         while let Some(current) = queue.pop() {
@@ -790,9 +836,9 @@ impl Database {
 
     /// Return all slugs matching a LIKE pattern on a given branch.
     pub fn get_slugs_matching(&self, branch: &str, pattern: &str) -> Result<Vec<String>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT slug FROM tickets WHERE branch=?1 AND slug LIKE ?2",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT slug FROM tickets WHERE branch=?1 AND slug LIKE ?2")?;
         let rows = stmt.query_map(params![branch, pattern], |row| row.get::<_, String>(0))?;
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
@@ -811,9 +857,9 @@ impl Database {
 
     /// Returns (branch, status) pairs for a ticket ID across all indexed branches.
     pub fn get_ticket_branch_states(&self, id: &str) -> Result<Vec<(String, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT branch, status FROM tickets WHERE id=?1 ORDER BY branch",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT branch, status FROM tickets WHERE id=?1 ORDER BY branch")?;
         let rows = stmt.query_map(params![id], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
@@ -874,9 +920,9 @@ impl Database {
             return Ok(direct);
         }
         // Pull all ticket IDs for the branch to find hierarchical descendants.
-        let mut stmt = self.conn.prepare(
-            "SELECT id FROM tickets WHERE branch=?1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tickets WHERE branch=?1")?;
         let ids: Vec<String> = stmt
             .query_map(params![branch], |row| row.get(0))?
             .filter_map(|r| r.ok())
@@ -975,11 +1021,7 @@ impl Database {
 
     /// Check if all children of a ticket's parent are done. If so, auto-close the parent
     /// and recurse upward. Returns the IDs of all parents that were auto-closed.
-    fn auto_close_parent(
-        &self,
-        branch: &str,
-        ticket_id: &str,
-    ) -> Result<Vec<String>> {
+    fn auto_close_parent(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
         let mut closed = Vec::new();
         let ticket = match self.get_ticket(ticket_id, branch) {
             Ok(t) => t,
@@ -1013,7 +1055,9 @@ impl Database {
 
         // Archive/draft statuses don't count as "pending" — only done matters.
         let all_done = !children.is_empty()
-            && children.iter().all(|c| c.status == "done" || c.status == "archived");
+            && children
+                .iter()
+                .all(|c| c.status == "done" || c.status == "archived");
 
         if all_done {
             // Auto-close the parent.
@@ -1033,11 +1077,7 @@ impl Database {
     /// Check all milestones the ticket belongs to. For each, if all tickets
     /// in that milestone are done, auto-close the milestone.
     /// Returns the IDs of milestones that were auto-closed.
-    fn auto_close_milestones(
-        &self,
-        branch: &str,
-        ticket_id: &str,
-    ) -> Result<Vec<String>> {
+    fn auto_close_milestones(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
         let mut closed = Vec::new();
         let ticket = match self.get_ticket(ticket_id, branch) {
             Ok(t) => t,
@@ -1237,9 +1277,15 @@ impl Database {
                 created_at,
                 updated_at,
                 path: std::path::PathBuf::from(path_str),
-                labels: labels_str.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
-                milestones: ms_str.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
-                depends_on: dep_str.map(|s| s.split(',').map(str::to_string).collect()).unwrap_or_default(),
+                labels: labels_str
+                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .unwrap_or_default(),
+                milestones: ms_str
+                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .unwrap_or_default(),
+                depends_on: dep_str
+                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .unwrap_or_default(),
                 acceptance_criteria: vec![],
                 notes: vec![],
                 references: vec![],
@@ -1260,9 +1306,9 @@ impl Database {
     /// Returns `Some(uuid)` if a milestone with that slug exists on the branch,
     /// `None` otherwise.
     pub fn resolve_milestone_slug(&self, branch: &str, slug: &str) -> Result<Option<String>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT id FROM tickets WHERE branch=?1 AND slug=?2 AND is_milestone=1",
-        )?;
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tickets WHERE branch=?1 AND slug=?2 AND is_milestone=1")?;
         let mut rows = stmt.query_map(params![branch, slug], |row| row.get::<_, String>(0))?;
         Ok(rows.find_map(|r| r.ok()))
     }
@@ -1313,9 +1359,7 @@ impl Database {
             .collect();
         Ok(rows
             .into_iter()
-            .filter(|(_, dep_id, target_id)| {
-                !looks_like_uuid(dep_id) && looks_like_uuid(target_id)
-            })
+            .filter(|(_, dep_id, target_id)| !looks_like_uuid(dep_id) && looks_like_uuid(target_id))
             .map(|(ticket_id, dep_id, _)| (ticket_id, dep_id))
             .collect())
     }
@@ -1343,10 +1387,7 @@ fn can_reach(
 }
 
 /// Returns a cycle path starting and ending at `from_id`, or `None`.
-fn find_cycle_path(
-    deps: &HashMap<String, Vec<String>>,
-    from_id: &str,
-) -> Option<Vec<String>> {
+fn find_cycle_path(deps: &HashMap<String, Vec<String>>, from_id: &str) -> Option<Vec<String>> {
     let mut path = vec![from_id.to_string()];
     let mut seen = HashSet::new();
     seen.insert(from_id.to_string());

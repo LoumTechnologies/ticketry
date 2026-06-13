@@ -45,7 +45,10 @@ pub fn run(args: AcArgs) -> Result<()> {
 
     match args.cmd {
         AcCmd::Add { text } => {
-            ticket.acceptance_criteria.push(AcItem { text: text.clone(), done: false });
+            ticket.acceptance_criteria.push(AcItem {
+                text: text.clone(),
+                done: false,
+            });
             ticket.updated_at = Utc::now();
             let content = parser::render_ticket(&ticket);
             std::fs::write(&ticket.path, content)?;
@@ -97,7 +100,11 @@ pub fn run(args: AcArgs) -> Result<()> {
 
 fn get_ac_item_mut(items: &mut [AcItem], n: usize) -> Result<&mut AcItem> {
     if n == 0 || n > items.len() {
-        bail!("Item {} out of range (ticket has {} AC items)", n, items.len());
+        bail!(
+            "Item {} out of range (ticket has {} AC items)",
+            n,
+            items.len()
+        );
     }
     Ok(&mut items[n - 1])
 }

@@ -75,17 +75,25 @@ fn auto_detect_agents<'a>(repo_root: &Path, global: bool) -> Vec<&'a str> {
     agents.push("claude-code");
 
     // cursor: .cursor/ in repo root or ~/.cursor/ exists
-    if repo_root.join(".cursor").exists() || home.as_ref().is_some_and(|h| h.join(".cursor").exists()) {
+    if repo_root.join(".cursor").exists()
+        || home.as_ref().is_some_and(|h| h.join(".cursor").exists())
+    {
         agents.push("cursor");
     }
 
     // windsurf: ~/.codeium/windsurf/ exists
-    if home.as_ref().is_some_and(|h| h.join(".codeium").join("windsurf").exists()) {
+    if home
+        .as_ref()
+        .is_some_and(|h| h.join(".codeium").join("windsurf").exists())
+    {
         agents.push("windsurf");
     }
 
     // zed: ~/.config/zed/ exists
-    if home.as_ref().is_some_and(|h| h.join(".config").join("zed").exists()) {
+    if home
+        .as_ref()
+        .is_some_and(|h| h.join(".config").join("zed").exists())
+    {
         agents.push("zed");
     }
 
@@ -113,7 +121,12 @@ fn find_mcp_binary() -> String {
 
 // ── Per-agent configurators ──────────────────────────────────────────────────
 
-fn configure_claude_code(repo_root: &Path, mcp_bin: &str, global: bool, dry_run: bool) -> Result<()> {
+fn configure_claude_code(
+    repo_root: &Path,
+    mcp_bin: &str,
+    global: bool,
+    dry_run: bool,
+) -> Result<()> {
     let settings_path = if global {
         home_dir()
             .context("Cannot determine home directory")?
@@ -128,7 +141,13 @@ fn configure_claude_code(repo_root: &Path, mcp_bin: &str, global: bool, dry_run:
         "args": []
     });
 
-    upsert_json_mcp_servers(&settings_path, "ticketry", server_entry, dry_run, "claude-code")
+    upsert_json_mcp_servers(
+        &settings_path,
+        "ticketry",
+        server_entry,
+        dry_run,
+        "claude-code",
+    )
 }
 
 fn configure_cursor(repo_root: &Path, mcp_bin: &str, dry_run: bool) -> Result<()> {
@@ -154,7 +173,13 @@ fn configure_windsurf(mcp_bin: &str, dry_run: bool) -> Result<()> {
         "args": []
     });
 
-    upsert_json_mcp_servers(&settings_path, "ticketry", server_entry, dry_run, "windsurf")
+    upsert_json_mcp_servers(
+        &settings_path,
+        "ticketry",
+        server_entry,
+        dry_run,
+        "windsurf",
+    )
 }
 
 fn configure_zed(mcp_bin: &str, dry_run: bool) -> Result<()> {
@@ -234,8 +259,8 @@ fn read_json_object(path: &Path) -> Result<serde_json::Map<String, serde_json::V
     if !path.exists() {
         return Ok(serde_json::Map::new());
     }
-    let content = std::fs::read_to_string(path)
-        .with_context(|| format!("Reading {}", path.display()))?;
+    let content =
+        std::fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?;
     let value: serde_json::Value = serde_json::from_str(&content)
         .with_context(|| format!("Parsing JSON from {}", path.display()))?;
     match value {
@@ -253,8 +278,8 @@ fn upsert_yaml_mcp_servers(
     dry_run: bool,
 ) -> Result<()> {
     let mut root: serde_yaml::Value = if path.exists() {
-        let content = std::fs::read_to_string(path)
-            .with_context(|| format!("Reading {}", path.display()))?;
+        let content =
+            std::fs::read_to_string(path).with_context(|| format!("Reading {}", path.display()))?;
         serde_yaml::from_str(&content)
             .with_context(|| format!("Parsing YAML from {}", path.display()))?
     } else {
@@ -299,8 +324,7 @@ fn write_or_print(path: &Path, content: &str, dry_run: bool, agent_label: &str) 
         std::fs::create_dir_all(parent)
             .with_context(|| format!("Creating directory {}", parent.display()))?;
     }
-    std::fs::write(path, content)
-        .with_context(|| format!("Writing {}", path.display()))?;
+    std::fs::write(path, content).with_context(|| format!("Writing {}", path.display()))?;
     println!("Configured {agent_label}: {}", path.display());
     Ok(())
 }

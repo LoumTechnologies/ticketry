@@ -76,13 +76,28 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         let matching: Vec<_> = commits_with_gaps.iter().filter(|(_, m)| *m).collect();
         println!("commit_count: {}", matching.len());
         // Compute column widths for aligned plain output
-        let hash_width = matching.iter().map(|(c, _)| c.short_hash.len()).max().unwrap_or(7);
-        let author_width = matching.iter().map(|(c, _)| c.author.len()).max().unwrap_or(6);
-        let date_width = matching.iter().map(|(c, _)| c.date.len()).max().unwrap_or(10);
+        let hash_width = matching
+            .iter()
+            .map(|(c, _)| c.short_hash.len())
+            .max()
+            .unwrap_or(7);
+        let author_width = matching
+            .iter()
+            .map(|(c, _)| c.author.len())
+            .max()
+            .unwrap_or(6);
+        let date_width = matching
+            .iter()
+            .map(|(c, _)| c.date.len())
+            .max()
+            .unwrap_or(10);
         for (c, _) in &matching {
             println!(
                 "{:hash_width$}  {:author_width$}  {:date_width$}  {}",
-                c.short_hash, c.author, c.date, c.subject,
+                c.short_hash,
+                c.author,
+                c.date,
+                c.subject,
                 hash_width = hash_width,
                 author_width = author_width,
                 date_width = date_width,
@@ -98,12 +113,14 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     println!("{}", sep.dimmed());
     if tickets.len() == 1 {
         let t = &tickets[0];
-        print!("  {} {}",
+        print!(
+            "  {} {}",
             "Commits for".bold(),
             format!("{} ({})", t.slug.cyan().bold(), t.title).bold()
         );
     } else {
-        print!("  {} {} tickets",
+        print!(
+            "  {} {} tickets",
             "Commits for".bold(),
             tickets.len().to_string().bold()
         );
@@ -233,7 +250,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         if effective_match {
             // Print ellipsis for collapsed non-matching commits before this match.
             if seen_first_match && gap_count > 0 {
-                let summary = format!("... ({} unrelated commit{})",
+                let summary = format!(
+                    "... ({} unrelated commit{})",
                     gap_count,
                     if gap_count == 1 { "" } else { "s" },
                 );
@@ -255,9 +273,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             let needed = if c.is_merge {
                 Vec::new()
             } else {
-                slugs_not_visible_in_subject(
-                    &c.subject, &c.body, &slug_uuid_pairs,
-                )
+                slugs_not_visible_in_subject(&c.subject, &c.body, &slug_uuid_pairs)
             };
 
             // Highlight slugs visible in the subject
@@ -284,19 +300,27 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 } else {
                     padded.replace('*', " ")
                 };
-                let branch_color: fn(colored::ColoredString) -> colored::ColoredString =
-                    if c.merged { |s| s.green().bold() } else { |s| s.red().bold() };
+                let branch_color: fn(colored::ColoredString) -> colored::ColoredString = if c.merged
+                {
+                    |s| s.green().bold()
+                } else {
+                    |s| s.red().bold()
+                };
                 let text = if c.merged {
                     branch_color(joined.into()).to_string()
                 } else {
-                    let count: usize = names.iter().map(|b| unmerged.get(*b).copied().unwrap_or(0)).sum();
+                    let count: usize = names
+                        .iter()
+                        .map(|b| unmerged.get(*b).copied().unwrap_or(0))
+                        .sum();
                     format!(
                         "{} {}",
                         branch_color(joined.into()),
                         format!(
                             "({count} commit{} not yet merged to {main_branch})",
                             if count == 1 { "" } else { "s" },
-                        ).dimmed(),
+                        )
+                        .dimmed(),
                     )
                 };
                 println!("{} {}", colorize_graph(&label_graph, c.merged), text);
@@ -306,7 +330,11 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             let colored = colorize_graph(&padded, c.merged);
             print!("{} {}", colored, hash_color);
             // Author column (left-aligned, fixed width)
-            print!("  {:author_width$}", c.author.dimmed(), author_width = author_col_width);
+            print!(
+                "  {:author_width$}",
+                c.author.dimmed(),
+                author_width = author_col_width
+            );
             // Slug annotation column
             if needed.is_empty() {
                 print!("  {:width$}", "", width = slug_col_width);
@@ -327,7 +355,8 @@ pub fn run(args: CommitsArgs) -> Result<()> {
     }
     // Trailing ellipsis for non-matching commits after the last match
     if seen_first_match && gap_count > 0 {
-        let summary = format!("... ({} unrelated commit{})",
+        let summary = format!(
+            "... ({} unrelated commit{})",
             gap_count,
             if gap_count == 1 { "" } else { "s" },
         );
@@ -491,4 +520,3 @@ fn slugs_not_visible_in_subject(
     needed.dedup();
     needed
 }
-

@@ -38,8 +38,8 @@ pub fn current_branch(repo_root: &Path) -> Result<String> {
         Ok(head) => Ok(head.shorthand().unwrap_or("HEAD").to_string()),
         Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
             // New repo with no commits: read the symbolic HEAD target
-            let content = std::fs::read_to_string(repo_root.join(".git").join("HEAD"))
-                .unwrap_or_default();
+            let content =
+                std::fs::read_to_string(repo_root.join(".git").join("HEAD")).unwrap_or_default();
             let branch = content
                 .trim()
                 .strip_prefix("ref: refs/heads/")
@@ -82,9 +82,7 @@ pub fn read_file_from_branch(
         Ok(entry) => {
             let obj = entry.to_object(&repo)?;
             if let Some(blob) = obj.as_blob() {
-                Ok(std::str::from_utf8(blob.content())
-                    .ok()
-                    .map(str::to_string))
+                Ok(std::str::from_utf8(blob.content()).ok().map(str::to_string))
             } else {
                 Ok(None)
             }
@@ -174,7 +172,10 @@ pub fn last_commit_info(
         .args(["log", "-1", "--format=%h %an", branch, "--", file_path])
         .current_dir(repo_root)
         .output()?;
-    let text = std::str::from_utf8(&output.stdout).unwrap_or("").trim().to_string();
+    let text = std::str::from_utf8(&output.stdout)
+        .unwrap_or("")
+        .trim()
+        .to_string();
     if text.is_empty() {
         return Ok(None);
     }
@@ -194,9 +195,7 @@ pub fn find_file_commit_hashes(
     }
 
     let mut cmd = std::process::Command::new("git");
-    cmd.arg("log")
-        .arg("--all")
-        .arg("--format=%H");
+    cmd.arg("log").arg("--all").arg("--format=%H");
 
     if let Some(n) = max_count {
         cmd.arg(format!("-n{n}"));
@@ -452,8 +451,10 @@ fn detect_main_branch(repo_root: &Path) -> Result<String> {
 fn has_non_main_ref(refs: &str, main_branch: &str) -> bool {
     for part in refs.split(", ") {
         let branch = part.trim().trim_start_matches("HEAD -> ");
-        if branch.is_empty() || branch == main_branch
-            || branch.starts_with("origin/") || branch.starts_with("tag: ")
+        if branch.is_empty()
+            || branch == main_branch
+            || branch.starts_with("origin/")
+            || branch.starts_with("tag: ")
         {
             continue;
         }
@@ -463,10 +464,7 @@ fn has_non_main_ref(refs: &str, main_branch: &str) -> bool {
 }
 
 /// Get all commits in `git log --graph --all` order with basic metadata.
-fn get_all_commit_info(
-    repo_root: &Path,
-    max_count: Option<usize>,
-) -> Result<Vec<CommitInfo>> {
+fn get_all_commit_info(repo_root: &Path, max_count: Option<usize>) -> Result<Vec<CommitInfo>> {
     let mut cmd = std::process::Command::new("git");
     // --graph draws branch topology; format fields are null-delimited.
     // Use --COMMIT-- as a stable marker between graph chars and commit data.
@@ -503,8 +501,7 @@ fn get_all_commit_info(
         }
 
         // Split on --COMMIT-- to separate graph chars from commit data
-        let (graph_part, data_part) = line.split_once("--COMMIT--")
-            .unwrap_or(("", ""));
+        let (graph_part, data_part) = line.split_once("--COMMIT--").unwrap_or(("", ""));
 
         // Data part starts with \0; strip it
         let data = data_part.strip_prefix('\0').unwrap_or(data_part);

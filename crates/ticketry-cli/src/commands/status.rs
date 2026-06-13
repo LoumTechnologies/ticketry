@@ -56,12 +56,7 @@ pub fn run(args: StatusArgs) -> Result<()> {
             }
 
             super::move_::apply_move(&ticket, new_status, &db, &branch)?;
-            println!(
-                "{}: '{}' → '{}'",
-                ticket.slug,
-                ticket.status,
-                new_status
-            );
+            println!("{}: '{}' → '{}'", ticket.slug, ticket.status, new_status);
 
             // Auto-derive parent and milestone state.
             if new_status == "done" {
@@ -70,11 +65,14 @@ pub fn run(args: StatusArgs) -> Result<()> {
                         for pid in &parents {
                             // Look up slug for the message.
                             if let Ok(pt) = db.get_ticket(pid, &branch) {
-                                let child_count = db.query_tickets(&ticketry_core::TicketFilter {
-                                    branch: Some(branch.clone()),
-                                    parent_id: Some(pid.clone()),
-                                    ..Default::default()
-                                }).map(|c| c.len()).unwrap_or(0);
+                                let child_count = db
+                                    .query_tickets(&ticketry_core::TicketFilter {
+                                        branch: Some(branch.clone()),
+                                        parent_id: Some(pid.clone()),
+                                        ..Default::default()
+                                    })
+                                    .map(|c| c.len())
+                                    .unwrap_or(0);
                                 println!(
                                     "  ↳ Parent {} auto-closed (all {} children done)",
                                     pt.slug, child_count
@@ -122,10 +120,7 @@ pub fn resolve_ticket(
                 1 => Ok(matches.into_iter().next().unwrap()),
                 n => {
                     // Ambiguous: show all matches and bail.
-                    eprintln!(
-                        "{} tickets have slug '{}':",
-                        n, id_or_slug
-                    );
+                    eprintln!("{} tickets have slug '{}':", n, id_or_slug);
                     for t in &matches {
                         eprintln!("  {}  {}", t.id, t.title);
                     }

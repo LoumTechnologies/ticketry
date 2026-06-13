@@ -62,9 +62,8 @@ impl Config {
     /// Load from `{repo_root}/.ticketry.toml`.
     pub fn load(repo_root: &Path) -> Result<Self> {
         let path = repo_root.join(".ticketry.toml");
-        let content = std::fs::read_to_string(&path).map_err(|e| {
-            Error::Config(format!("Cannot read {}: {}", path.display(), e))
-        })?;
+        let content = std::fs::read_to_string(&path)
+            .map_err(|e| Error::Config(format!("Cannot read {}: {}", path.display(), e)))?;
         Ok(toml::from_str(&content)?)
     }
 

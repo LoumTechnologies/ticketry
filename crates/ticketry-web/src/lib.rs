@@ -7,8 +7,8 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use std::{net::SocketAddr, path::PathBuf, sync::Mutex};
 use std::sync::Arc;
+use std::{net::SocketAddr, path::PathBuf, sync::Mutex};
 use ticketry_core::{git, parser, reindex_branch, Config, Database, Ticket, TicketFilter};
 
 struct AppInner {
@@ -108,7 +108,11 @@ async fn list_tickets(
         is_milestone: Some(false),
         ..Default::default()
     };
-    inner.db.query_tickets(&filter).map(Json).map_err(server_err)
+    inner
+        .db
+        .query_tickets(&filter)
+        .map(Json)
+        .map_err(server_err)
 }
 
 async fn get_ticket_handler(
@@ -129,7 +133,10 @@ async fn create_ticket(
 ) -> Result<(StatusCode, Json<Ticket>), ApiError> {
     let (slug, parent_id, file_path, dod, status) = {
         let inner = state.inner.lock().unwrap();
-        let status = body.status.clone().unwrap_or_else(|| inner.config.statuses.default.clone());
+        let status = body
+            .status
+            .clone()
+            .unwrap_or_else(|| inner.config.statuses.default.clone());
 
         if !inner.config.is_valid_status(&status) {
             return Err(bad_request(format!("Invalid status '{status}'")));
@@ -137,11 +144,17 @@ async fn create_ticket(
 
         let (slug, parent_id) = match body.parent_id.as_deref() {
             Some(pid) => {
-                let child_slug = inner.db.next_child_id(pid, &state.branch).map_err(server_err)?;
+                let child_slug = inner
+                    .db
+                    .next_child_id(pid, &state.branch)
+                    .map_err(server_err)?;
                 (child_slug, Some(pid.to_string()))
             }
             None => {
-                let slug = inner.config.next_slug(&inner.db, &state.branch, false).map_err(server_err)?;
+                let slug = inner
+                    .config
+                    .next_slug(&inner.db, &state.branch, false)
+                    .map_err(server_err)?;
                 (slug, None)
             }
         };
@@ -234,22 +247,27 @@ async fn delete_ticket_handler(
 
     {
         let inner = state.inner.lock().unwrap();
-        inner.db.delete_ticket(&id, &state.branch).map_err(server_err)?;
+        inner
+            .db
+            .delete_ticket(&id, &state.branch)
+            .map_err(server_err)?;
     }
 
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn list_milestones(
-    State(state): State<SharedState>,
-) -> Result<Json<Vec<Ticket>>, ApiError> {
+async fn list_milestones(State(state): State<SharedState>) -> Result<Json<Vec<Ticket>>, ApiError> {
     let inner = state.inner.lock().unwrap();
     let filter = TicketFilter {
         branch: Some(state.branch.clone()),
         is_milestone: Some(true),
         ..Default::default()
     };
-    inner.db.query_tickets(&filter).map(Json).map_err(server_err)
+    inner
+        .db
+        .query_tickets(&filter)
+        .map(Json)
+        .map_err(server_err)
 }
 
 async fn sync_handler(
@@ -307,7 +325,10 @@ async fn serve(addr: SocketAddr) -> Result<()> {
         .route("/", get(serve_index))
         .route("/api/config", get(get_config))
         .route("/api/tickets", get(list_tickets).post(create_ticket))
-        .route("/api/tickets/:id", get(get_ticket_handler).delete(delete_ticket_handler))
+        .route(
+            "/api/tickets/:id",
+            get(get_ticket_handler).delete(delete_ticket_handler),
+        )
         .route("/api/tickets/:id/status", patch(update_ticket_status))
         .route("/api/milestones", get(list_milestones))
         .route("/api/sync", post(sync_handler))

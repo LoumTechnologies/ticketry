@@ -56,7 +56,11 @@ pub fn run(args: FixArgs) -> Result<()> {
 
     // Manual issues only need a one-line nudge.
     if manual_count > 0 {
-        let hint = if args.details { "" } else { " (run with --details)" };
+        let hint = if args.details {
+            ""
+        } else {
+            " (run with --details)"
+        };
         println!("\n{manual_count} issue(s) require manual resolution{hint}.");
     }
 

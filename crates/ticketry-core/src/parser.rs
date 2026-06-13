@@ -98,7 +98,10 @@ pub fn new_ticket_content(
     let id = Uuid::new_v4().to_string();
     let acceptance_criteria = dod
         .iter()
-        .map(|t| AcItem { text: t.clone(), done: false })
+        .map(|t| AcItem {
+            text: t.clone(),
+            done: false,
+        })
         .collect();
     let fm = Frontmatter {
         id,
@@ -153,10 +156,7 @@ pub fn scan_repo(repo_root: &Path) -> Result<Vec<PathBuf>> {
         match entry {
             Ok(e) if e.file_type().map(|ft| ft.is_file()).unwrap_or(false) => {
                 let path = e.into_path();
-                let name = path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("");
+                let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 if name.ends_with(".task.md") || name.ends_with(".milestone.md") {
                     paths.push(path);
                 }
@@ -225,16 +225,7 @@ mod tests {
 
     #[test]
     fn test_parse_roundtrip() {
-        let content = new_ticket_content(
-            "task-1",
-            "todo",
-            None,
-            false,
-            "My ticket",
-            &[],
-            &[],
-            &[],
-        );
+        let content = new_ticket_content("task-1", "todo", None, false, "My ticket", &[], &[], &[]);
         let tmp = std::env::temp_dir().join("test_ticket.task.md");
         std::fs::write(&tmp, &content).unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();

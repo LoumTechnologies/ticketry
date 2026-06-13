@@ -18,8 +18,11 @@ impl tracing::field::Visit for XmlVisitor {
         if field.name() == "message" {
             self.message = escaped;
         } else {
-            self.fields
-                .push_str(&format!("<field name=\"{}\">{}</field>", field.name(), escaped));
+            self.fields.push_str(&format!(
+                "<field name=\"{}\">{}</field>",
+                field.name(),
+                escaped
+            ));
         }
     }
 
@@ -75,10 +78,14 @@ fn xml_escape(s: &str) -> String {
 }
 
 pub fn init(verbose: bool) {
-    use tracing_subscriber::prelude::*;
     use tracing_subscriber::filter::LevelFilter;
+    use tracing_subscriber::prelude::*;
 
-    let level = if verbose { LevelFilter::DEBUG } else { LevelFilter::INFO };
+    let level = if verbose {
+        LevelFilter::DEBUG
+    } else {
+        LevelFilter::INFO
+    };
 
     tracing_subscriber::registry()
         .with(XmlLogLayer.with_filter(level))

@@ -26,12 +26,18 @@ pub fn run(args: MoveArgs) -> Result<()> {
     let ticket = super::status::resolve_ticket(&db, &repo_root, &args.id, &branch)?;
 
     if ticket.status == args.status {
-        println!("Ticket '{}' is already in status '{}'", ticket.slug, args.status);
+        println!(
+            "Ticket '{}' is already in status '{}'",
+            ticket.slug, args.status
+        );
         return Ok(());
     }
 
     apply_move(&ticket, &args.status, &db, &branch)?;
-    println!("Moved {} from '{}' → '{}'", ticket.slug, ticket.status, args.status);
+    println!(
+        "Moved {} from '{}' → '{}'",
+        ticket.slug, ticket.status, args.status
+    );
 
     // Auto-derive parent and milestone state.
     if args.status == "done" {
@@ -58,12 +64,7 @@ pub fn run(args: MoveArgs) -> Result<()> {
 }
 
 /// Update a ticket's status by editing its frontmatter in-place (no file rename).
-pub fn apply_move(
-    ticket: &Ticket,
-    new_status: &str,
-    db: &Database,
-    branch: &str,
-) -> Result<()> {
+pub fn apply_move(ticket: &Ticket, new_status: &str, db: &Database, branch: &str) -> Result<()> {
     parser::set_status_in_frontmatter(&ticket.path, new_status)?;
     let updated = parser::parse_ticket_file(&ticket.path, branch)?;
     db.upsert_ticket(&updated)?;

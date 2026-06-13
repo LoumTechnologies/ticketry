@@ -1,5 +1,4 @@
 pub mod ac;
-pub mod mcp_setup;
 pub mod archive;
 pub mod board;
 pub mod commits;
@@ -8,6 +7,7 @@ pub mod edit;
 pub mod fix;
 pub mod init;
 pub mod list;
+pub mod mcp_setup;
 pub mod migrate;
 pub mod milestone;
 pub mod move_;
@@ -79,14 +79,22 @@ fn open_db_inner(report_health: bool) -> Result<(PathBuf, Config, Database, Stri
     // Run health checks and report to stderr.
     let issues = ticketry_core::health::run_checks(&db, &repo_root, &branch);
     if !issues.is_empty() {
-        let error_count = issues.iter().filter(|i| i.severity == ticketry_core::health::Severity::Error).count();
-        let warn_count = issues.iter().filter(|i| i.severity == ticketry_core::health::Severity::Warning).count();
+        let error_count = issues
+            .iter()
+            .filter(|i| i.severity == ticketry_core::health::Severity::Error)
+            .count();
+        let warn_count = issues
+            .iter()
+            .filter(|i| i.severity == ticketry_core::health::Severity::Warning)
+            .count();
         let mut prefix = String::from("ticketry: ");
         if error_count > 0 {
             prefix.push_str(&format!("{error_count} error(s)"));
         }
         if warn_count > 0 {
-            if error_count > 0 { prefix.push_str(", "); }
+            if error_count > 0 {
+                prefix.push_str(", ");
+            }
             prefix.push_str(&format!("{warn_count} warning(s)"));
         }
         eprintln!("{}", prefix);
@@ -96,7 +104,11 @@ fn open_db_inner(report_health: bool) -> Result<(PathBuf, Config, Database, Stri
                 ticketry_core::health::Severity::Warning => "⚠",
                 ticketry_core::health::Severity::Info => "ℹ",
             };
-            eprintln!("  {icon} [{code}] {title}", code = issue.code, title = issue.title);
+            eprintln!(
+                "  {icon} [{code}] {title}",
+                code = issue.code,
+                title = issue.title
+            );
             if issue.fixable {
                 eprintln!("    💡 Run `ticketry fix` to fix this.");
             }
