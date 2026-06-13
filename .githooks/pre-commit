@@ -36,3 +36,9 @@ if ! cargo clippy --workspace -- -D warnings 2>&1; then
     echo "error: clippy warnings found" >&2
     exit 1
 fi
+
+# Run executable doc tests against the debug binary built above
+if ! PATH="$(pwd)/target/debug:$PATH" cram docs/*.t 2>&1; then
+    echo "error: doc tests failed — run \`just docs\` to see the diff, \`cram -i docs/*.t\` to update" >&2
+    exit 1
+fi

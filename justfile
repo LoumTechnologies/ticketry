@@ -13,6 +13,11 @@ release:
 test:
     cargo test --workspace
 
+# Run executable doc tests (builds debug binary first, then runs cram)
+docs:
+    cargo build --bin ticketry -q
+    PATH="$(pwd)/target/debug:$PATH" cram docs/*.t
+
 # Run the CLI
 run *args:
     cargo run --bin ticketry -- {{args}}
