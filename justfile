@@ -22,6 +22,11 @@ install:
     cargo install --path crates/ticketry-cli
     cargo install --path crates/ticketry-mcp
 
+# Uninstall all binaries (CLI and MCP server) from ~/.cargo/bin
+uninstall:
+    cargo uninstall ticketry-cli || true
+    cargo uninstall ticketry-mcp || true
+
 # Run the MCP server
 mcp:
     cargo run --bin ticketry-mcp
