@@ -64,6 +64,24 @@ pub fn list_local_branches(repo_root: &Path) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// Return the commit OID at the tip of a local branch, as a hex string.
+/// Returns `None` if the branch does not exist or has no commit.
+///
+/// Used as a cache key for incremental indexing: if a branch's tip is
+/// unchanged since the last index, its tickets need not be re-read.
+pub fn branch_tip(repo_root: &Path, branch_name: &str) -> Result<Option<String>> {
+    let repo = Repository::open(repo_root)?;
+    let branch = match repo.find_branch(branch_name, BranchType::Local) {
+        Ok(b) => b,
+        Err(_) => return Ok(None),
+    };
+    let tip = match branch.get().peel_to_commit() {
+        Ok(commit) => Some(commit.id().to_string()),
+        Err(_) => None,
+    };
+    Ok(tip)
+}
+
 /// Read a single file by path from a specific branch. Returns `None` if not found.
 pub fn read_file_from_branch(
     repo_root: &Path,

@@ -38,7 +38,7 @@ enum Command {
     /// Milestone subcommands
     Milestone(commands::milestone::MilestoneArgs),
     /// Re-index all branches and worktrees into the database
-    Index,
+    Index(commands::sync::IndexArgs),
     /// Manage acceptance-criteria items
     Ac(commands::ac::AcArgs),
     /// Append a note to a ticket
@@ -65,6 +65,8 @@ enum Command {
     Thread(commands::thread::ThreadArgs),
     /// Resolve depends_on slugs to UUIDs in ticket files
     FixDepends(FixDependsArgs),
+    /// Enable, disable, or inspect automatic background indexing on git events
+    Autoindex(commands::autoindex::AutoindexArgs),
 }
 
 #[derive(Args)]
@@ -87,7 +89,7 @@ fn main() -> Result<()> {
         Command::Move(args) => commands::move_::run(args),
         Command::Delete(args) => commands::delete::run(args),
         Command::Milestone(args) => commands::milestone::run(args),
-        Command::Index => commands::sync::run(),
+        Command::Index(args) => commands::sync::run(args),
         Command::Ac(args) => commands::ac::run(args),
         Command::Note(args) => commands::note::run(args),
         Command::Ref(args) => commands::refs::run(args),
@@ -100,6 +102,7 @@ fn main() -> Result<()> {
         Command::Migrate => commands::migrate::run(),
         Command::Commits(args) => commands::commits::run(args),
         Command::Thread(args) => commands::thread::run(args),
+        Command::Autoindex(args) => commands::autoindex::run(args),
         Command::FixDepends(args) => {
             let (repo_root, _config, db, branch) = commands::open_db_quiet()?;
             for file in &args.files {

@@ -293,6 +293,10 @@ impl Database {
                 ref_text  TEXT    NOT NULL,
                 PRIMARY KEY (ticket_id, branch, position)
             );
+            CREATE TABLE IF NOT EXISTS branch_index_state (
+                branch   TEXT NOT NULL PRIMARY KEY,
+                tip_oid  TEXT NOT NULL
+            );
             ",
         )?;
         // Migrate existing databases that predate the plan/final_summary columns.
@@ -459,6 +463,51 @@ impl Database {
             )?;
         }
         Ok(())
+    }
+
+    /// Return the branch tip OID recorded at the last successful index of
+    /// `branch`, or `None` if the branch has never been indexed.
+    pub fn get_indexed_tip(&self, branch: &str) -> Result<Option<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT tip_oid FROM branch_index_state WHERE branch=?1")?;
+        let mut rows = stmt.query(params![branch])?;
+        match rows.next()? {
+            Some(row) => Ok(Some(row.get(0)?)),
+            None => Ok(None),
+        }
+    }
+
+    /// Record `tip_oid` as the last-indexed tip for `branch`.
+    pub fn set_indexed_tip(&self, branch: &str, tip_oid: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO branch_index_state (branch, tip_oid) VALUES (?1, ?2)
+             ON CONFLICT(branch) DO UPDATE SET tip_oid=excluded.tip_oid",
+            params![branch, tip_oid],
+        )?;
+        Ok(())
+    }
+
+    /// Drop the recorded tip for `branch` (e.g. after the branch is deleted),
+    /// forcing a full re-read next time it is indexed.
+    pub fn clear_indexed_tip(&self, branch: &str) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM branch_index_state WHERE branch=?1",
+            params![branch],
+        )?;
+        Ok(())
+    }
+
+    /// List every branch currently present in the index (from the tickets
+    /// table), regardless of whether its tip has been recorded.
+    pub fn indexed_branches(&self) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare("SELECT DISTINCT branch FROM tickets")?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
     }
 
     pub fn get_ticket(&self, id: &str, branch: &str) -> Result<Ticket> {

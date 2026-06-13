@@ -1,15 +1,40 @@
 use anyhow::Result;
+use clap::Args;
 use ticketry_core::{git, parser, Config};
 
-pub fn run() -> Result<()> {
+#[derive(Args)]
+pub struct IndexArgs {
+    /// Re-index every branch from scratch, ignoring the incremental tip cache.
+    #[arg(long)]
+    pub full: bool,
+}
+
+pub fn run(args: IndexArgs) -> Result<()> {
     let (repo_root, config, db, _current_branch) = super::open_db()?;
 
     let worktrees = git::list_worktrees(&repo_root)?;
     let branches = git::list_local_branches(&repo_root)?;
     let mut total_indexed = 0;
     let mut total_errors = 0;
+    let mut skipped_branches = 0;
 
     for branch in &branches {
+        let has_worktree = worktrees.contains_key(branch.as_str());
+        let tip = git::branch_tip(&repo_root, branch).ok().flatten();
+
+        // Incremental fast path: a branch with no active worktree whose tip
+        // hasn't moved since the last index cannot have changed, so skip it.
+        // Worktree branches are always re-read because the filesystem may hold
+        // uncommitted changes that the tip OID does not capture.
+        if !args.full && !has_worktree {
+            if let Some(ref tip_oid) = tip {
+                if db.get_indexed_tip(branch)?.as_deref() == Some(tip_oid.as_str()) {
+                    skipped_branches += 1;
+                    continue;
+                }
+            }
+        }
+
         db.clear_branch(branch)?;
 
         if let Some(worktree_path) = worktrees.get(branch.as_str()) {
@@ -59,14 +84,42 @@ pub fn run() -> Result<()> {
                 }
             }
         }
+
+        // Record the tip we just indexed so the next run can skip this branch
+        // when nothing has moved.
+        if let Some(tip_oid) = tip {
+            db.set_indexed_tip(branch, &tip_oid)?;
+        }
     }
 
+    // Prune branches deleted since the last index so their stale tickets and
+    // tip records don't linger in the database.
+    let known: std::collections::HashSet<&str> = branches.iter().map(String::as_str).collect();
+    let mut pruned = 0;
+    for indexed in db.indexed_branches()? {
+        if !known.contains(indexed.as_str()) {
+            db.clear_branch(&indexed)?;
+            db.clear_indexed_tip(&indexed)?;
+            pruned += 1;
+        }
+    }
+
+    let reindexed = branches.len() - skipped_branches;
     println!(
-        "Synced {} branches ({} with active worktrees): {total_indexed} tickets indexed{}",
-        branches.len(),
+        "Indexed {reindexed} branch(es) ({} with active worktrees): {total_indexed} tickets{}{}{}",
         worktrees.len(),
+        if skipped_branches > 0 {
+            format!(", {skipped_branches} unchanged skipped")
+        } else {
+            String::new()
+        },
+        if pruned > 0 {
+            format!(", {pruned} deleted branch(es) pruned")
+        } else {
+            String::new()
+        },
         if total_errors > 0 {
-            format!(" ({total_errors} skipped)")
+            format!(" ({total_errors} files skipped)")
         } else {
             String::new()
         }

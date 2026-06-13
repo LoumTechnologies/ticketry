@@ -1,5 +1,6 @@
 pub mod ac;
 pub mod archive;
+pub mod autoindex;
 pub mod board;
 pub mod commits;
 pub mod delete;
