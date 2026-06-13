@@ -6,7 +6,6 @@ pub mod commits;
 pub mod delete;
 pub mod edit;
 pub mod fix;
-pub mod fix_refs;
 pub mod init;
 pub mod list;
 pub mod mcp_setup;

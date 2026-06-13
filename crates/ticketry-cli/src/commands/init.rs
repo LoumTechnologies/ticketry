@@ -163,13 +163,6 @@ for file in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(task
         ticketry fix-depends "$file"
     fi
 done
-
-# Normalize ticket references in staged markdown files (bare refs -> links, stale links -> correct paths)
-for file in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.md$'); do
-    if [ -f "$file" ]; then
-        ticketry fix-refs "$file"
-    fi
-done
 ### END TICKETRY CHECKS ###
 "#;
 
@@ -181,7 +174,7 @@ fn install_pre_commit_hook(repo_root: &std::path::Path) -> Result<()> {
         "### TICKETRY CHECKS ###",
         "### END TICKETRY CHECKS ###",
     )?;
-    println!("Installed pre-commit hook (assignee check, depends-on normalization, reference normalization)");
+    println!("Installed pre-commit hook (assignee check, depends-on normalization)");
     Ok(())
 }
 
