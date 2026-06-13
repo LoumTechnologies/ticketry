@@ -46,3 +46,13 @@ if ! PATH="$(pwd)/target/debug:$PATH" cram docs/*.t 2>&1; then
     echo "error: doc tests failed — run \`just docs\` to see the diff, \`cram -i docs/*.t\` to update" >&2
     exit 1
 fi
+
+### EXEDOCS ###
+# Managed by `exedocs init`. Run it again to update this section.
+if [ -f "docs/commits.md" ]; then
+    exedocs run "docs/commits.md" || { echo "error: exedocs run failed for docs/commits.md" >&2; exit 1; }
+    git add "docs/commits.t"
+    git add "docs"/*.gif 2>/dev/null || true
+    exedocs check "docs/commits.md" || { echo "error: doc tests failed — run \`exedocs run docs/commits.md\` to update" >&2; exit 1; }
+fi
+### END EXEDOCS ###

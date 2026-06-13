@@ -4,7 +4,14 @@
 UUID. Use it to trace what work was done for a ticket without needing a
 ticket-per-branch workflow — just include the slug anywhere in the subject line.
 
-![ticketry commits task-1](commits.gif)
+```sh setup
+DEMO=$(bash "$TESTDIR/_setup.sh" 2>/dev/null) && cd "$DEMO"
+```
+
+```sh gif-setup
+bash docs/_vhs_setup.sh > /dev/null 2>&1
+cd ~/ticketry-vhs-demo
+```
 
 ## Usage
 
@@ -14,6 +21,12 @@ ticketry commits <slug-or-id> [<slug-or-id>...]
 
 The command searches all branches by default and renders an ASCII graph showing
 where matching commits sit relative to merges and unrelated work.
+
+![](commits.gif)
+
+```sh gif="commits.gif"
+ticketry commits task-1
+```
 
 ## Commit message convention
 
@@ -31,38 +44,55 @@ When a commit references multiple slugs, it shows up under each of them.
 
 A commit that mentions more than one ticket appears under all of them:
 
+```sh test
+ticketry commits task-1 --plain
 ```
-$ ticketry commits task-1 --plain
-ticket_count: 1
-ticket: <uuid> task-1 Add user authentication
-commit_count: 6
-<hash>  Nate  <date>  task-3 task-1: scaffold profile page with auth integration
-<hash>  Nate  <date>  Merge branch 'feature/auth' into master
-<hash>  Nate  <date>  task-1: wire up JWT middleware and route extractors
-<hash>  Nate  <date>  task-1: add password hashing and JWT spec
-<hash>  Nate  <date>  task-1: scaffold auth module
-<hash>  Nate  <date>  chore: scaffold initial tickets
 
-$ ticketry commits task-3 --plain
+```output
 ticket_count: 1
-ticket: <uuid> task-3 User profile page
+ticket: \S+ task-1 Add user authentication (re)
+commit_count: 6
+\S+  Nate  \S+  task-3 task-1: scaffold profile page with auth integration (re)
+\S+  Nate  \S+  Merge branch 'feature/auth' into master (re)
+\S+  Nate  \S+  task-1: wire up JWT middleware and route extractors (re)
+\S+  Nate  \S+  task-1: add password hashing and JWT spec (re)
+\S+  Nate  \S+  task-1: scaffold auth module (re)
+\S+  Nate  \S+  chore: scaffold initial tickets (re)
+```
+
+```sh test
+ticketry commits task-3 --plain
+```
+
+```output
+ticket_count: 1
+ticket: \S+ task-3 User profile page (re)
 commit_count: 3
-<hash>  Nate  <date>  task-3: add avatar upload and activity feed spec
-<hash>  Nate  <date>  task-3 task-1: scaffold profile page with auth integration
-<hash>  Nate  <date>  chore: scaffold initial tickets
+\S+  Nate  \S+  task-3: add avatar upload and activity feed spec (re)
+\S+  Nate  \S+  task-3 task-1: scaffold profile page with auth integration (re)
+\S+  Nate  \S+  chore: scaffold initial tickets (re)
 ```
 
 ## Querying multiple tickets
 
 Pass more than one slug to get a combined, deduplicated view:
 
+```sh test
+ticketry commits task-1 task-3 --plain
 ```
-$ ticketry commits task-1 task-3 --plain
+
+```output
 ticket_count: 2
-ticket: <uuid> task-1 Add user authentication
-ticket: <uuid> task-3 User profile page
+ticket: \S+ task-1 Add user authentication (re)
+ticket: \S+ task-3 User profile page (re)
 commit_count: 7
-...
+\S+  Nate  \S+  task-3: add avatar upload and activity feed spec (re)
+\S+  Nate  \S+  task-3 task-1: scaffold profile page with auth integration (re)
+\S+  Nate  \S+  Merge branch 'feature/auth' into master (re)
+\S+  Nate  \S+  task-1: wire up JWT middleware and route extractors (re)
+\S+  Nate  \S+  task-1: add password hashing and JWT spec (re)
+\S+  Nate  \S+  task-1: scaffold auth module (re)
+\S+  Nate  \S+  chore: scaffold initial tickets (re)
 ```
 
 ## Options
@@ -78,6 +108,6 @@ commit_count: 7
 
 `--plain` output is stable and easy to parse:
 
-```sh
+```
 ticketry commits task-1 --plain | grep '^commit_count:'
 ```
