@@ -23,7 +23,11 @@ for file in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(task
         ticketry fix-depends "$file"
     fi
 done
+
+# Normalize ticket references in staged markdown files
+ticketry fix --staged
 ### END TICKETRY CHECKS ###
+
 
 # Run formatting check
 if ! cargo fmt --all -- --check 2>&1; then

@@ -169,15 +169,38 @@ ticketry fix --staged
 ### END TICKETRY CHECKS ###
 "#;
 
+fn hooks_dir(repo_root: &std::path::Path) -> std::path::PathBuf {
+    // Respect core.hooksPath if configured, otherwise default to .git/hooks
+    let output = std::process::Command::new("git")
+        .args(["config", "core.hooksPath"])
+        .current_dir(repo_root)
+        .output()
+        .ok()
+        .and_then(|o| {
+            if o.status.success() {
+                let path = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                if !path.is_empty() {
+                    return Some(repo_root.join(&path));
+                }
+            }
+            None
+        });
+    output.unwrap_or_else(|| repo_root.join(".git").join("hooks"))
+}
+
 fn install_pre_commit_hook(repo_root: &std::path::Path) -> Result<()> {
+    let hooks = hooks_dir(repo_root);
     upsert_hook_section(
-        repo_root,
+        &hooks,
         "pre-commit",
         PRE_COMMIT_SECTION,
         "### TICKETRY CHECKS ###",
         "### END TICKETRY CHECKS ###",
     )?;
-    println!("Installed pre-commit hook (assignee check, depends-on + reference normalization)");
+    println!(
+        "Installed pre-commit hook (assignee check, depends-on + reference normalization) to {}",
+        hooks.display()
+    );
     Ok(())
 }
 
@@ -211,9 +234,10 @@ fi
 "#;
 
 fn install_auto_index_hooks(repo_root: &std::path::Path) -> Result<()> {
+    let hooks = hooks_dir(repo_root);
     for hook in AUTO_INDEX_HOOKS {
         upsert_hook_section(
-            repo_root,
+            &hooks,
             hook,
             AUTO_INDEX_SECTION,
             AUTO_INDEX_START,
@@ -221,8 +245,9 @@ fn install_auto_index_hooks(repo_root: &std::path::Path) -> Result<()> {
         )?;
     }
     println!(
-        "Installed background auto-index hooks ({})",
-        AUTO_INDEX_HOOKS.join(", ")
+        "Installed background auto-index hooks ({}) to {}",
+        AUTO_INDEX_HOOKS.join(", "),
+        hooks.display()
     );
     Ok(())
 }
@@ -232,14 +257,13 @@ fn install_auto_index_hooks(repo_root: &std::path::Path) -> Result<()> {
 /// unrelated existing hook is preserved and the section appended; a missing
 /// hook is created with a shebang and made executable.
 fn upsert_hook_section(
-    repo_root: &std::path::Path,
+    hooks_dir: &std::path::Path,
     hook_name: &str,
     section: &str,
     start: &str,
     end: &str,
 ) -> Result<()> {
-    let hooks_dir = repo_root.join(".git").join("hooks");
-    fs::create_dir_all(&hooks_dir)?;
+    fs::create_dir_all(hooks_dir)?;
     let hook_path = hooks_dir.join(hook_name);
 
     if hook_path.exists() {

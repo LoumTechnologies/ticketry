@@ -56,6 +56,12 @@ helper to inspect parameters.
   Filter with `-f key=value`, sort with `-S key`.
   Limit output columns with `-c slug,title,preferred-model` to reduce context.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
+  Indexing is incremental — branches whose tip hasn't moved are skipped
+  (`ticketry index --full` forces a complete rebuild).
+- **Auto-indexing**: `ticketry init` installs non-blocking git hooks that
+  reindex in the background after commit/merge/checkout/rebase. It is
+  idempotent — re-run it in every new clone to set up the hooks. Toggle with
+  `ticketry autoindex on|off` (state lives in `.ticketry/`, never committed).
 
 ### Thread Mode (agent conversations)
 
@@ -81,6 +87,8 @@ with "refactor thread" in the subject. View pre-refactor history with
 `ticketry thread history <id>` or `thread_history` (MCP).
 
 [//]: # (END TICKETRY DESCRIPTION)
+
+
 
 
 
