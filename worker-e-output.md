@@ -14,7 +14,7 @@ Implemented auto-derive of parent and milestone state when child tickets are set
 
 ### crates/ticketry-cli/src/commands/status.rs
 - After setting status to "done", calls `db.auto_derive_parent_and_milestone()`
-- Prints auto-close messages: "↳ Parent task-78 auto-closed (all 2 children done)"
+- Prints auto-close messages: "↳ Parent [task-78](work/task-78.task.md) auto-closed (all 2 children done)"
 
 ### crates/ticketry-cli/src/commands/move_.rs
 - Same auto-derive call in the deprecated `move` path
@@ -28,12 +28,12 @@ Implemented auto-derive of parent and milestone state when child tickets are set
 
 - Unit tests: 5/5 pass (`cargo test -p ticketry-core`)
 - Full build: passes (`cargo build`)
-- Parent auto-close: created parent (task-78) + 2 children, marked both done → parent auto-closed ✅
+- Parent auto-close: created parent ([task-78](work/task-78.task.md)) + 2 children, marked both done → parent auto-closed ✅
 - Milestone auto-close: created milestone (milestone-15) + 2 tickets, marked both done → milestone auto-closed ✅
 - Manual override: set parent back to "todo" after auto-close → stays "todo" ✅
 - Grandparent propagation: verified via recursion in `auto_close_parent`
 
 ## Risks
 
-- `--milestone` flag doesn't resolve slug→UUID (pre-existing issue from milestone-10)
+- `--milestone` flag doesn't resolve slug→UUID (pre-existing issue from [milestone-10](work/milestone-10.milestone.md))
 - No test coverage for auto-derive functions in test suite (integration test needed)
