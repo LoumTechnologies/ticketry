@@ -56,3 +56,4 @@ if [ -f "docs/commits.md" ]; then
     exedocs check "docs/commits.md" || { echo "error: doc tests failed — run \`exedocs run docs/commits.md\` to update" >&2; exit 1; }
 fi
 ### END EXEDOCS ###
+

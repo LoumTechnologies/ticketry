@@ -95,3 +95,60 @@ with "refactor thread" in the subject. View pre-refactor history with
 
 
 
+
+<!-- EXEDOCS -->
+## Executable Documentation (exedocs)
+
+This project uses [`exedocs`](https://github.com/loumtech/exedocs) to keep
+documentation in sync with code. Annotated Markdown files under `docs/` are the
+source of truth: they generate cram integration tests (`.t` files) and VHS GIFs,
+and the pre-commit hook blocks commits that break them.
+
+### Annotation syntax
+
+| Info string | What it produces |
+|---|---|
+| `` ```sh setup `` | Cram setup line (run before each test block in the `.t` file) |
+| `` ```sh gif-setup `` | Shell script sourced in VHS before each recording (for `cd`, env vars, etc.) |
+| `` ```sh test `` | Verified command — added to the `.t` cram file |
+| `` ```sh test gif="name.gif" `` | Verified command + recorded as a GIF |
+| `` ```sh gif="name.gif" `` | Visual demo only — GIF generated, no cram entry |
+| `` ```output `` | Expected cram output; paired with the preceding `test` block |
+
+Use `(re)` at the end of an output line to match it as a regex (for hashes,
+UUIDs, timestamps, etc.):
+
+```
+\S+  \S+  \S+  task-1: scaffold auth module (re)
+```
+
+### Core workflow
+
+```bash
+# 1. Write / edit a doc file with exedocs annotations
+# 2. Generate the .t file and any GIFs
+exedocs run docs/mycommand.md
+
+# 3. Verify the cram tests pass
+exedocs check docs/mycommand.md
+
+# 4. Register new doc files with the pre-commit hook
+exedocs init
+
+# 5. Regenerate GIFs even if hashes haven't changed
+exedocs run --force docs/mycommand.md
+
+# 6. Produce a clean rendered Markdown (no scaffolding, GIFs inline)
+exedocs run --render docs/rendered/mycommand.md docs/mycommand.md
+```
+
+### Tips
+
+- `sh gif-setup` is VHS-only; `sh setup` is cram-only. Use both when the
+  environments need different setup (e.g. cram uses `$TESTDIR`, VHS uses a
+  fixed path like `~/demo`).
+- VHS `Type` strings cannot contain `$`, so put any shell setup in a
+  `gif-setup` block (sourced via a temp script) rather than inline tape commands.
+- The `.exedocs.lock` file tracks GIF hashes — do not commit it.
+- `exedocs init` is idempotent: run it whenever you add a new annotated file.
+<!-- END EXEDOCS -->
