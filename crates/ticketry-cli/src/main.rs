@@ -65,6 +65,8 @@ enum Command {
     Thread(commands::thread::ThreadArgs),
     /// Resolve depends_on slugs to UUIDs in ticket files
     FixDepends(FixDependsArgs),
+    /// Normalize ticket references in markdown files (bare refs → links, stale links → correct paths)
+    FixRefs(commands::fix_refs::FixRefsArgs),
     /// Enable, disable, or inspect automatic background indexing on git events
     Autoindex(commands::autoindex::AutoindexArgs),
 }
@@ -122,5 +124,6 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::FixRefs(args) => commands::fix_refs::run(args),
     }
 }
