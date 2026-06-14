@@ -120,7 +120,7 @@ fn check_db_not_tracked(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
     }
 }
 
-/// Check that `.ticketry/` appears in `.gitignore`.
+/// Check that `/.ticketry/index.db` appears in `.gitignore`.
 fn check_gitignore(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
     let gi_path = repo_root.join(".gitignore");
     let content = match std::fs::read_to_string(&gi_path) {
@@ -129,7 +129,7 @@ fn check_gitignore(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
             issues.push(HealthIssue::warn(
                 "NO_GITIGNORE",
                 "No .gitignore found",
-                "Create a .gitignore and add /.ticketry/ to prevent the \
+                "Create a .gitignore and add /.ticketry/index.db to prevent the \
                  index database from being accidentally committed. \
                  Run `ticketry fix` to create one.",
                 true,
@@ -138,15 +138,13 @@ fn check_gitignore(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
         }
     };
 
-    let has_entry = content
-        .lines()
-        .any(|l| l.trim() == "/.ticketry/" || l.trim() == ".ticketry/");
+    let has_valid_entry = content.lines().any(|l| l.trim() == "/.ticketry/index.db");
 
-    if !has_entry {
+    if !has_valid_entry {
         issues.push(HealthIssue::warn(
             "GITIGNORE_MISSING_ENTRY",
-            ".gitignore is missing /.ticketry/",
-            "Add '/.ticketry/' to .gitignore so the index database \
+            ".gitignore is missing /.ticketry/index.db",
+            "Add '/.ticketry/index.db' to .gitignore so the index database \
              is not accidentally committed. Run `ticketry fix` to add it.",
             true,
         ));
@@ -497,7 +495,7 @@ pub fn run_fixes(db: &Database, repo_root: &Path, branch: &str) -> Result<Vec<St
             }
             "NO_GITIGNORE" | "GITIGNORE_MISSING_ENTRY" => {
                 if fix_gitignore(repo_root).is_ok() {
-                    fixed.push("Added /.ticketry/ to .gitignore".to_string());
+                    fixed.push("Added /.ticketry/index.db to .gitignore".to_string());
                 }
             }
             "DEPENDS_ON_SLUGS" => {
@@ -550,16 +548,52 @@ fn fix_db_not_tracked(repo_root: &Path) -> Result<()> {
 fn fix_gitignore(repo_root: &Path) -> Result<()> {
     use std::io::Write;
     let gi_path = repo_root.join(".gitignore");
-    let entry = "/.ticketry/\n";
+    let new_entry = "/.ticketry/index.db";
+
     if gi_path.exists() {
         let existing = std::fs::read_to_string(&gi_path)?;
-        let mut f = std::fs::OpenOptions::new().append(true).open(&gi_path)?;
-        if !existing.ends_with('\n') {
-            f.write_all(b"\n")?;
+
+        // Check if old broad entry exists and replace it
+        let lines: Vec<&str> = existing.lines().collect();
+        let has_old_entry = lines.iter().any(|l| {
+            let trimmed = l.trim();
+            trimmed == "/.ticketry/" || trimmed == ".ticketry/"
+        });
+
+        if has_old_entry {
+            // Remove old entries and write new entry
+            let filtered_lines: Vec<&str> = lines
+                .into_iter()
+                .filter(|l| {
+                    let trimmed = l.trim();
+                    trimmed != "/.ticketry/" && trimmed != ".ticketry/"
+                })
+                .collect();
+
+            let mut content = filtered_lines.join("\n");
+            if !content.is_empty() && !content.ends_with('\n') {
+                content.push('\n');
+            }
+            if !content.is_empty() {
+                content.push_str(new_entry);
+                content.push('\n');
+            } else {
+                content = format!("{}\n", new_entry);
+            }
+            std::fs::write(&gi_path, content)?;
+        } else {
+            // Append new entry if not already present
+            let has_new_entry = lines.iter().any(|l| l.trim() == new_entry);
+            if !has_new_entry {
+                let mut f = std::fs::OpenOptions::new().append(true).open(&gi_path)?;
+                if !existing.ends_with('\n') {
+                    f.write_all(b"\n")?;
+                }
+                f.write_all(format!("{}\n", new_entry).as_bytes())?;
+            }
         }
-        f.write_all(entry.as_bytes())?;
     } else {
-        std::fs::write(&gi_path, entry)?;
+        std::fs::write(&gi_path, format!("{}\n", new_entry))?;
     }
     Ok(())
 }
