@@ -115,12 +115,19 @@ and the pre-commit hook blocks commits that break them.
 | `` ```sh gif="name.gif" `` | Visual demo only — GIF generated, no cram entry |
 | `` ```output `` | Expected cram output; paired with the preceding `test` block |
 
-Use `(re)` at the end of an output line to match it as a regex (for hashes,
+Use `(re)` at the end of an output line to match it as a Python regex (for hashes,
 UUIDs, timestamps, etc.):
 
 ```
 \S+  \S+  \S+  task-1: scaffold auth module (re)
 ```
+
+**The entire line before `(re)` is interpreted as a Python regex — escape any
+special characters:** `\(PM\)`, `\[task-3\]`, `error\.txt`, etc.
+
+Blank lines inside an `output` block are emitted as two-space lines (`  `), which
+keeps them inside the cram block. A truly empty line (no spaces) ends the block,
+so blank paragraph separators in multi-line output are safe.
 
 ### Core workflow
 
@@ -129,17 +136,20 @@ UUIDs, timestamps, etc.):
 # 2. Generate the .t file and any GIFs
 exedocs run docs/mycommand.md
 
-# 3. Verify the cram tests pass
+# 3. Iterate on test output fast — regenerate .t only, skip GIF recording
+exedocs run --no-gif docs/mycommand.md
+
+# 4. Verify the cram tests pass (auto-generates .t if it is missing)
 exedocs check docs/mycommand.md
 
-# 4. Register new doc files with the pre-commit hook
+# 5. Register new doc files with the pre-commit hook
 exedocs init
 
-# 5. Regenerate GIFs even if hashes haven't changed
+# 6. Regenerate GIFs even if hashes haven't changed
 exedocs run --force docs/mycommand.md
 
-# 6. Produce a clean rendered Markdown (no scaffolding, GIFs inline)
-exedocs run --render docs/rendered/mycommand.md docs/mycommand.md
+# 7. Produce a clean rendered Markdown (input first, then -o output path)
+exedocs run docs/mycommand.md -o docs/rendered/mycommand.md
 ```
 
 ### Tips
@@ -149,6 +159,17 @@ exedocs run --render docs/rendered/mycommand.md docs/mycommand.md
   fixed path like `~/demo`).
 - VHS `Type` strings cannot contain `$`, so put any shell setup in a
   `gif-setup` block (sourced via a temp script) rather than inline tape commands.
-- The `.exedocs.lock` file tracks GIF hashes — do not commit it.
-- `exedocs init` is idempotent: run it whenever you add a new annotated file.
+- `exedocs init` automatically adds `**/.exedocs.lock` to `.gitignore` and is
+  idempotent — run it whenever you add a new annotated file or after a fresh clone.
+- If a setup script (e.g. `docs/_setup.sh`) creates demo state for a feature, add
+  a comment in the script referencing the corresponding doc (e.g.
+  `# thread conversation setup — see docs/thread.md`). This makes the connection
+  explicit for future agents and contributors.
+- Document any non-obvious CLI flag placement in your command reference. For
+  example, if a flag must appear before a subcommand or cannot trail a positional
+  argument, call it out explicitly — agents won't notice until they hit an error.
+- `exedocs init` generates a dynamic pre-commit hook that auto-discovers
+  annotated files on each commit — run it once after cloning or first setup.
 <!-- END EXEDOCS -->
+
+

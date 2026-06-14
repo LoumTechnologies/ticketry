@@ -49,11 +49,15 @@ fi
 
 ### EXEDOCS ###
 # Managed by `exedocs init`. Run it again to update this section.
-if [ -f "docs/commits.md" ]; then
-    exedocs run "docs/commits.md" || { echo "error: exedocs run failed for docs/commits.md" >&2; exit 1; }
-    git add "docs/commits.t"
-    git add "docs"/*.gif 2>/dev/null || true
-    exedocs check "docs/commits.md" || { echo "error: doc tests failed — run \`exedocs run docs/commits.md\` to update" >&2; exit 1; }
-fi
+while IFS= read -r f; do
+    if [ -f "$f" ]; then
+        exedocs run "$f" || { echo "error: exedocs run failed for $f" >&2; exit 1; }
+        git add "${f%.md}.t"
+        git add "$(dirname "$f")"/*.gif 2>/dev/null || true
+        exedocs check "$f" || { echo "error: doc tests failed for $f" >&2; exit 1; }
+    fi
+done < <(exedocs list)
 ### END EXEDOCS ###
+
+
 
