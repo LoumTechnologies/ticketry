@@ -63,7 +63,11 @@ pub fn run(args: NewArgs) -> Result<()> {
             .iter()
             .find(|t| &t.name == tt)
             .ok_or_else(|| {
-                let valid_types: Vec<&str> = config.ticket_types.iter().map(|t| t.name.as_str()).collect();
+                let valid_types: Vec<&str> = config
+                    .ticket_types
+                    .iter()
+                    .map(|t| t.name.as_str())
+                    .collect();
                 anyhow::anyhow!(
                     "Invalid ticket type '{}'. Valid types: {}",
                     tt,

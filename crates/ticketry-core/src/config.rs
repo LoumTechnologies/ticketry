@@ -417,7 +417,13 @@ impl Config {
     /// E.g. when highest slug is "task-77", returns "task-78".
     /// Defaults to "{prefix}-1" if no tickets exist.
     /// task-96: type_prefix overrides the default prefix for slug generation.
-    pub fn next_slug(&self, db: &Database, branch: &str, is_milestone: bool, type_prefix: Option<&str>) -> Result<String> {
+    pub fn next_slug(
+        &self,
+        db: &Database,
+        branch: &str,
+        is_milestone: bool,
+        type_prefix: Option<&str>,
+    ) -> Result<String> {
         let prefix = if let Some(tp) = type_prefix {
             tp.to_string()
         } else if is_milestone {

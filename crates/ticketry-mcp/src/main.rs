@@ -334,7 +334,10 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 .unwrap_or_default();
             let path_arg = args["path"].as_str();
             // task-96: extract optional ticket_type parameter
-            let ticket_type = args["ticket_type"].as_str().map(str::to_string).or_else(|| server.config.ticket.default_type.clone());
+            let ticket_type = args["ticket_type"]
+                .as_str()
+                .map(str::to_string)
+                .or_else(|| server.config.ticket.default_type.clone());
 
             let config = server.config.clone();
 
@@ -345,7 +348,11 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                     .iter()
                     .find(|t| &t.name == tt)
                     .ok_or_else(|| {
-                        let valid_types: Vec<&str> = config.ticket_types.iter().map(|t| t.name.as_str()).collect();
+                        let valid_types: Vec<&str> = config
+                            .ticket_types
+                            .iter()
+                            .map(|t| t.name.as_str())
+                            .collect();
                         anyhow::anyhow!(
                             "Invalid ticket type '{}'. Valid types: {}",
                             tt,

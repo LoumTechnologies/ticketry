@@ -232,7 +232,17 @@ mod tests {
 
     #[test]
     fn test_parse_roundtrip() {
-        let content = new_ticket_content("task-1", "todo", None, false, "My ticket", &[], &[], &[], None);
+        let content = new_ticket_content(
+            "task-1",
+            "todo",
+            None,
+            false,
+            "My ticket",
+            &[],
+            &[],
+            &[],
+            None,
+        );
         let tmp = std::env::temp_dir().join("test_ticket.task.md");
         std::fs::write(&tmp, &content).unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
@@ -246,7 +256,8 @@ mod tests {
 
     #[test]
     fn test_set_status_in_frontmatter() {
-        let content = new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None);
+        let content =
+            new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None);
         let tmp = std::env::temp_dir().join("test_status.task.md");
         std::fs::write(&tmp, &content).unwrap();
         set_status_in_frontmatter(&tmp, "done").unwrap();
