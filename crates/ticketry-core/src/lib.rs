@@ -8,6 +8,7 @@ pub mod parser;
 pub mod reference;
 pub mod thread;
 pub mod ticket;
+pub mod workflow;
 
 pub use config::Config;
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
