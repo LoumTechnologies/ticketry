@@ -90,6 +90,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_bare_ticket_refs(&mut issues, db, repo_root, branch);
     check_stale_ticket_links(&mut issues, db, repo_root, branch);
     check_workflow_rules(&mut issues, db, repo_root, branch);
+    check_field_schema(&mut issues, db, repo_root, branch);
     issues
 }
 
@@ -638,6 +639,61 @@ fn check_workflow_rules(
     }
 }
 
+// ── Field schema violations (task-92) ───────────────────────────────────────
+
+/// Check each ticket's `extra` fields against the `[[ticket_types]]` schema
+/// declared in `.ticketry.toml`.
+///
+/// Tickets whose `ticket_type` has no matching config entry are skipped
+/// (open-world assumption). Violations are always `fixable: false` — the user
+/// must correct the ticket file manually.
+fn check_field_schema(
+    issues: &mut Vec<HealthIssue>,
+    db: &Database,
+    repo_root: &Path,
+    branch: &str,
+) {
+    let config = match crate::config::Config::load(repo_root) {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    if config.ticket_types.is_empty() {
+        return;
+    }
+
+    let tickets = match db.query_tickets(&crate::TicketFilter {
+        branch: Some(branch.to_string()),
+        ..Default::default()
+    }) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+
+    for ticket in &tickets {
+        let violations =
+            crate::validation::validate_ticket_fields_with_lookup(ticket, &config.ticket_types);
+        for v in violations {
+            let detail = format!(
+                "Ticket {slug} field schema violation: {problem}\n\n\
+                 Field: {field}\n\
+                 Ticket type: {ticket_type}\n\
+                 Remediation: correct the '{field}' value in the ticket's YAML frontmatter.",
+                slug = ticket.slug,
+                problem = v.problem,
+                field = v.field,
+                ticket_type = ticket.ticket_type.as_deref().unwrap_or("(none)"),
+            );
+            issues.push(HealthIssue {
+                severity: Severity::Error,
+                code: "FIELD_SCHEMA_VIOLATION",
+                title: format!("{}: field '{}' schema violation", ticket.slug, v.field),
+                detail,
+                fixable: false,
+            });
+        }
+    }
+}
+
 // ── Fixes ────────────────────────────────────────────────────────────────────
 
 /// Run auto-fixes for all fixable issues found by health checks.
@@ -994,6 +1050,167 @@ require = { field = "b", present = true }
         let codes: Vec<&str> = issues.iter().map(|i| i.detail.as_str()).collect();
         assert!(codes.iter().any(|d| d.contains("rule-a")));
         assert!(codes.iter().any(|d| d.contains("rule-b")));
+    }
+
+    // ── check_field_schema tests (task-92) ────────────────────────────────────
+
+    /// Write a `.ticketry.toml` with one `[[ticket_types]]` entry that has a
+    /// required `severity` enum field.
+    fn write_config_with_field_schema(dir: &TempDir) {
+        let toml = r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[[ticket_types]]
+name = "bug"
+prefix = "bug"
+
+  [[ticket_types.fields]]
+  name = "severity"
+  type = "enum"
+  required = true
+  allowed_values = ["low", "medium", "high"]
+"#;
+        std::fs::write(dir.path().join(".ticketry.toml"), toml).unwrap();
+    }
+
+    fn make_typed_ticket(
+        id: &str,
+        slug: &str,
+        ticket_type: Option<&str>,
+        extra: HashMap<String, serde_yaml::Value>,
+    ) -> Ticket {
+        Ticket {
+            id: id.to_string(),
+            slug: slug.to_string(),
+            status: "todo".to_string(),
+            branch: "main".to_string(),
+            title: "Test ticket".to_string(),
+            assignee: None,
+            labels: vec![],
+            milestones: vec![],
+            relations: std::collections::BTreeMap::new(),
+            depends_on: vec![],
+            priority: None,
+            acceptance_criteria: vec![],
+            plan: None,
+            notes: vec![],
+            final_summary: None,
+            references: vec![],
+            ticket_type: ticket_type.map(|s| s.to_string()),
+            is_milestone: false,
+            parent_id: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+            path: std::path::PathBuf::from("/tmp/test.task.md"),
+            description: String::new(),
+            extra,
+        }
+    }
+
+    #[test]
+    fn check_field_schema_surfaces_missing_required_field() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_field_schema(&dir);
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        // Bug ticket missing the required `severity` field.
+        let ticket = make_typed_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000010",
+            "bug-1",
+            Some("bug"),
+            HashMap::new(),
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_field_schema(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(issues.len(), 1, "expected one field schema violation");
+        let issue = &issues[0];
+        assert_eq!(issue.code, "FIELD_SCHEMA_VIOLATION");
+        assert!(!issue.fixable);
+        assert!(issue.detail.contains("bug-1"), "detail must name the slug");
+        assert!(
+            issue.detail.contains("severity"),
+            "detail must name the field"
+        );
+    }
+
+    #[test]
+    fn check_field_schema_no_issue_when_required_field_present() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_field_schema(&dir);
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        let mut extra = HashMap::new();
+        extra.insert(
+            "severity".to_string(),
+            serde_yaml::Value::String("high".to_string()),
+        );
+        let ticket = make_typed_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000011",
+            "bug-2",
+            Some("bug"),
+            extra,
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_field_schema(&mut issues, &db, dir.path(), "main");
+
+        assert!(issues.is_empty(), "valid field value must produce no issue");
+    }
+
+    #[test]
+    fn check_field_schema_skips_unconfigured_type() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_field_schema(&dir);
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        // Type "task" is not in the config — skip validation entirely.
+        let ticket = make_typed_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000012",
+            "task-1",
+            Some("task"),
+            HashMap::new(),
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_field_schema(&mut issues, &db, dir.path(), "main");
+
+        assert!(issues.is_empty(), "unconfigured type must be skipped");
+    }
+
+    #[test]
+    fn check_field_schema_skips_ticket_with_no_type() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_field_schema(&dir);
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        // No ticket_type set — must not produce violations.
+        let ticket = make_typed_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000013",
+            "task-2",
+            None,
+            HashMap::new(),
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_field_schema(&mut issues, &db, dir.path(), "main");
+
+        assert!(issues.is_empty(), "ticket with no type must be skipped");
     }
 
     #[test]

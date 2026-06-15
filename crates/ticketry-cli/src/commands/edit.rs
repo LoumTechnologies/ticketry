@@ -33,6 +33,10 @@ pub fn run(args: EditArgs) -> Result<()> {
                 has_error = true;
             }
         }
+        // task-92: field schema guard
+        if super::workflow_guard::check_field_schema_violations(&updated, &config) {
+            has_error = true;
+        }
 
         if !has_error {
             // All clear — write through.

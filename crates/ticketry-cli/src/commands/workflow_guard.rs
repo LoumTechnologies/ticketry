@@ -91,6 +91,31 @@ pub fn check_violations(ticket: &Ticket, change: &ProposedChange, config: &Confi
     has_error
 }
 
+/// Validate `ticket.extra` fields against the configured field schema for its type.
+///
+/// Returns `true` if there are any `Error`-severity violations (the caller
+/// should abort without writing). Prints each violation to stderr.
+///
+/// When the ticket has no `ticket_type`, or the type has no matching config
+/// entry, this is a no-op and returns `false`.
+pub fn check_field_schema_violations(ticket: &Ticket, config: &Config) -> bool {
+    let violations =
+        ticketry_core::validate_ticket_fields_with_lookup(ticket, &config.ticket_types);
+
+    if violations.is_empty() {
+        return false;
+    }
+
+    for v in &violations {
+        eprintln!("error[FIELD_SCHEMA]: {}", v.problem);
+        eprintln!(
+            "  → fix: set the correct value for '{}' in the ticket's YAML frontmatter",
+            v.field
+        );
+    }
+    true
+}
+
 /// Print a single [`RuleViolation`] to stderr in the canonical format:
 /// ```
 /// error[RULE_CODE]: <message>

@@ -97,6 +97,15 @@ pub fn run(args: NewArgs) -> Result<()> {
     std::fs::write(&file_path, &content)?;
 
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
+
+    // --- task-92: field schema pre-write guard ---
+    if super::workflow_guard::check_field_schema_violations(&ticket, &config) {
+        // Remove the partially-written file so we don't leave stale state.
+        let _ = std::fs::remove_file(&file_path);
+        anyhow::bail!("Field schema violation(s) blocked ticket creation.");
+    }
+    // --- end task-92 ---
+
     db.upsert_ticket(&ticket)?;
 
     let id = &ticket.id;

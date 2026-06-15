@@ -48,6 +48,10 @@ pub fn run(args: SetArgs) -> Result<()> {
             if super::workflow_guard::check_violations(&ticket, &change, &config) {
                 anyhow::bail!("Workflow rule violation(s) blocked the field set.");
             }
+            // task-92: field schema guard (validates ticket's existing extra fields).
+            if super::workflow_guard::check_field_schema_violations(&ticket, &config) {
+                anyhow::bail!("Field schema violation(s) blocked the field set.");
+            }
 
             ticket.plan = Some(trimmed);
             ticket.updated_at = Utc::now();
@@ -68,6 +72,10 @@ pub fn run(args: SetArgs) -> Result<()> {
             };
             if super::workflow_guard::check_violations(&ticket, &change, &config) {
                 anyhow::bail!("Workflow rule violation(s) blocked the field set.");
+            }
+            // task-92: field schema guard (validates ticket's existing extra fields).
+            if super::workflow_guard::check_field_schema_violations(&ticket, &config) {
+                anyhow::bail!("Field schema violation(s) blocked the field set.");
             }
 
             ticket.final_summary = Some(trimmed);
