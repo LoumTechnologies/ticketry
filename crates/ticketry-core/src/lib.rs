@@ -9,6 +9,7 @@ pub mod parser;
 pub mod reference;
 pub mod thread;
 pub mod ticket;
+pub mod validation;
 pub mod workflow;
 
 pub use agents::render_agents_section;
@@ -25,6 +26,9 @@ pub use thread::{
     ThreadSnapshot, Utterance,
 };
 pub use ticket::{Frontmatter, Priority, Ticket};
+pub use validation::{
+    find_type_config, validate_ticket_fields, validate_ticket_fields_with_lookup, FieldViolation,
+};
 
 /// Import a ticket file from another branch into the current working tree,
 /// stage it, and commit it. Returns the absolute path of the imported file.
