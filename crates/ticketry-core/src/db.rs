@@ -1507,6 +1507,24 @@ impl Database {
         Ok(rows.filter_map(|r| r.ok()).collect())
     }
 
+    // ── Automation helpers (task-85) ──────────────────────────────────────────
+
+    /// Return the IDs of all tickets on `branch` whose `depends_on` list includes
+    /// `ticket_id`.  These are the **dependents** (reverse dependency edges): the
+    /// tickets that are waiting on `ticket_id` to finish.  Results are sorted for
+    /// determinism.
+    pub fn get_dependents(&self, ticket_id: &str, branch: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ticket_id FROM ticket_dependencies
+             WHERE depends_on_id = ?1 AND branch = ?2
+             ORDER BY ticket_id",
+        )?;
+        let rows = stmt.query_map(params![ticket_id, branch], |row| row.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    // ── End automation helpers ────────────────────────────────────────────────
+
     /// Return (ticket_id, depends_on_id) pairs where the depends_on_id is a slug
     /// (not a UUID) that **can** be normalized — i.e. the target ticket exists
     /// and has a proper UUID id, so the slug can be resolved. References to
