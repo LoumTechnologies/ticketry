@@ -5,7 +5,10 @@
 //! types are sorted by name, fields by name, relations by name.
 //! No timestamps or runtime nondeterminism is included.
 
-use crate::config::{Config, FieldType, RelationDirection, TicketTypeConfig};
+use crate::config::{
+    Action, Automation, Config, FieldType, RelationDirection, Severity, TicketTypeConfig, Trigger,
+    WorkflowRule,
+};
 
 /// Sentinel markers used to delimit the generated section in a file.
 pub const SECTION_START: &str = "<!-- ticketry:agents:start -->";
@@ -16,6 +19,8 @@ pub const SECTION_END: &str = "<!-- ticketry:agents:end -->";
 /// When no `[[ticket_types]]` are configured, returns a short note describing
 /// the default single-`task`-type behavior. Otherwise, returns one subsection
 /// per configured type, sorted alphabetically by name.
+///
+/// Also includes sections for workflow rules and automations (sorted by code).
 pub fn render_agents_section(config: &Config) -> String {
     let mut out = String::new();
 
@@ -34,14 +39,37 @@ pub fn render_agents_section(config: &Config) -> String {
              relations, and field schemas, add `[[ticket_types]]` entries to \
              `.ticketry.toml`.\n",
         );
-        return out;
+    } else {
+        let mut types: Vec<&TicketTypeConfig> = config.ticket_types.iter().collect();
+        types.sort_by(|a, b| a.name.cmp(&b.name));
+
+        for tt in types {
+            render_type(&mut out, tt);
+        }
     }
 
-    let mut types: Vec<&TicketTypeConfig> = config.ticket_types.iter().collect();
-    types.sort_by(|a, b| a.name.cmp(&b.name));
+    // Add workflow rules section
+    out.push_str("\n## Workflow Rules\n\n");
+    if config.workflow.rules.is_empty() {
+        out.push_str("No workflow rules are configured.\n");
+    } else {
+        let mut rules = config.workflow.rules.clone();
+        rules.sort_by(|a, b| a.code.cmp(&b.code));
+        for rule in rules {
+            render_rule(&mut out, &rule);
+        }
+    }
 
-    for tt in types {
-        render_type(&mut out, tt);
+    // Add automations section
+    out.push_str("\n## Automations\n\n");
+    if config.workflow.automations.is_empty() {
+        out.push_str("No automations are configured.\n");
+    } else {
+        let mut automations = config.workflow.automations.clone();
+        automations.sort_by(|a, b| a.code.cmp(&b.code));
+        for automation in automations {
+            render_automation(&mut out, &automation);
+        }
     }
 
     out
@@ -121,6 +149,119 @@ fn render_type(out: &mut String, tt: &TicketTypeConfig) {
     }
 
     out.push('\n');
+}
+
+/// Append the Markdown list item for one workflow rule to `out`.
+fn render_rule(out: &mut String, rule: &WorkflowRule) {
+    let severity_str = match rule.severity {
+        Severity::Error => "error",
+        Severity::Warn => "warning",
+    };
+    out.push_str(&format!(
+        "- `{}` ({}): {}\n",
+        rule.code, severity_str, rule.message
+    ));
+}
+
+/// Append the Markdown list item for one automation to `out`.
+fn render_automation(out: &mut String, automation: &Automation) {
+    let when_desc = describe_trigger(&automation.when);
+    let then_desc = describe_action(&automation.then);
+
+    if let Some(ref condition) = automation.condition {
+        out.push_str(&format!(
+            "- `{}`: When {} (if {}) → {}\n",
+            automation.code,
+            when_desc,
+            describe_condition(condition),
+            then_desc
+        ));
+    } else {
+        out.push_str(&format!(
+            "- `{}`: When {} → {}\n",
+            automation.code, when_desc, then_desc
+        ));
+    }
+}
+
+/// Produce a human-readable description of a trigger.
+fn describe_trigger(trigger: &Trigger) -> String {
+    match trigger {
+        Trigger::StatusBecomes { status_becomes } => format!("status becomes `{}`", status_becomes),
+        Trigger::FieldBecomes { field, becomes: _ } => {
+            format!("field `{}` is set", field)
+        }
+        Trigger::FieldBecomesPresent {
+            field,
+            becomes_present: true,
+        } => {
+            format!("field `{}` becomes present", field)
+        }
+        Trigger::FieldBecomesPresent {
+            field,
+            becomes_present: false,
+        } => {
+            format!("field `{}` becomes absent", field)
+        }
+    }
+}
+
+/// Produce a human-readable description of a condition.
+fn describe_condition(condition: &crate::config::Condition) -> String {
+    if let Some(ref status) = condition.status {
+        return format!("status is `{}`", status);
+    }
+
+    if let Some(ref field) = condition.field {
+        if condition.present == Some(true) {
+            return format!("`{}` is present", field);
+        }
+        if condition.present == Some(false) {
+            return format!("`{}` is absent", field);
+        }
+        if let Some(ref eq) = condition.eq {
+            return format!("`{}` equals {}", field, eq);
+        }
+        if let Some(ref one_of) = condition.one_of {
+            let values: Vec<String> = one_of.iter().map(|v| v.to_string()).collect();
+            return format!("`{}` is one of: {}", field, values.join(", "));
+        }
+    }
+
+    "condition".to_string()
+}
+
+/// Produce a human-readable description of an action.
+fn describe_action(action: &Action) -> String {
+    match action {
+        Action::SetStatus {
+            on,
+            relation: _,
+            set_status,
+        } => {
+            let target_desc = match on {
+                crate::config::Target::Current => "set status to".to_string(),
+                crate::config::Target::Parent => "set parent status to".to_string(),
+                crate::config::Target::Dependents => "set dependent statuses to".to_string(),
+                crate::config::Target::RelationSources => "set related status to".to_string(),
+            };
+            format!("{} `{}`", target_desc, set_status)
+        }
+        Action::SetField {
+            on,
+            relation: _,
+            set_field,
+            value,
+        } => {
+            let target_desc = match on {
+                crate::config::Target::Current => "set".to_string(),
+                crate::config::Target::Parent => "set parent".to_string(),
+                crate::config::Target::Dependents => "set dependents".to_string(),
+                crate::config::Target::RelationSources => "set related".to_string(),
+            };
+            format!("{} `{}` to {}", target_desc, set_field, value)
+        }
+    }
 }
 
 /// Produce a human-readable description of a field's type and constraints.
@@ -204,8 +345,9 @@ pub fn upsert_section(existing_file_content: &str, section_body: &str) -> String
 mod tests {
     use super::*;
     use crate::config::{
-        Config, FieldConfig, FieldType, RelationConfig, RelationDirection, StatusConfig,
-        TicketConfig, TicketTypeConfig,
+        Action, Automation, Condition, Config, FieldConfig, FieldType, RelationConfig,
+        RelationDirection, Severity, StatusConfig, Target, TicketConfig, TicketTypeConfig, Trigger,
+        WorkflowConfig, WorkflowRule,
     };
 
     fn minimal_config() -> Config {
@@ -390,5 +532,151 @@ mod tests {
         // Markers appear exactly once.
         assert_eq!(result.matches(SECTION_START).count(), 1);
         assert_eq!(result.matches(SECTION_END).count(), 1);
+    }
+
+    #[test]
+    fn workflow_rules_and_automations_render_when_empty() {
+        let cfg = minimal_config();
+        let output = render_agents_section(&cfg);
+
+        assert!(output.contains("## Workflow Rules"));
+        assert!(output.contains("No workflow rules are configured."));
+        assert!(output.contains("## Automations"));
+        assert!(output.contains("No automations are configured."));
+    }
+
+    #[test]
+    fn workflow_rules_render_sorted_by_code() {
+        let mut cfg = minimal_config();
+        cfg.workflow = WorkflowConfig {
+            rules: vec![
+                WorkflowRule {
+                    code: "ZEBRA_RULE".into(),
+                    on_transition_to: "merged".into(),
+                    require: Some(Condition {
+                        field: Some("reviewed_by".into()),
+                        present: Some(true),
+                        ..Default::default()
+                    }),
+                    require_all: None,
+                    forbid_if: None,
+                    message: "Must have review".into(),
+                    severity: Severity::Error,
+                },
+                WorkflowRule {
+                    code: "ALPHA_RULE".into(),
+                    on_transition_to: "done".into(),
+                    forbid_if: Some(Condition {
+                        status: Some("blocked".into()),
+                        ..Default::default()
+                    }),
+                    require: None,
+                    require_all: None,
+                    message: "Cannot complete blocked task".into(),
+                    severity: Severity::Warn,
+                },
+            ],
+            automations: vec![],
+        };
+
+        let output = render_agents_section(&cfg);
+
+        // Rules section should exist and contain both rules
+        assert!(output.contains("## Workflow Rules"));
+        assert!(output.contains("- `ALPHA_RULE` (warning)"));
+        assert!(output.contains("- `ZEBRA_RULE` (error)"));
+
+        // ALPHA_RULE should appear before ZEBRA_RULE (sorted by code)
+        let alpha_pos = output.find("ALPHA_RULE").expect("ALPHA_RULE missing");
+        let zebra_pos = output.find("ZEBRA_RULE").expect("ZEBRA_RULE missing");
+        assert!(alpha_pos < zebra_pos, "rules should be sorted by code");
+    }
+
+    #[test]
+    fn automations_render_sorted_by_code() {
+        let mut cfg = minimal_config();
+        cfg.workflow = WorkflowConfig {
+            rules: vec![],
+            automations: vec![
+                Automation {
+                    code: "AUTO_CLOSE_PARENT".into(),
+                    when: Trigger::StatusBecomes {
+                        status_becomes: "done".into(),
+                    },
+                    condition: None,
+                    then: Action::SetStatus {
+                        on: Target::Parent,
+                        relation: None,
+                        set_status: "done".into(),
+                    },
+                },
+                Automation {
+                    code: "AUTO_UNBLOCK".into(),
+                    when: Trigger::StatusBecomes {
+                        status_becomes: "done".into(),
+                    },
+                    condition: None,
+                    then: Action::SetStatus {
+                        on: Target::Dependents,
+                        relation: None,
+                        set_status: "unblocked".into(),
+                    },
+                },
+            ],
+        };
+
+        let output = render_agents_section(&cfg);
+
+        // Automations section should exist
+        assert!(output.contains("## Automations"));
+        assert!(output.contains("- `AUTO_CLOSE_PARENT`"));
+        assert!(output.contains("- `AUTO_UNBLOCK`"));
+        assert!(output.contains("When status becomes `done`"));
+
+        // AUTO_CLOSE_PARENT should appear before AUTO_UNBLOCK (sorted by code)
+        let close_pos = output
+            .find("AUTO_CLOSE_PARENT")
+            .expect("AUTO_CLOSE_PARENT missing");
+        let unblock_pos = output.find("AUTO_UNBLOCK").expect("AUTO_UNBLOCK missing");
+        assert!(
+            close_pos < unblock_pos,
+            "automations should be sorted by code"
+        );
+    }
+
+    #[test]
+    fn rules_and_automations_output_is_deterministic() {
+        let mut cfg = minimal_config();
+        cfg.workflow = WorkflowConfig {
+            rules: vec![WorkflowRule {
+                code: "TEST_RULE".into(),
+                on_transition_to: "done".into(),
+                require: Some(Condition {
+                    field: Some("owner".into()),
+                    present: Some(true),
+                    ..Default::default()
+                }),
+                require_all: None,
+                forbid_if: None,
+                message: "Owner required".into(),
+                severity: Severity::Error,
+            }],
+            automations: vec![Automation {
+                code: "TEST_AUTO".into(),
+                when: Trigger::StatusBecomes {
+                    status_becomes: "done".into(),
+                },
+                condition: None,
+                then: Action::SetStatus {
+                    on: Target::Parent,
+                    relation: None,
+                    set_status: "done".into(),
+                },
+            }],
+        };
+
+        let first = render_agents_section(&cfg);
+        let second = render_agents_section(&cfg);
+        assert_eq!(first, second, "output must be byte-for-byte identical");
     }
 }
