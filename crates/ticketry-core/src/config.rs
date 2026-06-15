@@ -165,14 +165,17 @@ pub enum FieldType {
 // touching the root `Config` struct.
 // ============================================================================
 
-/// The `[workflow]` table. Holds declarative workflow rules (and, in future,
-/// automations — see task-84).
+/// The `[workflow]` table. Holds declarative workflow rules (task-79) and
+/// reactive automations (task-84).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct WorkflowConfig {
     /// Transition guards: `[[workflow.rules]]` entries.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<WorkflowRule>,
+    /// Reactive automations: `[[workflow.automations]]` entries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub automations: Vec<Automation>,
 }
 
 /// A single declarative transition guard.
@@ -236,7 +239,7 @@ pub enum Severity {
 /// Rule conditions inspect a `field` (with `present`/`eq`/`one_of`). Automation
 /// conditions may instead inspect `status` directly. `becomes` is reserved for
 /// automation triggers and is accepted here so the vocabulary stays unified.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Condition {
     /// The ticket field this condition inspects. Omitted for status conditions.
@@ -267,6 +270,96 @@ pub struct Condition {
 
 // ============================================================================
 // End workflow rules (task-79)
+// ============================================================================
+
+// ============================================================================
+// Workflow automations (task-84)
+//
+// Reactive follow-on actions for `[[workflow.automations]]` in `.ticketry.toml`.
+// Unlike rules (which block), automations fire after a mutation succeeds. The
+// optional `condition` filter reuses the shared `Condition` vocabulary above.
+// The full vocabulary is documented in `docs/workflow-automations.md`.
+// ============================================================================
+
+/// A single reactive automation.
+///
+/// After a mutation succeeds, if `when` matches the change and the optional
+/// `condition` holds, `then` is applied. Automations *extend* a mutation;
+/// unlike rules they never block it.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Automation {
+    /// Stable identifier for diagnostics and `then`-loop detection.
+    pub code: String,
+    /// The event that fires this automation.
+    pub when: Trigger,
+    /// Optional filter on the mutated ticket. Uses the shared [`Condition`]
+    /// vocabulary (field- or status-based).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub condition: Option<Condition>,
+    /// The follow-on action to apply.
+    pub then: Action,
+}
+
+/// The event that fires an automation (`when`).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Trigger {
+    /// `{ status_becomes = "done" }` — fires when status transitions to a value.
+    StatusBecomes { status_becomes: String },
+    /// `{ field = "x", becomes = <value> }` — fires when a field is set to a value.
+    FieldBecomes { field: String, becomes: toml::Value },
+    /// `{ field = "x", becomes_present = true }` — fires when a field goes from
+    /// absent to present.
+    FieldBecomesPresent {
+        field: String,
+        becomes_present: bool,
+    },
+}
+
+/// The ticket(s) an action applies to (`on`).
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// The ticket that was mutated. This is the default when `on` is omitted.
+    #[default]
+    Current,
+    /// The parent ticket (covers auto-close-parent).
+    Parent,
+    /// Every ticket that depends on the current one (covers unblock-dependents).
+    Dependents,
+    /// Tickets that reference the current one via a named relation, e.g. a
+    /// milestone that `contains` it (covers auto-close-milestone). The relation
+    /// name is given by the action's `relation` key.
+    RelationSources,
+}
+
+/// The follow-on action an automation applies (`then`).
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum Action {
+    /// `{ [on = ...] [relation = ...] set_status = "done" }`
+    SetStatus {
+        #[serde(default)]
+        on: Target,
+        /// Required only when `on = "relation_sources"`; names the relation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relation: Option<String>,
+        set_status: String,
+    },
+    /// `{ [on = ...] [relation = ...] set_field = "x", value = <v> }`
+    SetField {
+        #[serde(default)]
+        on: Target,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        relation: Option<String>,
+        set_field: String,
+        value: toml::Value,
+    },
+}
+
+// ============================================================================
+// End workflow automations (task-84)
 // ============================================================================
 
 impl Config {
@@ -579,5 +672,144 @@ requrie_all = []
     fn workflow_table_is_optional() {
         let config = parse(BASE).expect("config without [workflow] should parse");
         assert!(config.workflow.rules.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod workflow_tests {
+    use super::*;
+
+    /// Parse a `[workflow]` fragment as part of a full config.
+    fn parse(toml_str: &str) -> std::result::Result<Config, toml::de::Error> {
+        let base = "[statuses]\nlist = [\"todo\", \"done\"]\ndefault = \"todo\"\n\n";
+        toml::from_str(&format!("{base}{toml_str}"))
+    }
+
+    #[test]
+    fn parses_sample_automations() {
+        let cfg = parse(
+            r#"
+            [[workflow.automations]]
+            code = "auto-close-parent"
+            when = { status_becomes = "done" }
+            then = { on = "parent", set_status = "done" }
+
+            [[workflow.automations]]
+            code = "field-trigger"
+            when = { field = "priority", becomes = "p0" }
+            condition = { status = "todo" }
+            then = { set_status = "in-progress" }
+            "#,
+        )
+        .expect("sample automations should parse");
+
+        let autos = &cfg.workflow.automations;
+        assert_eq!(autos.len(), 2);
+        assert_eq!(autos[0].code, "auto-close-parent");
+        assert_eq!(
+            autos[0].when,
+            Trigger::StatusBecomes {
+                status_becomes: "done".into()
+            }
+        );
+        assert!(autos[0].condition.is_none());
+        assert_eq!(
+            autos[1].condition,
+            Some(Condition {
+                status: Some("todo".into()),
+                ..Default::default()
+            })
+        );
+    }
+
+    #[test]
+    fn parses_every_on_target() {
+        let cfg = parse(
+            r#"
+            [[workflow.automations]]
+            code = "current"
+            when = { status_becomes = "done" }
+            then = { set_status = "archived" }
+
+            [[workflow.automations]]
+            code = "parent"
+            when = { status_becomes = "done" }
+            then = { on = "parent", set_status = "done" }
+
+            [[workflow.automations]]
+            code = "dependents"
+            when = { status_becomes = "done" }
+            then = { on = "dependents", set_status = "todo" }
+
+            [[workflow.automations]]
+            code = "relation"
+            when = { status_becomes = "done" }
+            then = { on = "relation_sources", relation = "contains", set_status = "done" }
+            "#,
+        )
+        .expect("all on-targets should parse");
+
+        let targets: Vec<Target> = cfg
+            .workflow
+            .automations
+            .iter()
+            .map(|a| match &a.then {
+                Action::SetStatus { on, .. } => *on,
+                Action::SetField { on, .. } => *on,
+            })
+            .collect();
+        assert_eq!(
+            targets,
+            vec![
+                Target::Current,
+                Target::Parent,
+                Target::Dependents,
+                Target::RelationSources,
+            ]
+        );
+    }
+
+    #[test]
+    fn parses_field_present_trigger_and_set_field_action() {
+        let cfg = parse(
+            r#"
+            [[workflow.automations]]
+            code = "stamp-owner"
+            when = { field = "assignee", becomes_present = true }
+            then = { set_field = "triaged", value = true }
+            "#,
+        )
+        .expect("becomes_present trigger and set_field action should parse");
+
+        let auto = &cfg.workflow.automations[0];
+        assert_eq!(
+            auto.when,
+            Trigger::FieldBecomesPresent {
+                field: "assignee".into(),
+                becomes_present: true,
+            }
+        );
+        assert!(matches!(auto.then, Action::SetField { .. }));
+    }
+
+    #[test]
+    fn unknown_field_is_rejected() {
+        let err = parse(
+            r#"
+            [[workflow.automations]]
+            code = "bad"
+            when = { status_becomes = "done" }
+            then = { set_status = "done" }
+            oops = "unexpected"
+            "#,
+        )
+        .expect_err("unknown automation field must be rejected at load time");
+        assert!(err.to_string().contains("oops") || err.to_string().contains("unknown"));
+    }
+
+    #[test]
+    fn missing_workflow_table_defaults_empty() {
+        let cfg = parse("").expect("config without [workflow] should load");
+        assert!(cfg.workflow.automations.is_empty());
     }
 }
