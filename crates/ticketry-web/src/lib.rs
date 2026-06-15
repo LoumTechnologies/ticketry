@@ -153,7 +153,7 @@ async fn create_ticket(
             None => {
                 let slug = inner
                     .config
-                    .next_slug(&inner.db, &state.branch, false)
+                    .next_slug(&inner.db, &state.branch, false, None)
                     .map_err(server_err)?;
                 (slug, None)
             }
@@ -176,6 +176,7 @@ async fn create_ticket(
         &[],
         &[],
         &dod,
+        None,
     );
     if let Some(desc) = &body.description {
         let desc = desc.trim();

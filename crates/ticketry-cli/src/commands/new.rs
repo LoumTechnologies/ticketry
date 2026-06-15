@@ -33,6 +33,11 @@ pub struct NewArgs {
     /// Open the new ticket in $EDITOR immediately
     #[arg(short, long)]
     pub edit: bool,
+
+    /// Ticket type (must match a configured [[ticket_types]]).
+    /// If omitted, uses default_type from [ticket] config.
+    #[arg(long)]
+    pub r#type: Option<String>,
 }
 
 pub fn run(args: NewArgs) -> Result<()> {
@@ -50,6 +55,30 @@ pub fn run(args: NewArgs) -> Result<()> {
         );
     }
 
+    // task-96: Determine ticket type and validate it
+    let ticket_type = args.r#type.or_else(|| config.ticket.default_type.clone());
+    let type_prefix = if let Some(ref tt) = ticket_type {
+        let type_config = config
+            .ticket_types
+            .iter()
+            .find(|t| &t.name == tt)
+            .ok_or_else(|| {
+                let valid_types: Vec<&str> = config.ticket_types.iter().map(|t| t.name.as_str()).collect();
+                anyhow::anyhow!(
+                    "Invalid ticket type '{}'. Valid types: {}",
+                    tt,
+                    if valid_types.is_empty() {
+                        "none configured".to_string()
+                    } else {
+                        valid_types.join(", ")
+                    }
+                )
+            })?;
+        Some(type_config.prefix.as_str())
+    } else {
+        None
+    };
+
     let (slug, parent_id) = match args.parent {
         Some(ref parent_id) => {
             if db.get_ticket(parent_id, &branch).is_err() {
@@ -63,7 +92,7 @@ pub fn run(args: NewArgs) -> Result<()> {
             (child_slug, Some(parent_id.as_str()))
         }
         None => {
-            let slug = config.next_slug(&db, &branch, false)?;
+            let slug = config.next_slug(&db, &branch, false, type_prefix)?;
             (slug, None)
         }
     };
@@ -93,6 +122,7 @@ pub fn run(args: NewArgs) -> Result<()> {
         &args.milestone,
         &args.depends_on,
         &config.ticket.definition_of_done,
+        ticket_type.as_deref(),
     );
     std::fs::write(&file_path, &content)?;
 

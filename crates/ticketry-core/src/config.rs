@@ -38,6 +38,9 @@ pub struct TicketConfig {
     /// Default: None (no minimum — backward compatible).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_body: Option<usize>,
+    // task-96: default ticket type when --type is omitted from `ticketry new`
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_type: Option<String>,
 }
 
 fn default_id_prefix() -> String {
@@ -58,6 +61,7 @@ impl Default for TicketConfig {
             default_location: default_location(),
             definition_of_done: vec![],
             min_body: None,
+            default_type: None,
         }
     }
 }
@@ -412,11 +416,14 @@ impl Config {
     /// the highest number with the given prefix on the given branch.
     /// E.g. when highest slug is "task-77", returns "task-78".
     /// Defaults to "{prefix}-1" if no tickets exist.
-    pub fn next_slug(&self, db: &Database, branch: &str, is_milestone: bool) -> Result<String> {
-        let prefix = if is_milestone {
-            &self.ticket.milestone_prefix
+    /// task-96: type_prefix overrides the default prefix for slug generation.
+    pub fn next_slug(&self, db: &Database, branch: &str, is_milestone: bool, type_prefix: Option<&str>) -> Result<String> {
+        let prefix = if let Some(tp) = type_prefix {
+            tp.to_string()
+        } else if is_milestone {
+            self.ticket.milestone_prefix.clone()
         } else {
-            &self.ticket.id_prefix
+            self.ticket.id_prefix.clone()
         };
         let pattern = format!("{prefix}-%");
         // Query for slugs matching "{prefix}-N" where N is a number.

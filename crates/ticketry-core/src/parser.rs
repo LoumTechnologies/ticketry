@@ -97,6 +97,7 @@ pub fn new_ticket_content(
     milestones: &[String],
     depends_on: &[String],
     dod: &[String],
+    ticket_type: Option<&str>,
 ) -> String {
     let now = Utc::now();
     let id = Uuid::new_v4().to_string();
@@ -125,7 +126,7 @@ pub fn new_ticket_content(
         notes: vec![],
         final_summary: None,
         references: vec![],
-        ticket_type: None,
+        ticket_type: ticket_type.map(str::to_string),
         extra: std::collections::HashMap::new(),
         created_at: now,
         updated_at: now,
@@ -231,7 +232,7 @@ mod tests {
 
     #[test]
     fn test_parse_roundtrip() {
-        let content = new_ticket_content("task-1", "todo", None, false, "My ticket", &[], &[], &[]);
+        let content = new_ticket_content("task-1", "todo", None, false, "My ticket", &[], &[], &[], None);
         let tmp = std::env::temp_dir().join("test_ticket.task.md");
         std::fs::write(&tmp, &content).unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
@@ -245,7 +246,7 @@ mod tests {
 
     #[test]
     fn test_set_status_in_frontmatter() {
-        let content = new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[]);
+        let content = new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None);
         let tmp = std::env::temp_dir().join("test_status.task.md");
         std::fs::write(&tmp, &content).unwrap();
         set_status_in_frontmatter(&tmp, "done").unwrap();
@@ -304,7 +305,7 @@ mod tests {
     #[test]
     fn test_no_relations_field_when_empty() {
         // Tickets without relations must not emit an empty `relations:` key.
-        let content = new_ticket_content("task-1", "todo", None, false, "T", &[], &[], &[]);
+        let content = new_ticket_content("task-1", "todo", None, false, "T", &[], &[], &[], None);
         assert!(!content.contains("relations"));
     }
 

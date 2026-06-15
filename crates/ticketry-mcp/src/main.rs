@@ -333,8 +333,33 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 })
                 .unwrap_or_default();
             let path_arg = args["path"].as_str();
+            // task-96: extract optional ticket_type parameter
+            let ticket_type = args["ticket_type"].as_str().map(str::to_string).or_else(|| server.config.ticket.default_type.clone());
 
             let config = server.config.clone();
+
+            // task-96: validate type and get its prefix
+            let type_prefix = if let Some(ref tt) = ticket_type {
+                let type_config = config
+                    .ticket_types
+                    .iter()
+                    .find(|t| &t.name == tt)
+                    .ok_or_else(|| {
+                        let valid_types: Vec<&str> = config.ticket_types.iter().map(|t| t.name.as_str()).collect();
+                        anyhow::anyhow!(
+                            "Invalid ticket type '{}'. Valid types: {}",
+                            tt,
+                            if valid_types.is_empty() {
+                                "none configured".to_string()
+                            } else {
+                                valid_types.join(", ")
+                            }
+                        )
+                    })?;
+                Some(type_config.prefix.as_str())
+            } else {
+                None
+            };
 
             let (slug, parent_id) = match parent {
                 Some(pid) => {
@@ -342,7 +367,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                     (child_slug, Some(pid.to_string()))
                 }
                 None => {
-                    let slug = config.next_slug(&server.db, branch, false)?;
+                    let slug = config.next_slug(&server.db, branch, false, type_prefix)?;
                     (slug, None)
                 }
             };
@@ -386,6 +411,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                     &milestones,
                     &depends_on,
                     dod,
+                    ticket_type.as_deref(),
                 ),
             )?;
 
@@ -463,14 +489,14 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 .to_string();
 
             let config = server.config.clone();
-            let slug = config.next_slug(&server.db, branch, true)?;
+            let slug = config.next_slug(&server.db, branch, true, None)?;
 
             let dir = config.default_ticket_dir(&server.repo_root);
             std::fs::create_dir_all(&dir)?;
             let path = dir.join(format!("{slug}.milestone.md"));
             std::fs::write(
                 &path,
-                parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[]),
+                parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[], None),
             )?;
 
             let ticket = parser::parse_ticket_file(&path, branch)?;
@@ -827,6 +853,10 @@ fn tools_manifest() -> Value {
                     "path": {
                         "type": "string",
                         "description": "Optional file path (absolute or relative to repo root) where the ticket should be created"
+                    },
+                    "ticket_type": {
+                        "type": "string",
+                        "description": "Optional ticket type (must match a configured [[ticket_types]]). If omitted, uses default_type from config."
                     }
                 }
             }
