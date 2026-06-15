@@ -1,16 +1,16 @@
 ---
 id: 2a48a800-5082-4381-9984-ed73985b74de
 slug: task-80
-status: todo
+status: done
 title: Implement rule evaluator in ticketry-core
 assignee: Dr. Elysia Vance
-preferred-model: opus
-depends_on:
-- 4959752f-529c-4987-9e6f-9d87e108ed63
 milestones:
 - bbdd2573-5a4b-430e-bc39-1d84b95be2af
+depends_on:
+- 4959752f-529c-4987-9e6f-9d87e108ed63
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: opus
 ---
 
 Implement `ticketry_core::workflow::evaluate_rules(ticket, proposed_change, rules) -> Vec<RuleViolation>` in a new `workflow.rs` module. This is the evaluation kernel shared by mutation commands (pre-write) and health checks (post-hoc).
