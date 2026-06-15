@@ -85,12 +85,20 @@ pub fn run(args: NewArgs) -> Result<()> {
 
     let (slug, parent_id) = match args.parent {
         Some(ref parent_id) => {
-            if db.get_ticket(parent_id, &branch).is_err() {
-                bail!(
+            let parent_ticket = db.get_ticket(parent_id, &branch).map_err(|_| {
+                anyhow::anyhow!(
                     "Parent ticket '{}' not found on branch '{}'",
                     parent_id,
                     branch
-                );
+                )
+            })?;
+            // task-93: hierarchy enforcement — validate allowed_children
+            if super::workflow_guard::check_hierarchy_violation(
+                parent_ticket.ticket_type.as_deref(),
+                ticket_type.as_deref(),
+                &config,
+            ) {
+                bail!("Hierarchy constraint violated; ticket not created.");
             }
             let child_slug = db.next_child_id(parent_id, &branch)?;
             (child_slug, Some(parent_id.as_str()))

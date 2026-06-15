@@ -37,6 +37,29 @@ pub fn run(args: EditArgs) -> Result<()> {
         if super::workflow_guard::check_field_schema_violations(&updated, &config) {
             has_error = true;
         }
+        // task-93: hierarchy enforcement — validate allowed_children when parent_id changes
+        if updated.parent_id != ticket.parent_id {
+            if let Some(ref pid) = updated.parent_id {
+                match db.get_ticket(pid, &branch) {
+                    Ok(parent_ticket) => {
+                        if super::workflow_guard::check_hierarchy_violation(
+                            parent_ticket.ticket_type.as_deref(),
+                            updated.ticket_type.as_deref(),
+                            &config,
+                        ) {
+                            has_error = true;
+                        }
+                    }
+                    Err(_) => {
+                        eprintln!(
+                            "error[HIERARCHY]: parent ticket '{}' not found on branch '{}'",
+                            pid, branch
+                        );
+                        has_error = true;
+                    }
+                }
+            }
+        }
 
         if !has_error {
             // All clear — write through.

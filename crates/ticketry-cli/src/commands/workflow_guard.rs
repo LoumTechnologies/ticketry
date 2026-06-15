@@ -116,6 +116,54 @@ pub fn check_field_schema_violations(ticket: &Ticket, config: &Config) -> bool {
     true
 }
 
+/// Validate that `child_type` is allowed under a parent of type `parent_type`,
+/// according to the `allowed_children` lists in `[[ticket_types]]`.
+///
+/// Returns `true` (and prints an error to stderr) if the hierarchy constraint is
+/// violated, `false` when the assignment is valid or there are no configured
+/// types.
+///
+/// Exemptions (returns `false` with no error):
+/// - `config.ticket_types` is empty → hierarchy not enforced
+/// - parent has no configured type → parent is exempt
+/// - child has no configured type → child is exempt
+/// - parent type has no `allowed_children` list → no restriction on that parent
+pub fn check_hierarchy_violation(
+    parent_type: Option<&str>,
+    child_type: Option<&str>,
+    config: &Config,
+) -> bool {
+    // Skip check when ticket types are not configured at all.
+    if config.ticket_types.is_empty() {
+        return false;
+    }
+
+    // If either side is untyped, exempt.
+    let (pt, ct) = match (parent_type, child_type) {
+        (Some(p), Some(c)) => (p, c),
+        _ => return false,
+    };
+
+    // Look up the parent type config.
+    let parent_cfg = match config.ticket_types.iter().find(|t| t.name == pt) {
+        Some(cfg) => cfg,
+        None => return false, // parent type not configured → exempt
+    };
+
+    // If parent has no allowed_children restriction, anything goes.
+    if parent_cfg.allowed_children.is_empty() {
+        return false;
+    }
+
+    // Check that the child type appears in allowed_children.
+    if parent_cfg.allowed_children.iter().any(|ac| ac == ct) {
+        return false;
+    }
+
+    eprintln!("error[HIERARCHY]: {} does not allow {} children", pt, ct);
+    true
+}
+
 /// Print a single [`RuleViolation`] to stderr in the canonical format:
 /// ```
 /// error[RULE_CODE]: <message>

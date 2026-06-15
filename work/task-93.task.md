@@ -29,3 +29,32 @@ If no `[[ticket_types]]` are configured, skip all hierarchy checks.
 - [ ] Violations surface in `ticketry fix` as `manual` (not auto-fixable)
 - [ ] No `[[ticket_types]]` configured → no hierarchy checks, no errors
 - [ ] Tickets without a configured type are exempt from hierarchy checks
+
+## Log
+
+### 2026-06-15 — implemented + verified (agent crashed pre-commit; orchestrator finished integration)
+The implementing agent (Silas/sonnet) completed all code changes but its session was cut
+off by an infrastructure error (socket closed) before it committed, ran fmt, or logged.
+The orchestrator inspected the uncommitted worktree (on current master, clean diff),
+applied rustfmt, and verified everything before landing.
+
+Implementation:
+- `commands/workflow_guard.rs`: `check_hierarchy_violation(parent_type, child_type, config)`
+  helper — exempts empty `ticket_types`, untyped parent/child, unconfigured parent type,
+  and parents with empty `allowed_children`. Prints `error[HIERARCHY]: <p> does not allow
+  <c> children` and returns true on violation.
+- `commands/new.rs`: `--parent` path looks up the parent ticket, validates child type
+  against the parent's `allowed_children`, bails on violation.
+- `commands/edit.rs`: when `parent_id` changes, runs the same validation (also errors if
+  the new parent isn't found).
+- `health.rs`: `check_hierarchy_rules` scans all parent-child pairs, emits
+  `HIERARCHY_VIOLATION` as `Severity::Error` with `fixable=false` (manual). Registered via
+  one line appended to `run_checks`.
+
+Verification (orchestrator):
+- build / `cargo test --workspace` / `cargo clippy -- -D warnings` / `cargo fmt --check`: all pass.
+- E2E smoke test (temp repo, epic allows only task children):
+  - `new --type task --parent <epic>` → Created epic-1.1 (success)
+  - `new --type epic --parent <epic>` → `error[HIERARCHY]: epic does not allow epic children`; not created
+  - hand-built epic-under-epic violation → `ticketry fix` reports
+    `error HIERARCHY_VIOLATION ... manual` (not auto-fixed)
