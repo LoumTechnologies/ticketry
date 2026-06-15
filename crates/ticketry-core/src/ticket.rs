@@ -82,6 +82,8 @@ pub struct Frontmatter {
     pub final_summary: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ticket_type: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 
@@ -112,6 +114,7 @@ pub struct Ticket {
     pub notes: Vec<String>,
     pub final_summary: Option<String>,
     pub references: Vec<String>,
+    pub ticket_type: Option<String>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 
