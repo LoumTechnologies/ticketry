@@ -1,16 +1,16 @@
 ---
 id: 845c130c-a5c3-43c3-9cf1-da960f975eac
 slug: task-96
-status: todo
+status: done
 title: ticketry new --type <type> flag; default type from config
 assignee: Silas Brooks
-preferred-model: haiku
-depends_on:
-- 01c93e17-38a4-4aba-a948-8e377b7a7864
 milestones:
 - 0fed1a32-c2ac-4c55-aba1-736941ad247c
+depends_on:
+- 01c93e17-38a4-4aba-a948-8e377b7a7864
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: haiku
 ---
 
 Add `--type <type>` flag to `ticketry new`. When provided, sets `ticket_type` in the created ticket's frontmatter and uses that type's `prefix` for the slug instead of the global `id_prefix`.
