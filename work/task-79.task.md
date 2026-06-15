@@ -1,14 +1,14 @@
 ---
 id: 4959752f-529c-4987-9e6f-9d87e108ed63
 slug: task-79
-status: todo
+status: done
 title: Design [[workflow.rules]] DSL schema in .ticketry.toml
 assignee: Marcus Thorne
-preferred-model: opus
 milestones:
 - bbdd2573-5a4b-430e-bc39-1d84b95be2af
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: opus
 ---
 
 Define the TOML schema for `[[workflow.rules]]` entries in `.ticketry.toml`. Rules are declarative transition guards: they block a status or field change when their conditions are not met. The schema must cover all stated use cases without requiring Rust changes to add new rules.

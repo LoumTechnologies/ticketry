@@ -1,14 +1,14 @@
 ---
 id: 7923bd6c-44f1-447f-9cc6-2c302c4c6695
 slug: task-84
-status: todo
+status: done
 title: Design [[workflow.automations]] DSL schema in .ticketry.toml
 assignee: Marcus Thorne
-preferred-model: opus
 milestones:
 - bfd667cd-da36-40d4-aeb8-b8565123d482
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: opus
 ---
 
 Define the TOML schema for `[[workflow.automations]]` entries. Automations are reactive: they fire after a mutation succeeds and perform a follow-on action. Unlike rules (which block), automations extend the mutation.
