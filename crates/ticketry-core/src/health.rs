@@ -7,7 +7,8 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::{Database, Result};
+use crate::workflow::{evaluate_rules, ProposedChange, TicketFields};
+use crate::{Database, Result, Ticket};
 
 /// Severity of a health issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -88,6 +89,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_reserved_extra_fields(&mut issues, db, branch);
     check_bare_ticket_refs(&mut issues, db, repo_root, branch);
     check_stale_ticket_links(&mut issues, db, repo_root, branch);
+    check_workflow_rules(&mut issues, db, repo_root, branch);
     issues
 }
 
@@ -475,6 +477,167 @@ fn check_stale_ticket_links(
     ));
 }
 
+// ── Workflow-rule violations ─────────────────────────────────────────────────
+
+/// Project a ticket's DB-indexed fields into a [`TicketFields`] map suitable
+/// for [`evaluate_rules`].
+///
+/// Core typed fields are inserted explicitly. Arbitrary extra fields are
+/// converted from `serde_yaml::Value` (as returned by the DB layer) to
+/// `serde_json::Value` via a serde round-trip. This is local to health.rs so
+/// the sibling task-81 CLI projection (in a parallel worktree) can live in its
+/// own location without merge conflicts.
+fn ticket_fields_from_db(ticket: &Ticket) -> TicketFields {
+    let mut fields: TicketFields = std::collections::BTreeMap::new();
+
+    // Core typed fields.
+    fields.insert(
+        "status".to_string(),
+        serde_json::Value::String(ticket.status.clone()),
+    );
+    if let Some(ref assignee) = ticket.assignee {
+        fields.insert(
+            "assignee".to_string(),
+            serde_json::Value::String(assignee.clone()),
+        );
+    }
+    if let Some(ref priority) = ticket.priority {
+        fields.insert(
+            "priority".to_string(),
+            serde_json::Value::String(priority.to_string()),
+        );
+    }
+    fields.insert(
+        "title".to_string(),
+        serde_json::Value::String(ticket.title.clone()),
+    );
+    if let Some(ref tt) = ticket.ticket_type {
+        fields.insert(
+            "ticket_type".to_string(),
+            serde_json::Value::String(tt.clone()),
+        );
+    }
+    if let Some(ref plan) = ticket.plan {
+        fields.insert("plan".to_string(), serde_json::Value::String(plan.clone()));
+    }
+    if let Some(ref fs) = ticket.final_summary {
+        fields.insert(
+            "final_summary".to_string(),
+            serde_json::Value::String(fs.clone()),
+        );
+    }
+    fields.insert(
+        "is_milestone".to_string(),
+        serde_json::Value::Bool(ticket.is_milestone),
+    );
+    if !ticket.labels.is_empty() {
+        fields.insert(
+            "labels".to_string(),
+            serde_json::Value::Array(
+                ticket
+                    .labels
+                    .iter()
+                    .map(|l| serde_json::Value::String(l.clone()))
+                    .collect(),
+            ),
+        );
+    }
+    fields.insert(
+        "created_at".to_string(),
+        serde_json::Value::String(ticket.created_at.to_rfc3339()),
+    );
+    fields.insert(
+        "updated_at".to_string(),
+        serde_json::Value::String(ticket.updated_at.to_rfc3339()),
+    );
+
+    // Arbitrary extra fields: serde_yaml::Value → serde_json::Value.
+    // The DB stores these as JSON already; the round-trip is cheap and lossless
+    // for all scalar types that workflow rules can inspect.
+    for (key, yaml_val) in &ticket.extra {
+        if let Ok(json_val) = serde_json::to_value(yaml_val) {
+            if json_val != serde_json::Value::Null {
+                fields.insert(key.clone(), json_val);
+            }
+        }
+    }
+
+    fields
+}
+
+/// Check each ticket's current state against all workflow rules whose
+/// `on_transition_to` matches the ticket's current status.
+///
+/// This catches violations that entered the repo via direct file edits, git
+/// merges, or external tools (e.g. a PR tool setting `pr_merged: true` after
+/// the ticket was already cancelled). Unlike the pre-write guard in task-81,
+/// this is a post-hoc audit that surfaces drift as health issues.
+///
+/// Performance: uses DB-indexed fields only — does **not** re-read ticket files.
+fn check_workflow_rules(
+    issues: &mut Vec<HealthIssue>,
+    db: &Database,
+    repo_root: &Path,
+    branch: &str,
+) {
+    // Load config — no workflow rules if config absent or malformed.
+    let config = match crate::config::Config::load(repo_root) {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    let rules = &config.workflow.rules;
+    if rules.is_empty() {
+        return;
+    }
+
+    // Query all tickets on this branch from the DB (no file I/O).
+    let tickets = match db.query_tickets(&crate::TicketFilter {
+        branch: Some(branch.to_string()),
+        ..Default::default()
+    }) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+
+    for ticket in &tickets {
+        let fields = ticket_fields_from_db(ticket);
+        // Construct a self-transition so rules whose `on_transition_to` equals
+        // the current status fire against the ticket's current field values.
+        let change = ProposedChange::StatusTransition {
+            from: ticket.status.clone(),
+            to: ticket.status.clone(),
+        };
+        let violations = evaluate_rules(&fields, &change, rules);
+        for v in violations {
+            let severity = match v.severity {
+                crate::config::Severity::Error => Severity::Error,
+                crate::config::Severity::Warn => Severity::Warning,
+            };
+            let detail = format!(
+                "Ticket {slug} violates workflow rule '{code}': {message}\n\n\
+                 Rule code: {code}\n\
+                 Current status: {status}\n\
+                 Remediation: adjust the ticket's fields or status to satisfy the rule, \
+                 then commit the change.",
+                slug = ticket.slug,
+                code = v.code,
+                message = v.message,
+                status = ticket.status,
+            );
+            issues.push(HealthIssue {
+                severity,
+                code: "WORKFLOW_RULE_VIOLATION",
+                title: format!(
+                    "{}: rule '{}' violated ({})",
+                    ticket.slug, v.code, ticket.status
+                ),
+                detail,
+                fixable: false,
+            });
+        }
+    }
+}
+
 // ── Fixes ────────────────────────────────────────────────────────────────────
 
 /// Run auto-fixes for all fixable issues found by health checks.
@@ -638,4 +801,227 @@ fn fix_depends_on_slugs(db: &Database, repo_root: &Path, branch: &str) -> Result
 fn fix_ticket_refs(db: &Database, repo_root: &Path, branch: &str) -> Result<(usize, usize, usize)> {
     let index = crate::reference::TicketIndex::from_db(db, repo_root, branch)?;
     crate::reference::normalize_all_files(repo_root, &index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ticket::Ticket;
+    use chrono::Utc;
+    use std::collections::HashMap;
+    use tempfile::TempDir;
+
+    /// Minimal `.ticketry.toml` with one workflow rule that fires when a ticket
+    /// transitions to "done" but lacks a required `reviewed` field.
+    fn write_config_with_rule(dir: &TempDir) {
+        let toml = r#"
+[statuses]
+list = ["todo", "in-progress", "done"]
+default = "todo"
+
+[[workflow.rules]]
+code = "review-required"
+on_transition_to = "done"
+message = "Ticket must be reviewed before marking done."
+require = { field = "reviewed", present = true }
+"#;
+        std::fs::write(dir.path().join(".ticketry.toml"), toml).unwrap();
+    }
+
+    /// Build a minimal Ticket suitable for `upsert_ticket` — only the fields
+    /// that matter for this test need meaningful values.
+    fn make_ticket(
+        id: &str,
+        slug: &str,
+        status: &str,
+        extra: HashMap<String, serde_yaml::Value>,
+    ) -> Ticket {
+        Ticket {
+            id: id.to_string(),
+            slug: slug.to_string(),
+            status: status.to_string(),
+            branch: "main".to_string(),
+            title: "Test ticket".to_string(),
+            assignee: None,
+            labels: vec![],
+            milestones: vec![],
+            depends_on: vec![],
+            priority: None,
+            acceptance_criteria: vec![],
+            plan: None,
+            notes: vec![],
+            final_summary: None,
+            references: vec![],
+            ticket_type: None,
+            is_milestone: false,
+            parent_id: None,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            path: std::path::PathBuf::from("/tmp/test.task.md"),
+            description: String::new(),
+            extra,
+        }
+    }
+
+    #[test]
+    fn check_workflow_rules_surfaces_violation_for_missing_required_field() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_rule(&dir);
+
+        // Create a DB in the temp dir.
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        // Ticket is "done" but missing the `reviewed` field → should violate.
+        let ticket = make_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000001",
+            "task-1",
+            "done",
+            HashMap::new(), // no `reviewed` field
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_workflow_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(issues.len(), 1, "expected exactly one violation");
+        let issue = &issues[0];
+        assert_eq!(issue.code, "WORKFLOW_RULE_VIOLATION");
+        assert!(!issue.fixable, "workflow violations are never auto-fixable");
+        assert!(issue.detail.contains("task-1"), "detail must name the slug");
+        assert!(
+            issue.detail.contains("review-required"),
+            "detail must name the rule code"
+        );
+        assert!(issue.detail.contains("done"), "detail must name the status");
+    }
+
+    #[test]
+    fn check_workflow_rules_no_issue_when_requirement_satisfied() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_rule(&dir);
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        // Ticket is "done" AND has `reviewed: true` → no violation.
+        let mut extra = HashMap::new();
+        extra.insert("reviewed".to_string(), serde_yaml::Value::Bool(true));
+        let ticket = make_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000002",
+            "task-2",
+            "done",
+            extra,
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_workflow_rules(&mut issues, &db, dir.path(), "main");
+
+        assert!(issues.is_empty(), "satisfied rule must produce no issue");
+    }
+
+    #[test]
+    fn check_workflow_rules_ignores_tickets_in_other_statuses() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_rule(&dir);
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        // Ticket is "todo" (not "done") — the rule does not fire.
+        let ticket = make_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000003",
+            "task-3",
+            "todo",
+            HashMap::new(),
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_workflow_rules(&mut issues, &db, dir.path(), "main");
+
+        assert!(
+            issues.is_empty(),
+            "rule for 'done' must not fire on a 'todo' ticket"
+        );
+    }
+
+    #[test]
+    fn check_workflow_rules_one_issue_per_violation_no_duplicates() {
+        let dir = TempDir::new().unwrap();
+        // Two rules, both firing on the same ticket.
+        let toml = r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[[workflow.rules]]
+code = "rule-a"
+on_transition_to = "done"
+message = "Field a required."
+require = { field = "a", present = true }
+
+[[workflow.rules]]
+code = "rule-b"
+on_transition_to = "done"
+message = "Field b required."
+require = { field = "b", present = true }
+"#;
+        std::fs::write(dir.path().join(".ticketry.toml"), toml).unwrap();
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+
+        let ticket = make_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000004",
+            "task-4",
+            "done",
+            HashMap::new(), // both a and b missing
+        );
+        db.upsert_ticket(&ticket).unwrap();
+
+        let mut issues = Vec::new();
+        check_workflow_rules(&mut issues, &db, dir.path(), "main");
+
+        // Expect two issues — one per rule violation.
+        assert_eq!(
+            issues.len(),
+            2,
+            "each rule violation must produce its own health issue"
+        );
+        let codes: Vec<&str> = issues.iter().map(|i| i.detail.as_str()).collect();
+        assert!(codes.iter().any(|d| d.contains("rule-a")));
+        assert!(codes.iter().any(|d| d.contains("rule-b")));
+    }
+
+    #[test]
+    fn ticket_fields_from_db_includes_core_and_extra_fields() {
+        let mut extra = HashMap::new();
+        extra.insert("reviewed".to_string(), serde_yaml::Value::Bool(true));
+        extra.insert(
+            "pr_url".to_string(),
+            serde_yaml::Value::String("https://example.com/1".to_string()),
+        );
+
+        let ticket = make_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000005",
+            "task-5",
+            "done",
+            extra,
+        );
+        let fields = ticket_fields_from_db(&ticket);
+
+        assert_eq!(
+            fields.get("status"),
+            Some(&serde_json::Value::String("done".to_string()))
+        );
+        assert_eq!(fields.get("reviewed"), Some(&serde_json::Value::Bool(true)));
+        assert_eq!(
+            fields.get("pr_url"),
+            Some(&serde_json::Value::String(
+                "https://example.com/1".to_string()
+            ))
+        );
+    }
 }
