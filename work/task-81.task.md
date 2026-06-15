@@ -1,16 +1,16 @@
 ---
 id: 921ab59b-9dd5-4f44-bdc7-e69df076cedc
 slug: task-81
-status: todo
+status: done
 title: Hard-fail rule violations in mutation commands (status, set, edit)
 assignee: Silas Brooks
-preferred-model: sonnet
-depends_on:
-- 2a48a800-5082-4381-9984-ed73985b74de
 milestones:
 - bbdd2573-5a4b-430e-bc39-1d84b95be2af
+depends_on:
+- 2a48a800-5082-4381-9984-ed73985b74de
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: sonnet
 ---
 
 Wire `evaluate_rules` into the three mutation commands that write ticket frontmatter: `status`, `set`, and `edit`. Rules are evaluated **before** the file is written. On any `Error`-severity violation, the command exits non-zero with a clear message naming the violated rule code and what is needed to satisfy it.
