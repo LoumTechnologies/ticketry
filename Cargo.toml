@@ -34,6 +34,7 @@ colored = "2"
 ignore = "0.4"
 uuid = { version = "1", features = ["v4"] }
 regex = "1"
+pulldown-cmark = "0.12"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

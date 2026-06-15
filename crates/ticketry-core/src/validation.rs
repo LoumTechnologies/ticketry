@@ -228,6 +228,7 @@ mod tests {
             allowed_parents: vec![],
             relations: vec![],
             fields,
+            body_rules: vec![],
         }
     }
 
