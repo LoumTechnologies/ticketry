@@ -1,16 +1,16 @@
 ---
 id: 32bed85c-6cc0-4eed-bebf-355de3b76bbe
 slug: task-85
-status: todo
+status: done
 title: Implement automation evaluator and executor in ticketry-core
 assignee: Dr. Elysia Vance
-preferred-model: sonnet
-depends_on:
-- 7923bd6c-44f1-447f-9cc6-2c302c4c6695
 milestones:
 - bfd667cd-da36-40d4-aeb8-b8565123d482
+depends_on:
+- 7923bd6c-44f1-447f-9cc6-2c302c4c6695
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: sonnet
 ---
 
 Implement `ticketry_core::workflow::fire_automations(ticket, event, automations, db, repo_root, branch) -> Result<Vec<AutomationEffect>>` in `workflow.rs`.
@@ -28,6 +28,6 @@ Automations fire in declaration order. If an automation's action triggers anothe
 - [ ] `condition` filter correctly gates automation on optional field state
 - [ ] `on = "parent"` resolves via `parent_id` DB lookup
 - [ ] `on = "dependents"` resolves all tickets with this ticket in their `depends_on`
-- [ ] `on = "relation_sources"` resolves via the generalized relations table (stub OK if task-94 not yet done)
+- [ ] `on = "relation_sources"` resolves via the generalized relations table (stub OK if [task-94](../work/task-94.task.md) not yet done)
 - [ ] Chained automations fire up to depth 3, then stop without error
 - [ ] Unit tests cover: trigger match, trigger miss, condition filter, chain depth limit
