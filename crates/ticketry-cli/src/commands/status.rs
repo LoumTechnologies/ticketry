@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use clap::Args;
-use ticketry_core::{Database, Ticket};
+use ticketry_core::{workflow::ProposedChange, Database, Ticket};
 
 #[derive(Args)]
 pub struct StatusArgs {
@@ -53,6 +53,15 @@ pub fn run(args: StatusArgs) -> Result<()> {
                     ticket.slug, new_status
                 );
                 return Ok(());
+            }
+
+            // Evaluate workflow rules before writing.
+            let change = ProposedChange::StatusTransition {
+                from: ticket.status.clone(),
+                to: new_status.clone(),
+            };
+            if super::workflow_guard::check_violations(&ticket, &change, &config) {
+                bail!("Workflow rule violation(s) blocked the status change.");
             }
 
             super::move_::apply_move(&ticket, new_status, &db, &branch)?;

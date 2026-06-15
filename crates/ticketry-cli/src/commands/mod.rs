@@ -21,6 +21,7 @@ pub mod show;
 pub mod status;
 pub mod sync;
 pub mod thread;
+pub mod workflow_guard;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
