@@ -67,6 +67,8 @@ enum Command {
     FixDepends(FixDependsArgs),
     /// Enable, disable, or inspect automatic background indexing on git events
     Autoindex(commands::autoindex::AutoindexArgs),
+    /// Print a Markdown section describing configured ticket types and field schemas
+    Agents(commands::agents::AgentsArgs),
 }
 
 #[derive(Args)]
@@ -103,6 +105,7 @@ fn main() -> Result<()> {
         Command::Commits(args) => commands::commits::run(args),
         Command::Thread(args) => commands::thread::run(args),
         Command::Autoindex(args) => commands::autoindex::run(args),
+        Command::Agents(args) => commands::agents::run(args),
         Command::FixDepends(args) => {
             let (repo_root, _config, db, branch) = commands::open_db_quiet()?;
             for file in &args.files {

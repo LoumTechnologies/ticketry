@@ -1,3 +1,4 @@
+pub mod agents;
 pub mod config;
 pub mod db;
 pub mod error;
@@ -10,7 +11,10 @@ pub mod thread;
 pub mod ticket;
 pub mod workflow;
 
-pub use config::Config;
+pub use agents::render_agents_section;
+pub use config::{
+    Config, FieldConfig, FieldType, RelationConfig, RelationDirection, TicketTypeConfig,
+};
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
 pub use error::{Error, Result};
 pub use git::{CommitInfo, CommitMatch};
