@@ -718,6 +718,7 @@ fn ticket_summary(
         "priority": t.priority.as_ref().map(|p| p.to_string()),
         "labels": t.labels,
         "milestones": t.milestones,
+        "relations": t.relations,
         "depends_on": t.depends_on,
     });
     if divergent_ids.contains(&t.id) {

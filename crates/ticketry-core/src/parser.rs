@@ -36,6 +36,7 @@ pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<
         assignee: frontmatter.assignee,
         labels: frontmatter.labels,
         milestones: frontmatter.milestones,
+        relations: frontmatter.relations,
         depends_on: frontmatter.depends_on,
         priority: frontmatter.priority,
         acceptance_criteria: frontmatter.acceptance_criteria,
@@ -63,6 +64,7 @@ pub fn render_ticket(ticket: &Ticket) -> String {
         assignee: ticket.assignee.clone(),
         labels: ticket.labels.clone(),
         milestones: ticket.milestones.clone(),
+        relations: ticket.relations.clone(),
         depends_on: ticket.depends_on.clone(),
         priority: ticket.priority.clone(),
         acceptance_criteria: ticket.acceptance_criteria.clone(),
@@ -115,6 +117,7 @@ pub fn new_ticket_content(
         assignee: None,
         labels: vec![],
         milestones: milestones.to_vec(),
+        relations: std::collections::BTreeMap::new(),
         depends_on: depends_on.to_vec(),
         priority: None,
         acceptance_criteria,
@@ -248,6 +251,89 @@ mod tests {
         set_status_in_frontmatter(&tmp, "done").unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
         assert_eq!(ticket.status, "done");
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn test_relations_roundtrip() {
+        // A ticket carrying both a `relations` map and a `milestones` list must
+        // round-trip (parse → render → parse) without data loss, and the two
+        // representations must remain independent.
+        let content = "---\n\
+            id: abc-123\n\
+            slug: task-1\n\
+            status: todo\n\
+            title: Test\n\
+            milestones:\n\
+            - ms-uuid-1\n\
+            relations:\n\
+            \x20\x20contains:\n\
+            \x20\x20- src-uuid-1\n\
+            \x20\x20- src-uuid-2\n\
+            \x20\x20blocks:\n\
+            \x20\x20- src-uuid-3\n\
+            created_at: '2024-01-01T00:00:00Z'\n\
+            updated_at: '2024-01-01T00:00:00Z'\n\
+            ---\n\
+            \nBody.\n";
+        let tmp = std::env::temp_dir().join("test_relations_roundtrip.task.md");
+        std::fs::write(&tmp, content).unwrap();
+        let ticket = parse_ticket_file(&tmp, "main").unwrap();
+
+        // milestones still parse independently.
+        assert_eq!(ticket.milestones, vec!["ms-uuid-1".to_string()]);
+        // relations parse into a map keyed by relation name.
+        assert_eq!(
+            ticket.relations.get("contains"),
+            Some(&vec!["src-uuid-1".to_string(), "src-uuid-2".to_string()])
+        );
+        assert_eq!(
+            ticket.relations.get("blocks"),
+            Some(&vec!["src-uuid-3".to_string()])
+        );
+
+        // Render and re-parse: nothing lost.
+        let rendered = render_ticket(&ticket);
+        std::fs::write(&tmp, &rendered).unwrap();
+        let reparsed = parse_ticket_file(&tmp, "main").unwrap();
+        assert_eq!(reparsed.milestones, ticket.milestones);
+        assert_eq!(reparsed.relations, ticket.relations);
+        std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn test_no_relations_field_when_empty() {
+        // Tickets without relations must not emit an empty `relations:` key.
+        let content = new_ticket_content("task-1", "todo", None, false, "T", &[], &[], &[]);
+        assert!(!content.contains("relations"));
+    }
+
+    #[test]
+    fn test_milestones_roundtrip_unchanged() {
+        // Guard: a ticket with only `milestones` (no relations) round-trips
+        // exactly as before — relations must not perturb existing behavior.
+        let content = "---\n\
+            id: abc-123\n\
+            slug: task-1\n\
+            status: todo\n\
+            title: Test\n\
+            milestones:\n\
+            - ms-uuid-1\n\
+            - ms-uuid-2\n\
+            created_at: '2024-01-01T00:00:00Z'\n\
+            updated_at: '2024-01-01T00:00:00Z'\n\
+            ---\n";
+        let tmp = std::env::temp_dir().join("test_ms_roundtrip_unchanged.task.md");
+        std::fs::write(&tmp, content).unwrap();
+        let ticket = parse_ticket_file(&tmp, "main").unwrap();
+        assert_eq!(
+            ticket.milestones,
+            vec!["ms-uuid-1".to_string(), "ms-uuid-2".to_string()]
+        );
+        assert!(ticket.relations.is_empty());
+        let rendered = render_ticket(&ticket);
+        assert!(rendered.contains("milestones:"));
+        assert!(!rendered.contains("relations:"));
         std::fs::remove_file(&tmp).ok();
     }
 

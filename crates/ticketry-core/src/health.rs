@@ -845,6 +845,7 @@ require = { field = "reviewed", present = true }
             assignee: None,
             labels: vec![],
             milestones: vec![],
+            relations: std::collections::BTreeMap::new(),
             depends_on: vec![],
             priority: None,
             acceptance_criteria: vec![],

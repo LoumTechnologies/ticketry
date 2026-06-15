@@ -580,6 +580,7 @@ pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSna
                     assignee: None,
                     labels: vec![],
                     milestones: vec![],
+                    relations: std::collections::BTreeMap::new(),
                     depends_on: vec![],
                     priority: None,
                     acceptance_criteria: vec![],
