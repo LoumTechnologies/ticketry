@@ -267,11 +267,20 @@ impl Database {
                 milestone_id TEXT NOT NULL,
                 PRIMARY KEY (ticket_id, branch, milestone_id)
             );
+            CREATE TABLE IF NOT EXISTS ticket_relations (
+                source_id     TEXT NOT NULL,
+                relation_name TEXT NOT NULL,
+                target_id     TEXT NOT NULL,
+                branch        TEXT NOT NULL,
+                PRIMARY KEY (source_id, relation_name, target_id, branch)
+            );
             CREATE INDEX IF NOT EXISTS idx_tickets_status   ON tickets(status);
             CREATE INDEX IF NOT EXISTS idx_tickets_branch   ON tickets(branch);
             CREATE INDEX IF NOT EXISTS idx_tickets_parent   ON tickets(parent_id);
             CREATE INDEX IF NOT EXISTS idx_labels_label     ON ticket_labels(label);
             CREATE INDEX IF NOT EXISTS idx_milestones_ms    ON ticket_milestones(milestone_id);
+            CREATE INDEX IF NOT EXISTS idx_relations_source ON ticket_relations(source_id, relation_name, branch);
+            CREATE INDEX IF NOT EXISTS idx_relations_target ON ticket_relations(target_id, relation_name, branch);
             CREATE TABLE IF NOT EXISTS ticket_dependencies (
                 ticket_id     TEXT NOT NULL,
                 branch        TEXT NOT NULL,
@@ -390,6 +399,24 @@ impl Database {
             )?;
         }
 
+        // Relations: the `relations` map lives on the contained ticket (the
+        // target); each entry maps a relation name to its source/container IDs.
+        // The row stored is (source_id, relation_name, target_id=ticket.id).
+        // We key the DELETE by target_id so re-upserting a ticket replaces only
+        // the relation edges it owns.
+        self.conn.execute(
+            "DELETE FROM ticket_relations WHERE target_id=?1 AND branch=?2",
+            params![ticket.id, ticket.branch],
+        )?;
+        for (relation_name, source_ids) in &ticket.relations {
+            for source_id in source_ids {
+                self.conn.execute(
+                    "INSERT OR IGNORE INTO ticket_relations (source_id, relation_name, target_id, branch) VALUES (?1,?2,?3,?4)",
+                    params![source_id, relation_name, ticket.id, ticket.branch],
+                )?;
+            }
+        }
+
         self.conn.execute(
             "DELETE FROM ticket_dependencies WHERE ticket_id=?1 AND branch=?2",
             params![ticket.id, ticket.branch],
@@ -455,6 +482,12 @@ impl Database {
                 params![id, branch],
             )?;
         }
+        // ticket_relations uses source_id/target_id rather than ticket_id; drop
+        // every edge where this ticket is either endpoint.
+        self.conn.execute(
+            "DELETE FROM ticket_relations WHERE (source_id=?1 OR target_id=?1) AND branch=?2",
+            params![id, branch],
+        )?;
         Ok(())
     }
 
@@ -474,6 +507,10 @@ impl Database {
                 params![branch],
             )?;
         }
+        self.conn.execute(
+            "DELETE FROM ticket_relations WHERE branch=?1",
+            params![branch],
+        )?;
         Ok(())
     }
 
@@ -710,6 +747,8 @@ impl Database {
                 milestones: ms_str
                     .map(|s| s.split(',').map(str::to_string).collect())
                     .unwrap_or_default(),
+                // Populated below by load_relations_into.
+                relations: std::collections::BTreeMap::new(),
                 depends_on: dep_str
                     .map(|s| s.split(',').map(str::to_string).collect())
                     .unwrap_or_default(),
@@ -728,7 +767,69 @@ impl Database {
         for row in rows {
             tickets.push(row?);
         }
+        self.load_relations_into(&mut tickets)?;
         Ok(tickets)
+    }
+
+    /// Return the target IDs related to `ticket_id` as a source under
+    /// `relation_name` on `branch`. For the `contains` relation this answers
+    /// "what does this container hold?". Results are sorted for determinism.
+    pub fn get_relations(
+        &self,
+        ticket_id: &str,
+        relation_name: &str,
+        branch: &str,
+    ) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT target_id FROM ticket_relations
+             WHERE source_id=?1 AND relation_name=?2 AND branch=?3
+             ORDER BY target_id",
+        )?;
+        let rows = stmt.query_map(params![ticket_id, relation_name, branch], |row| row.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Return the source/container IDs that relate to `ticket_id` as a target
+    /// under `relation_name` on `branch`. For the `contains` relation this
+    /// answers "which containers hold this ticket?" — mirroring `milestones`.
+    /// Results are sorted for determinism.
+    pub fn get_relation_sources(
+        &self,
+        ticket_id: &str,
+        relation_name: &str,
+        branch: &str,
+    ) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT source_id FROM ticket_relations
+             WHERE target_id=?1 AND relation_name=?2 AND branch=?3
+             ORDER BY source_id",
+        )?;
+        let rows = stmt.query_map(params![ticket_id, relation_name, branch], |row| row.get(0))?;
+        Ok(rows.filter_map(|r| r.ok()).collect())
+    }
+
+    /// Populate the `relations` map (relation name → source/container IDs) on
+    /// each ticket from `ticket_relations`. The map mirrors the frontmatter
+    /// representation: it lives on the contained ticket (the target).
+    fn load_relations_into(&self, tickets: &mut [Ticket]) -> Result<()> {
+        for ticket in tickets.iter_mut() {
+            let mut stmt = self.conn.prepare(
+                "SELECT relation_name, source_id FROM ticket_relations
+                 WHERE target_id=?1 AND branch=?2
+                 ORDER BY relation_name, source_id",
+            )?;
+            let rows = stmt.query_map(params![ticket.id, ticket.branch], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })?;
+            let mut map: std::collections::BTreeMap<String, Vec<String>> =
+                std::collections::BTreeMap::new();
+            for row in rows {
+                let (name, source) = row?;
+                map.entry(name).or_default().push(source);
+            }
+            ticket.relations = map;
+        }
+        Ok(())
     }
 
     /// Load all dependency edges for a branch as an adjacency map.
@@ -1352,6 +1453,7 @@ impl Database {
                 milestones: ms_str
                     .map(|s| s.split(',').map(str::to_string).collect())
                     .unwrap_or_default(),
+                relations: std::collections::BTreeMap::new(),
                 depends_on: dep_str
                     .map(|s| s.split(',').map(str::to_string).collect())
                     .unwrap_or_default(),
@@ -1368,6 +1470,7 @@ impl Database {
         for row in rows {
             tickets.push(row?);
         }
+        self.load_relations_into(&mut tickets)?;
         Ok(tickets)
     }
 
@@ -1552,4 +1655,213 @@ pub fn upgrade_slug_id_to_uuid(path: &Path) -> Result<bool> {
     };
     std::fs::write(path, new_content)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ticket::Ticket;
+    use std::collections::BTreeMap;
+    use tempfile::TempDir;
+
+    fn open_temp_db(dir: &TempDir) -> Database {
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        Database::open(&db_path).unwrap()
+    }
+
+    fn mk_ticket(id: &str, branch: &str) -> Ticket {
+        Ticket {
+            id: id.to_string(),
+            slug: id.to_string(),
+            status: "todo".to_string(),
+            parent_id: None,
+            is_milestone: false,
+            title: "T".to_string(),
+            assignee: None,
+            labels: vec![],
+            milestones: vec![],
+            relations: BTreeMap::new(),
+            depends_on: vec![],
+            priority: None,
+            acceptance_criteria: vec![],
+            plan: None,
+            notes: vec![],
+            final_summary: None,
+            references: vec![],
+            ticket_type: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+            extra: HashMap::new(),
+            path: std::path::PathBuf::from(format!("/tmp/{id}.task.md")),
+            branch: branch.to_string(),
+            description: String::new(),
+        }
+    }
+
+    #[test]
+    fn ticket_relations_table_created_and_migration_idempotent() {
+        let dir = TempDir::new().unwrap();
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        {
+            let db = Database::open(&db_path).unwrap();
+            let n: i64 = db
+                .conn
+                .query_row(
+                    "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ticket_relations'",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            assert_eq!(n, 1, "ticket_relations table must exist after open");
+        }
+        // Re-opening (re-running init_schema) must not error — idempotent.
+        let db = Database::open(&db_path).unwrap();
+        let n: i64 = db
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ticket_relations'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+        // Existing milestones table must still be present (preserved).
+        let m: i64 = db
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='ticket_milestones'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(m, 1);
+    }
+
+    #[test]
+    fn upsert_populates_relations_and_get_queries_are_correct() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        // Contained ticket "task-child" lists two containers under `contains`.
+        let mut child = mk_ticket("task-child", branch);
+        child.relations.insert(
+            "contains".to_string(),
+            vec!["c1".to_string(), "c2".to_string()],
+        );
+        child
+            .relations
+            .insert("blocks".to_string(), vec!["b1".to_string()]);
+        db.upsert_ticket(&child).unwrap();
+
+        // get_relation_sources: containers of the contained ticket.
+        let sources = db
+            .get_relation_sources("task-child", "contains", branch)
+            .unwrap();
+        assert_eq!(sources, vec!["c1".to_string(), "c2".to_string()]);
+        let blocks = db
+            .get_relation_sources("task-child", "blocks", branch)
+            .unwrap();
+        assert_eq!(blocks, vec!["b1".to_string()]);
+
+        // get_relations: targets a source contains.
+        let c1_targets = db.get_relations("c1", "contains", branch).unwrap();
+        assert_eq!(c1_targets, vec!["task-child".to_string()]);
+        let c2_targets = db.get_relations("c2", "contains", branch).unwrap();
+        assert_eq!(c2_targets, vec!["task-child".to_string()]);
+
+        // Branch isolation.
+        assert!(db
+            .get_relation_sources("task-child", "contains", "other")
+            .unwrap()
+            .is_empty());
+
+        // Round-trip through query_tickets: relations map is repopulated.
+        let fetched = db.get_ticket("task-child", branch).unwrap();
+        assert_eq!(
+            fetched.relations.get("contains"),
+            Some(&vec!["c1".to_string(), "c2".to_string()])
+        );
+        assert_eq!(
+            fetched.relations.get("blocks"),
+            Some(&vec!["b1".to_string()])
+        );
+    }
+
+    #[test]
+    fn re_upsert_replaces_relations_for_target() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut child = mk_ticket("task-child", branch);
+        child.relations.insert(
+            "contains".to_string(),
+            vec!["c1".to_string(), "c2".to_string()],
+        );
+        db.upsert_ticket(&child).unwrap();
+
+        // Remove c1; only c2 should remain.
+        child
+            .relations
+            .insert("contains".to_string(), vec!["c2".to_string()]);
+        db.upsert_ticket(&child).unwrap();
+
+        let sources = db
+            .get_relation_sources("task-child", "contains", branch)
+            .unwrap();
+        assert_eq!(sources, vec!["c2".to_string()]);
+    }
+
+    #[test]
+    fn delete_ticket_clears_relation_edges_on_both_endpoints() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut child = mk_ticket("task-child", branch);
+        child
+            .relations
+            .insert("contains".to_string(), vec!["c1".to_string()]);
+        db.upsert_ticket(&child).unwrap();
+
+        db.delete_ticket("task-child", branch).unwrap();
+        assert!(db
+            .get_relation_sources("task-child", "contains", branch)
+            .unwrap()
+            .is_empty());
+        assert!(db
+            .get_relations("c1", "contains", branch)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn milestones_behavior_unchanged_alongside_relations() {
+        // The legacy `milestones` field must still populate ticket_milestones
+        // and survive query round-trips, independent of the relations map.
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut t = mk_ticket("task-1", branch);
+        t.milestones = vec!["ms-1".to_string()];
+        // Relations map empty: must not interfere with milestones.
+        db.upsert_ticket(&t).unwrap();
+
+        let fetched = db.get_ticket("task-1", branch).unwrap();
+        assert_eq!(fetched.milestones, vec!["ms-1".to_string()]);
+        assert!(fetched.relations.is_empty());
+
+        // ticket_milestones row must exist.
+        let n: i64 = db
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM ticket_milestones WHERE ticket_id=?1 AND milestone_id=?2 AND branch=?3",
+                params!["task-1", "ms-1", branch],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(n, 1);
+    }
 }

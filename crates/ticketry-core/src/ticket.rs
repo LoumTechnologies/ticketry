@@ -67,6 +67,12 @@ pub struct Frontmatter {
     /// IDs of milestones this ticket belongs to (only used on non-milestone tickets).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub milestones: Vec<String>,
+    /// Generalized many-to-many relations. Keyed by relation name (e.g. "contains");
+    /// each value is the list of source/container UUIDs. Lives on the contained ticket,
+    /// mirroring `milestones`. Milestones are migrated to this system in task-95;
+    /// for now both representations coexist.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub relations: std::collections::BTreeMap<String, Vec<String>>,
     /// IDs of tickets that must be completed before this one.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub depends_on: Vec<String>,
@@ -107,6 +113,8 @@ pub struct Ticket {
     pub assignee: Option<String>,
     pub labels: Vec<String>,
     pub milestones: Vec<String>,
+    /// Generalized many-to-many relations (relation name → source/container UUIDs).
+    pub relations: std::collections::BTreeMap<String, Vec<String>>,
     pub depends_on: Vec<String>,
     pub priority: Option<Priority>,
     pub acceptance_criteria: Vec<AcItem>,

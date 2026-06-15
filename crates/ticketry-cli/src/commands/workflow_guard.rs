@@ -130,6 +130,7 @@ mod tests {
             assignee: assignee.map(|s| s.to_string()),
             labels: vec![],
             milestones: vec![],
+            relations: std::collections::BTreeMap::new(),
             depends_on: vec![],
             priority: None,
             acceptance_criteria: vec![],

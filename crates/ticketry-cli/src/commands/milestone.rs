@@ -181,6 +181,13 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
     }
 
     ticket.milestones.push(args.milestone_id.clone());
+    // Mirror the membership into the generalized relations map under the
+    // `contains` relation (milestone-as-container is an instance of relations).
+    // The `milestones` field is preserved unchanged during the transition.
+    let contained = ticket.relations.entry("contains".to_string()).or_default();
+    if !contained.contains(&args.milestone_id) {
+        contained.push(args.milestone_id.clone());
+    }
     let content = parser::render_ticket(&ticket);
     std::fs::write(&ticket.path, &content)?;
 
@@ -203,6 +210,13 @@ fn cmd_remove(args: MilestoneRemoveArgs) -> Result<()> {
     };
 
     ticket.milestones.retain(|m| m != &args.milestone_id);
+    // Mirror the removal into the generalized relations map.
+    if let Some(contained) = ticket.relations.get_mut("contains") {
+        contained.retain(|m| m != &args.milestone_id);
+        if contained.is_empty() {
+            ticket.relations.remove("contains");
+        }
+    }
     let content = parser::render_ticket(&ticket);
     std::fs::write(&ticket.path, &content)?;
 
