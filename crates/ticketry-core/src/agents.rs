@@ -1,0 +1,394 @@
+//! Render a deterministic Markdown section describing the repo's configured
+//! ticket types, field schemas, hierarchy rules, and relations.
+//!
+//! The output is byte-for-byte stable across invocations for the same config:
+//! types are sorted by name, fields by name, relations by name.
+//! No timestamps or runtime nondeterminism is included.
+
+use crate::config::{Config, FieldType, RelationDirection, TicketTypeConfig};
+
+/// Sentinel markers used to delimit the generated section in a file.
+pub const SECTION_START: &str = "<!-- ticketry:agents:start -->";
+pub const SECTION_END: &str = "<!-- ticketry:agents:end -->";
+
+/// Render the full Markdown section for the given `config`.
+///
+/// When no `[[ticket_types]]` are configured, returns a short note describing
+/// the default single-`task`-type behavior. Otherwise, returns one subsection
+/// per configured type, sorted alphabetically by name.
+pub fn render_agents_section(config: &Config) -> String {
+    let mut out = String::new();
+
+    out.push_str("## Ticket Types\n\n");
+
+    if config.ticket_types.is_empty() {
+        out.push_str(
+            "No `[[ticket_types]]` are configured in `.ticketry.toml`. \
+             Ticketry uses a single implicit ticket type (`task`) with the \
+             prefix `",
+        );
+        out.push_str(&config.ticket.id_prefix);
+        out.push_str(
+            "`. All tickets share the same field schema (no per-type \
+             restrictions). To define custom types with hierarchy rules, \
+             relations, and field schemas, add `[[ticket_types]]` entries to \
+             `.ticketry.toml`.\n",
+        );
+        return out;
+    }
+
+    let mut types: Vec<&TicketTypeConfig> = config.ticket_types.iter().collect();
+    types.sort_by(|a, b| a.name.cmp(&b.name));
+
+    for tt in types {
+        render_type(&mut out, tt);
+    }
+
+    out
+}
+
+/// Append the Markdown subsection for one ticket type to `out`.
+fn render_type(out: &mut String, tt: &TicketTypeConfig) {
+    // Heading: ### Epic (`epic-N`)
+    let title = capitalise(&tt.name);
+    out.push_str(&format!("### {} (`{}-N`)\n", title, tt.prefix));
+
+    // Fields — split into required and optional, sorted by name within each.
+    let mut required_fields: Vec<_> = tt.fields.iter().filter(|f| f.required).collect();
+    let mut optional_fields: Vec<_> = tt.fields.iter().filter(|f| !f.required).collect();
+    required_fields.sort_by(|a, b| a.name.cmp(&b.name));
+    optional_fields.sort_by(|a, b| a.name.cmp(&b.name));
+
+    if !required_fields.is_empty() {
+        let descs: Vec<String> = required_fields.iter().map(|f| describe_field(f)).collect();
+        out.push_str(&format!("**Required fields:** {}\n", descs.join(", ")));
+    }
+
+    if !optional_fields.is_empty() {
+        let names: Vec<&str> = optional_fields.iter().map(|f| f.name.as_str()).collect();
+        out.push_str(&format!("**Optional fields:** {}\n", names.join(", ")));
+    }
+
+    if required_fields.is_empty() && optional_fields.is_empty() {
+        out.push_str("**Fields:** none\n");
+    }
+
+    // Allowed children / parents
+    if !tt.allowed_children.is_empty() {
+        let mut children = tt.allowed_children.clone();
+        children.sort();
+        // List what IS allowed; note what is NOT (the type itself if it would be recursive)
+        let not_self: Vec<&str> = if children.contains(&tt.name) {
+            vec![]
+        } else {
+            // If the type itself isn't in the list, mention it as excluded if there are other
+            // types configured — but we don't have the full type list here. Keep it simple:
+            // just list the allowed ones.
+            vec![]
+        };
+        let list = children.join(", ");
+        if not_self.is_empty() {
+            out.push_str(&format!("**Allowed children:** {}\n", list));
+        } else {
+            let excl = not_self.join(", ");
+            out.push_str(&format!("**Allowed children:** {} — not {}\n", list, excl));
+        }
+    }
+
+    if !tt.allowed_parents.is_empty() {
+        let mut parents = tt.allowed_parents.clone();
+        parents.sort();
+        out.push_str(&format!("**Allowed parents:** {}\n", parents.join(", ")));
+    }
+
+    // Relations
+    if !tt.relations.is_empty() {
+        let mut relations = tt.relations.clone();
+        relations.sort_by(|a, b| a.name.cmp(&b.name));
+
+        let descs: Vec<String> = relations
+            .iter()
+            .map(|r| {
+                let mut targets = r.target_types.clone();
+                targets.sort();
+                let dir = match r.direction {
+                    RelationDirection::ManyToMany => "many-to-many",
+                };
+                format!("{} → {} ({})", r.name, targets.join(", "), dir)
+            })
+            .collect();
+        out.push_str(&format!("**Relations:** {}\n", descs.join("; ")));
+    }
+
+    out.push('\n');
+}
+
+/// Produce a human-readable description of a field's type and constraints.
+///
+/// Examples:
+/// - `owner (string)`
+/// - `component (one of: api, ui, infra)`
+/// - `ref (string, pattern: ^[A-Z]+-[0-9]+$)`
+fn describe_field(field: &crate::config::FieldConfig) -> String {
+    let type_label = match field.field_type {
+        FieldType::String => "string",
+        FieldType::Boolean => "boolean",
+        FieldType::Integer => "integer",
+        FieldType::Date => "date",
+        FieldType::Enum => "enum",
+        FieldType::List => "list",
+    };
+
+    if !field.allowed_values.is_empty() {
+        let values = field.allowed_values.join(", ");
+        return format!("{} (one of: {})", field.name, values);
+    }
+
+    if let Some(ref pat) = field.pattern {
+        return format!("{} ({}, pattern: {})", field.name, type_label, pat);
+    }
+
+    format!("{} ({})", field.name, type_label)
+}
+
+/// Capitalise the first character of a string.
+fn capitalise(s: &str) -> String {
+    let mut chars = s.chars();
+    match chars.next() {
+        None => String::new(),
+        Some(c) => c.to_uppercase().to_string() + chars.as_str(),
+    }
+}
+
+/// Insert or replace the `ticketry:agents` section inside `existing_file_content`.
+///
+/// If the sentinel markers are found, the content between them (inclusive) is
+/// replaced. Otherwise the section is appended at the end of the file.
+///
+/// The section is always wrapped with the sentinel markers so subsequent calls
+/// are idempotent.
+pub fn upsert_section(existing_file_content: &str, section_body: &str) -> String {
+    let wrapped = format!(
+        "{}\n{}\n{}",
+        SECTION_START,
+        section_body.trim_end(),
+        SECTION_END
+    );
+
+    if let (Some(start), Some(end)) = (
+        existing_file_content.find(SECTION_START),
+        existing_file_content.find(SECTION_END),
+    ) {
+        let end_of_marker = end + SECTION_END.len();
+        let mut result = String::with_capacity(existing_file_content.len() + wrapped.len());
+        result.push_str(&existing_file_content[..start]);
+        result.push_str(&wrapped);
+        result.push_str(&existing_file_content[end_of_marker..]);
+        result
+    } else {
+        // Append: ensure a trailing newline before the section.
+        let mut result = existing_file_content.to_string();
+        if !result.is_empty() && !result.ends_with('\n') {
+            result.push('\n');
+        }
+        if !result.is_empty() && !result.ends_with("\n\n") {
+            result.push('\n');
+        }
+        result.push_str(&wrapped);
+        result.push('\n');
+        result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{
+        Config, FieldConfig, FieldType, RelationConfig, RelationDirection, StatusConfig,
+        TicketConfig, TicketTypeConfig,
+    };
+
+    fn minimal_config() -> Config {
+        Config {
+            statuses: StatusConfig {
+                list: vec!["todo".into(), "done".into()],
+                default: "todo".into(),
+            },
+            ticket: TicketConfig::default(),
+            ticket_types: vec![],
+            workflow: Default::default(),
+        }
+    }
+
+    #[test]
+    fn empty_config_produces_default_note() {
+        let cfg = minimal_config();
+        let output = render_agents_section(&cfg);
+        assert!(output.contains("No `[[ticket_types]]`"));
+        assert!(output.contains("task")); // id_prefix default
+                                          // No subsections
+        assert!(!output.contains("###"));
+    }
+
+    #[test]
+    fn single_type_renders_subsection() {
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "task".into(),
+            prefix: "task".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![
+                FieldConfig {
+                    name: "estimate".into(),
+                    field_type: FieldType::Integer,
+                    required: false,
+                    description: None,
+                    allowed_values: vec![],
+                    pattern: None,
+                },
+                FieldConfig {
+                    name: "owner".into(),
+                    field_type: FieldType::String,
+                    required: true,
+                    description: None,
+                    allowed_values: vec![],
+                    pattern: None,
+                },
+            ],
+        }];
+
+        let output = render_agents_section(&cfg);
+        assert!(output.contains("### Task (`task-N`)"));
+        assert!(output.contains("**Required fields:** owner (string)"));
+        assert!(output.contains("**Optional fields:** estimate"));
+    }
+
+    #[test]
+    fn multi_type_config_renders_sorted_subsections() {
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![
+            TicketTypeConfig {
+                name: "task".into(),
+                prefix: "task".into(),
+                allowed_children: vec![],
+                allowed_parents: vec!["epic".into()],
+                relations: vec![],
+                fields: vec![],
+            },
+            TicketTypeConfig {
+                name: "epic".into(),
+                prefix: "epic".into(),
+                allowed_children: vec!["task".into(), "story".into()],
+                allowed_parents: vec![],
+                relations: vec![RelationConfig {
+                    name: "contains".into(),
+                    target_types: vec!["task".into(), "story".into()],
+                    direction: RelationDirection::ManyToMany,
+                }],
+                fields: vec![
+                    FieldConfig {
+                        name: "component".into(),
+                        field_type: FieldType::Enum,
+                        required: true,
+                        description: None,
+                        allowed_values: vec!["api".into(), "ui".into(), "infra".into()],
+                        pattern: None,
+                    },
+                    FieldConfig {
+                        name: "owner".into(),
+                        field_type: FieldType::String,
+                        required: true,
+                        description: None,
+                        allowed_values: vec![],
+                        pattern: None,
+                    },
+                    FieldConfig {
+                        name: "priority".into(),
+                        field_type: FieldType::String,
+                        required: false,
+                        description: None,
+                        allowed_values: vec![],
+                        pattern: None,
+                    },
+                ],
+            },
+        ];
+
+        let output = render_agents_section(&cfg);
+
+        // Types sorted alphabetically: epic before task.
+        let epic_pos = output.find("### Epic").expect("epic section missing");
+        let task_pos = output.find("### Task").expect("task section missing");
+        assert!(epic_pos < task_pos, "epic should appear before task");
+
+        // Epic fields: required sorted, then optional.
+        assert!(output
+            .contains("**Required fields:** component (one of: api, ui, infra), owner (string)"));
+        assert!(output.contains("**Optional fields:** priority"));
+
+        // Allowed children sorted.
+        assert!(output.contains("**Allowed children:** story, task"));
+
+        // Relations.
+        assert!(output.contains("**Relations:** contains → story, task (many-to-many)"));
+
+        // Task allowed parents.
+        assert!(output.contains("**Allowed parents:** epic"));
+    }
+
+    #[test]
+    fn output_is_deterministic() {
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "bug".into(),
+            prefix: "bug".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![FieldConfig {
+                name: "severity".into(),
+                field_type: FieldType::Enum,
+                required: true,
+                description: None,
+                allowed_values: vec!["low".into(), "high".into()],
+                pattern: None,
+            }],
+        }];
+
+        let first = render_agents_section(&cfg);
+        let second = render_agents_section(&cfg);
+        assert_eq!(first, second, "output must be byte-for-byte identical");
+    }
+
+    #[test]
+    fn upsert_appends_when_no_markers() {
+        let existing = "# My file\n\nSome content.\n";
+        let section = "## Ticket Types\n\nhello\n";
+        let result = upsert_section(existing, section);
+        assert!(result.starts_with("# My file"));
+        assert!(result.contains(SECTION_START));
+        assert!(result.contains("## Ticket Types"));
+        assert!(result.contains(SECTION_END));
+        // Markers should appear only once.
+        assert_eq!(result.matches(SECTION_START).count(), 1);
+    }
+
+    #[test]
+    fn upsert_replaces_existing_section() {
+        let existing = format!(
+            "# File\n\n{}\n## Ticket Types\n\nold content\n{}\n\nmore content\n",
+            SECTION_START, SECTION_END
+        );
+        let section = "## Ticket Types\n\nnew content\n";
+        let result = upsert_section(&existing, section);
+
+        assert!(result.contains("new content"));
+        assert!(!result.contains("old content"));
+        assert!(result.contains("more content"));
+        // Markers appear exactly once.
+        assert_eq!(result.matches(SECTION_START).count(), 1);
+        assert_eq!(result.matches(SECTION_END).count(), 1);
+    }
+}

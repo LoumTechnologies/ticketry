@@ -1,4 +1,5 @@
 pub mod ac;
+pub mod agents;
 pub mod archive;
 pub mod autoindex;
 pub mod board;
