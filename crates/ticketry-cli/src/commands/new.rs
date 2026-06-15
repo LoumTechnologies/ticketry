@@ -148,6 +148,13 @@ pub fn run(args: NewArgs) -> Result<()> {
     }
     // --- end task-92 ---
 
+    // --- task-99: body heading rule pre-write guard ---
+    if super::workflow_guard::check_body_rule_violations(&ticket, &config) {
+        let _ = std::fs::remove_file(&file_path);
+        bail!("Body rule violation(s) blocked ticket creation.");
+    }
+    // --- end task-99 ---
+
     db.upsert_ticket(&ticket)?;
 
     let id = &ticket.id;

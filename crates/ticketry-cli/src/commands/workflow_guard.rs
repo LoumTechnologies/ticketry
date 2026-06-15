@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as JsonValue;
 use ticketry_core::{
-    config::Severity,
+    config::{Severity, TicketTypeConfig},
+    markdown::body_rule_violations,
     workflow::{ProposedChange, RuleViolation, TicketFields},
     Config, Ticket,
 };
@@ -162,6 +163,57 @@ pub fn check_hierarchy_violation(
 
     eprintln!("error[HIERARCHY]: {} does not allow {} children", pt, ct);
     true
+}
+
+/// Validate a ticket body against the `body_rules` configured for its type.
+///
+/// Returns `true` if there are any `Error`-severity violations (the caller
+/// should abort without writing). Warning-severity violations are printed but
+/// do NOT cause a `true` return.
+///
+/// When the ticket has no `ticket_type`, the type is not found in config, or
+/// `body_rules` is empty, this is a no-op and returns `false`.
+pub fn check_body_rule_violations(ticket: &Ticket, config: &Config) -> bool {
+    // Find the type config for this ticket.
+    let type_name = match ticket.ticket_type.as_deref() {
+        Some(t) => t,
+        None => return false,
+    };
+    let type_cfg: &TicketTypeConfig = match config.ticket_types.iter().find(|t| t.name == type_name)
+    {
+        Some(c) => c,
+        None => return false,
+    };
+    if type_cfg.body_rules.is_empty() {
+        return false;
+    }
+
+    let violations = body_rule_violations(&ticket.description, &type_cfg.body_rules);
+    if violations.is_empty() {
+        return false;
+    }
+
+    let mut has_error = false;
+    for v in &violations {
+        let level = match v.rule.severity {
+            Severity::Error => {
+                has_error = true;
+                "error"
+            }
+            Severity::Warn => "warning",
+        };
+        eprintln!(
+            "{}[BODY_RULE]: ticket '{}' is missing required ## heading '{}' (level {})",
+            level, ticket.slug, v.rule.heading, v.rule.level
+        );
+        if v.rule.severity == Severity::Error {
+            eprintln!(
+                "  → fix: add a '{}' heading at level {} to the ticket body",
+                v.rule.heading, v.rule.level
+            );
+        }
+    }
+    has_error
 }
 
 /// Print a single [`RuleViolation`] to stderr in the canonical format:

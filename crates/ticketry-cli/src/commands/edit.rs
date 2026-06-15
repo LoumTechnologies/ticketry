@@ -37,6 +37,10 @@ pub fn run(args: EditArgs) -> Result<()> {
         if super::workflow_guard::check_field_schema_violations(&updated, &config) {
             has_error = true;
         }
+        // task-99: body heading rule guard
+        if super::workflow_guard::check_body_rule_violations(&updated, &config) {
+            has_error = true;
+        }
         // task-93: hierarchy enforcement — validate allowed_children when parent_id changes
         if updated.parent_id != ticket.parent_id {
             if let Some(ref pid) = updated.parent_id {
