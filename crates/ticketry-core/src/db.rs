@@ -46,7 +46,15 @@ pub struct SortSpec {
 }
 
 /// Core ticket columns that can be filtered directly (not via extra_json).
-const CORE_COLUMNS: &[&str] = &["id", "slug", "status", "title", "assignee", "priority"];
+const CORE_COLUMNS: &[&str] = &[
+    "id",
+    "slug",
+    "status",
+    "title",
+    "assignee",
+    "priority",
+    "ticket_type",
+];
 
 impl FieldFilter {
     /// Parse a filter expression like `"effort<=3"`, `"status=done"`, `"priority>=high"`.
@@ -156,6 +164,7 @@ pub struct TicketFilter {
     pub label: Option<String>,
     pub parent_id: Option<String>,
     pub is_milestone: Option<bool>,
+    pub ticket_type: Option<String>,
     /// Substring match against title and description (case-insensitive).
     pub search_query: Option<String>,
     /// Field-level filters (core columns or extra JSON fields).
@@ -306,6 +315,8 @@ impl Database {
         self.add_column_if_missing("tickets", "slug", "TEXT")?;
         // Migrate for extra_json column (arbitrary YAML frontmatter fields).
         self.add_column_if_missing("tickets", "extra_json", "TEXT")?;
+        // Migrate for ticket_type column (ticket categorization).
+        self.add_column_if_missing("tickets", "ticket_type", "TEXT")?;
         Ok(())
     }
 
@@ -334,8 +345,8 @@ impl Database {
         self.conn.execute(
             "INSERT OR REPLACE INTO tickets
              (id, slug, branch, status, parent_id, is_milestone, title, description,
-              assignee, priority, created_at, updated_at, path, plan, final_summary, extra_json)
-             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)",
+              assignee, priority, created_at, updated_at, path, plan, final_summary, extra_json, ticket_type)
+             VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17)",
             params![
                 ticket.id,
                 ticket.slug,
@@ -353,6 +364,7 @@ impl Database {
                 ticket.plan,
                 ticket.final_summary,
                 extra_json,
+                &ticket.ticket_type,
             ],
         )?;
 
@@ -598,6 +610,10 @@ impl Database {
             ));
             params.push(Value::Text(lbl.clone()));
         }
+        if let Some(ref tt) = filter.ticket_type {
+            wheres.push(format!("t.ticket_type = ?{}", params.len() + 1));
+            params.push(Value::Text(tt.clone()));
+        }
         if let Some(ref q) = filter.search_query {
             let pattern = format!("%{}%", q.to_lowercase());
             let pos_title = params.len() + 1;
@@ -633,7 +649,7 @@ impl Database {
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    t.plan, t.final_summary, t.extra_json,
+                    t.plan, t.final_summary, t.extra_json, t.ticket_type,
                     GROUP_CONCAT(DISTINCT tl.label)         AS labels,
                     GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
@@ -659,9 +675,10 @@ impl Database {
             let final_summary: Option<String> = row.get(14)?;
 
             let extra_json_str: Option<String> = row.get(15)?;
-            let labels_str: Option<String> = row.get(16)?;
-            let ms_str: Option<String> = row.get(17)?;
-            let dep_str: Option<String> = row.get(18)?;
+            let ticket_type: Option<String> = row.get(16)?;
+            let labels_str: Option<String> = row.get(17)?;
+            let ms_str: Option<String> = row.get(18)?;
+            let dep_str: Option<String> = row.get(19)?;
 
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
@@ -683,6 +700,7 @@ impl Database {
                 priority,
                 plan,
                 final_summary,
+                ticket_type,
                 created_at,
                 updated_at,
                 path: std::path::PathBuf::from(path_str),
@@ -1301,9 +1319,10 @@ impl Database {
             let plan: Option<String> = row.get(13)?;
             let final_summary: Option<String> = row.get(14)?;
             let extra_json_str: Option<String> = row.get(15)?;
-            let labels_str: Option<String> = row.get(16)?;
-            let ms_str: Option<String> = row.get(17)?;
-            let dep_str: Option<String> = row.get(18)?;
+            let ticket_type: Option<String> = row.get(16)?;
+            let labels_str: Option<String> = row.get(17)?;
+            let ms_str: Option<String> = row.get(18)?;
+            let dep_str: Option<String> = row.get(19)?;
             let created_at = DateTime::parse_from_rfc3339(&created_str)
                 .map(|d| d.with_timezone(&chrono::Utc))
                 .unwrap_or_else(|_| chrono::Utc::now());
@@ -1323,6 +1342,7 @@ impl Database {
                 priority,
                 plan,
                 final_summary,
+                ticket_type,
                 created_at,
                 updated_at,
                 path: std::path::PathBuf::from(path_str),

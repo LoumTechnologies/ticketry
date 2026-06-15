@@ -478,6 +478,7 @@ fn resolve_cell(
                 Cell::new(text.red())
             }
         }
+        "ticket-type" | "ticket_type" => Cell::new(t.ticket_type.as_deref().unwrap_or("-")),
         _ => {
             // Custom YAML frontmatter field
             let value = t
