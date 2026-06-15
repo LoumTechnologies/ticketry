@@ -159,8 +159,8 @@ exedocs run docs/mycommand.md -o docs/rendered/mycommand.md
   fixed path like `~/demo`).
 - VHS `Type` strings cannot contain `$`, so put any shell setup in a
   `gif-setup` block (sourced via a temp script) rather than inline tape commands.
-- `exedocs init` automatically adds `**/.exedocs.lock` to `.gitignore` and is
-  idempotent — run it whenever you add a new annotated file or after a fresh clone.
+- `exedocs init` automatically adds `**/.exedocs.lock` and `**/*.t` to `.gitignore`
+  and is idempotent — run it whenever you add a new annotated file or after a fresh clone.
 - If a setup script (e.g. `docs/_setup.sh`) creates demo state for a feature, add
   a comment in the script referencing the corresponding doc (e.g.
   `# thread conversation setup — see docs/thread.md`). This makes the connection
@@ -171,5 +171,6 @@ exedocs run docs/mycommand.md -o docs/rendered/mycommand.md
 - `exedocs init` generates a dynamic pre-commit hook that auto-discovers
   annotated files on each commit — run it once after cloning or first setup.
 <!-- END EXEDOCS -->
+
 
 

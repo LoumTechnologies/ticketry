@@ -49,15 +49,17 @@ fi
 
 ### EXEDOCS ###
 # Managed by `exedocs init`. Run it again to update this section.
+command -v exedocs >/dev/null 2>&1 || { echo "error: exedocs not found in PATH — install it and re-run \`exedocs init\`" >&2; exit 1; }
+_exedocs_files=$(exedocs list) || { echo "error: exedocs list failed" >&2; exit 1; }
 while IFS= read -r f; do
     if [ -f "$f" ]; then
         exedocs run "$f" || { echo "error: exedocs run failed for $f" >&2; exit 1; }
-        git add "${f%.md}.t"
         git add "$(dirname "$f")"/*.gif 2>/dev/null || true
         exedocs check "$f" || { echo "error: doc tests failed for $f" >&2; exit 1; }
     fi
-done < <(exedocs list)
+done <<< "$_exedocs_files"
 ### END EXEDOCS ###
+
 
 
 

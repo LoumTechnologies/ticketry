@@ -2,3 +2,4 @@
 .ticketry/
 .DS_Store
 **/.exedocs.lock
+**/*.t
