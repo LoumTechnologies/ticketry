@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>schemaVersion</key>
+    <integer>1</integer>
+    <key>attributes</key>
+    <array>
+        <dict>
+            <key>name</key>
+            <string>com_ticketry_status</string>
+            <key>type</key>
+            <string>CFString</string>
+            <key>multivalued</key>
+            <false/>
+        </dict>
+        <dict>
+            <key>name</key>
+            <string>com_ticketry_assignee</string>
+            <key>type</key>
+            <string>CFString</string>
+            <key>multivalued</key>
+            <false/>
+        </dict>
+        <dict>
+            <key>name</key>
+            <string>com_ticketry_priority</string>
+            <key>type</key>
+            <string>CFString</string>
+            <key>multivalued</key>
+            <false/>
+        </dict>
+        <dict>
+            <key>name</key>
+            <string>com_ticketry_labels</string>
+            <key>type</key>
+            <string>CFString</string>
+            <key>multivalued</key>
+            <false/>
+        </dict>
+    </array>
+</dict>
+</plist>
