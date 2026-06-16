@@ -1763,6 +1763,7 @@ dependencies = [
  "comfy-table",
  "serde_json",
  "serde_yaml",
+ "tempfile",
  "ticketry-core",
  "ticketry-tui",
  "toml",

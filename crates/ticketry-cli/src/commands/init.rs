@@ -219,7 +219,7 @@ fn install_pre_commit_hook(repo_root: &std::path::Path) -> Result<()> {
         "### END TICKETRY CHECKS ###",
     )?;
     println!(
-        "Installed pre-commit hook (assignee check, depends-on + reference normalization) to {}",
+        "Installed pre-commit hook (assignee check, depends-on, reference normalization, workflow rules) to {}",
         hooks.display()
     );
     Ok(())

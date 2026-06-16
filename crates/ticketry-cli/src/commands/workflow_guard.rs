@@ -74,6 +74,17 @@ pub fn ticket_fields(ticket: &Ticket) -> TicketFields {
 ///
 /// Warning-severity violations are printed but do NOT cause a `true` return.
 pub fn check_violations(ticket: &Ticket, change: &ProposedChange, config: &Config) -> bool {
+    check_violations_with_context(ticket, change, config, None)
+}
+
+/// Like [`check_violations`], but includes `file` in the violation output when
+/// set (used by the pre-commit staged-file checker).
+pub fn check_violations_with_context(
+    ticket: &Ticket,
+    change: &ProposedChange,
+    config: &Config,
+    file: Option<&str>,
+) -> bool {
     let fields = ticket_fields(ticket);
     let violations =
         ticketry_core::workflow::evaluate_rules(&fields, change, &config.workflow.rules);
@@ -84,12 +95,47 @@ pub fn check_violations(ticket: &Ticket, change: &ProposedChange, config: &Confi
 
     let mut has_error = false;
     for v in &violations {
-        print_violation(v, ticket);
+        print_violation(v, ticket, file);
         if v.severity == Severity::Error {
             has_error = true;
         }
     }
     has_error
+}
+
+/// Derive the set of [`ProposedChange`]s implied by editing a ticket.
+///
+/// Only the status transition is wired to `on_transition_to` rules; other
+/// field mutations produce `FieldSet` entries (which the current evaluator
+/// skips, but are included so future guards can fire on them).
+pub fn collect_changes(before: &Ticket, after: &Ticket) -> Vec<ProposedChange> {
+    let mut changes = Vec::new();
+
+    if after.status != before.status {
+        changes.push(ProposedChange::StatusTransition {
+            from: before.status.clone(),
+            to: after.status.clone(),
+        });
+    }
+
+    if after.assignee != before.assignee {
+        if let Some(ref v) = after.assignee {
+            changes.push(ProposedChange::FieldSet {
+                name: "assignee".to_string(),
+                value: JsonValue::String(v.clone()),
+            });
+        }
+    }
+    if after.ticket_type != before.ticket_type {
+        if let Some(ref v) = after.ticket_type {
+            changes.push(ProposedChange::FieldSet {
+                name: "ticket_type".to_string(),
+                value: JsonValue::String(v.clone()),
+            });
+        }
+    }
+
+    changes
 }
 
 /// Validate `ticket.extra` fields against the configured field schema for its type.
@@ -222,12 +268,15 @@ pub fn check_body_rule_violations(ticket: &Ticket, config: &Config) -> bool {
 ///   → to satisfy: ticketry set <slug> <field>=<value>
 /// ```
 /// or `warning[...]` for non-blocking violations.
-fn print_violation(v: &RuleViolation, ticket: &Ticket) {
+fn print_violation(v: &RuleViolation, ticket: &Ticket, file: Option<&str>) {
     let level = match v.severity {
         Severity::Error => "error",
         Severity::Warn => "warning",
     };
-    eprintln!("{}[{}]: {}", level, v.code, v.message);
+    match file {
+        Some(path) => eprintln!("{}[{}] {}: {}", level, v.code, path, v.message),
+        None => eprintln!("{}[{}]: {}", level, v.code, v.message),
+    }
     eprintln!(
         "  → to satisfy: ticketry set {} <field>=<value>",
         ticket.slug
@@ -394,6 +443,42 @@ mod tests {
         let rules = vec![rule_require_assignee_for_done()];
         let violations = evaluate_rules(&fields, &change, &rules);
         assert!(violations.is_empty());
+    }
+
+    #[test]
+    fn collect_changes_detects_status_transition() {
+        let before = make_ticket("todo", None);
+        let mut after = make_ticket("done", None);
+        after.status = "done".to_string();
+        let changes = collect_changes(&before, &after);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(
+            changes[0],
+            ProposedChange::StatusTransition {
+                from: "todo".to_string(),
+                to: "done".to_string(),
+            }
+        );
+    }
+
+    #[test]
+    fn collect_changes_ignores_unchanged_status() {
+        let before = make_ticket("todo", Some("alice"));
+        let after = make_ticket("todo", Some("alice"));
+        let changes = collect_changes(&before, &after);
+        assert!(changes.is_empty());
+    }
+
+    #[test]
+    fn collect_changes_detects_assignee_field_set() {
+        let before = make_ticket("todo", None);
+        let after = make_ticket("todo", Some("alice"));
+        let changes = collect_changes(&before, &after);
+        assert_eq!(changes.len(), 1);
+        assert!(matches!(
+            &changes[0],
+            ProposedChange::FieldSet { name, .. } if name == "assignee"
+        ));
     }
 
     #[test]

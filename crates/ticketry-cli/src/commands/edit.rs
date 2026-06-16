@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
-use ticketry_core::{parser, workflow::ProposedChange};
+use ticketry_core::parser;
 
 #[derive(Args)]
 pub struct EditArgs {
@@ -15,8 +15,6 @@ pub fn run(args: EditArgs) -> Result<()> {
     let ticket = super::get_ticket_or_import(&db, &repo_root, &args.id, &branch)
         .map_err(|_| anyhow::anyhow!("Ticket '{}' not found on branch '{}'", args.id, branch))?;
 
-    // Snapshot the pre-edit state so we can detect what changed.
-    let before_status = ticket.status.clone();
     let path = ticket.path.clone();
 
     loop {
@@ -26,7 +24,7 @@ pub fn run(args: EditArgs) -> Result<()> {
 
         // Build proposed changes and evaluate rules.
         // Priority: status transition takes precedence; field changes are secondary.
-        let changes = collect_changes(&before_status, &updated);
+        let changes = super::workflow_guard::collect_changes(&ticket, &updated);
         let mut has_error = false;
         for change in &changes {
             if super::workflow_guard::check_violations(&ticket, change, &config) {
@@ -99,41 +97,6 @@ pub fn run(args: EditArgs) -> Result<()> {
             }
         }
     }
-}
-
-/// Derive the set of [`ProposedChange`]s implied by editing a ticket.
-///
-/// Only the status transition is wired to `on_transition_to` rules; other
-/// field mutations produce `FieldSet` entries (which the current evaluator
-/// skips, but are included so future guards can fire on them).
-fn collect_changes(before_status: &str, updated: &ticketry_core::Ticket) -> Vec<ProposedChange> {
-    let mut changes = Vec::new();
-
-    // Status change.
-    if updated.status != before_status {
-        changes.push(ProposedChange::StatusTransition {
-            from: before_status.to_string(),
-            to: updated.status.clone(),
-        });
-    }
-
-    // Field-level changes: include standard scalar fields that rules might guard.
-    // FieldSet currently produces no on_transition_to violations, but including
-    // them keeps the door open for future field-level rules.
-    if let Some(ref v) = updated.assignee {
-        changes.push(ProposedChange::FieldSet {
-            name: "assignee".to_string(),
-            value: serde_json::Value::String(v.clone()),
-        });
-    }
-    if let Some(ref v) = updated.ticket_type {
-        changes.push(ProposedChange::FieldSet {
-            name: "ticket_type".to_string(),
-            value: serde_json::Value::String(v.clone()),
-        });
-    }
-
-    changes
 }
 
 /// Read a single line from stdin.
