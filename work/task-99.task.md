@@ -1,16 +1,16 @@
 ---
 id: 08c07031-092c-46e0-b3c5-26ad9dc11e5e
 slug: task-99
-status: in-progress
+status: done
 title: Body heading validation rules per ticket type (configurable severity)
 assignee: Silas Brooks
-preferred-model: sonnet
-depends_on:
-- 332ed835-4f05-46da-83e2-33460033bb57
 milestones:
 - 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
+depends_on:
+- 332ed835-4f05-46da-83e2-33460033bb57
 created_at: 2026-06-14T12:45:08.177910Z
-updated_at: 2026-06-15T00:00:00.000000Z
+updated_at: 2026-06-15T00:00:00Z
+preferred-model: sonnet
 ---
 
 Add optional `[[ticket_types.body_rules]]` entries to the ticket type config schema (extending [task-90](../work/task-90.task.md)'s design). Each entry specifies a required Markdown heading and a severity.
