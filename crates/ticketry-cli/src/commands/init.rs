@@ -190,8 +190,8 @@ for file in $(git diff --cached --name-only --diff-filter=ACM | grep -E '\.(task
     fi
 done
 
-# Normalize ticket references in staged markdown files
-ticketry fix --staged
+# Normalize ticket references in staged markdown files and enforce workflow rules
+ticketry fix --staged || exit 1
 
 # Warn when committed agent sections are stale (does not block the commit)
 ticketry agents --check

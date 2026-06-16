@@ -1,6 +1,7 @@
-/// Integration tests for workflow rule enforcement in `ticketry fix --staged`.
+/// Integration tests for workflow rule enforcement in `ticketry fix --staged`
+/// and the pre-commit hook.
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn temp_repo() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -60,12 +61,33 @@ fn create_ticket(repo: &Path, slug: &str, status: &str, id: &str) {
     git(repo, &["commit", "-m", &format!("{slug}: create ticket")]);
 }
 
+fn ticketry_bin_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_BIN_EXE_ticketry"))
+        .parent()
+        .expect("ticketry binary path")
+        .to_path_buf()
+}
+
 fn ticketry(repo: &Path, args: &[&str]) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_ticketry"))
         .args(args)
         .current_dir(repo)
         .output()
         .expect("ticketry command")
+}
+
+fn git_with_ticketry_path(repo: &Path, args: &[&str]) -> std::process::Output {
+    let path = format!(
+        "{}:{}",
+        ticketry_bin_dir().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    Command::new("git")
+        .args(args)
+        .current_dir(repo)
+        .env("PATH", path)
+        .output()
+        .expect("git command")
 }
 
 fn set_ticket_status(repo: &Path, slug: &str, status: &str) {
@@ -176,6 +198,54 @@ require = { field = "assignee", present = true }
         "non-ticket files should be skipped, stderr={stderr}"
     );
     assert!(!stderr.contains("ASSIGNEE_REQUIRED"));
+}
+
+#[test]
+fn pre_commit_hook_blocks_staged_rule_violation() {
+    let (_dir, repo) = temp_repo();
+    write_config(
+        &repo,
+        r#"
+[[workflow.rules]]
+code = "ASSIGNEE_REQUIRED"
+on_transition_to = "done"
+message = "assignee must be set before marking done"
+require = { field = "assignee", present = true }
+"#,
+    );
+    create_ticket(
+        &repo,
+        "task-1",
+        "todo",
+        "aaaaaaaa-0000-0000-0000-000000000001",
+    );
+
+    let init = ticketry(&repo, &["init"]);
+    assert!(
+        init.status.success(),
+        "init failed: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    set_ticket_status(&repo, "task-1", "done");
+
+    let commit = git_with_ticketry_path(&repo, &["commit", "-m", "task-1: mark done"]);
+    let stderr = String::from_utf8_lossy(&commit.stderr);
+
+    assert!(
+        !commit.status.success(),
+        "pre-commit hook should block rule violation, stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("error[ASSIGNEE_REQUIRED]") || stderr.contains("Workflow rule violation"),
+        "expected workflow rule message in hook output, stderr={stderr}"
+    );
+
+    let content = fs::read_to_string(repo.join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("status: done"),
+        "staged content should still show intended status"
+    );
 }
 
 #[test]

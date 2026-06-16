@@ -201,6 +201,71 @@ fn milestone_auto_closes_when_all_contained_tickets_done() {
 }
 
 #[test]
+fn automation_chain_task_done_closes_parent_then_milestone() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo, DEFAULT_AUTOMATIONS_TOML);
+
+    let ms_id = "11111111-1111-1111-1111-111111111111";
+    let parent_id = "22222222-2222-2222-2222-222222222222";
+    let child1_id = "33333333-3333-3333-3333-333333333333";
+    let child2_id = "44444444-4444-4444-4444-444444444444";
+
+    write_ticket(&repo, "milestone-1", ms_id, "todo", None, None);
+    let ms_path = repo.join("work/milestone-1.task.md");
+    let mut ms_content = fs::read_to_string(&ms_path).unwrap();
+    ms_content = ms_content.replace(
+        "title: milestone-1",
+        "title: milestone-1\nis_milestone: true",
+    );
+    fs::write(&ms_path, ms_content).unwrap();
+
+    write_ticket(&repo, "task-6", parent_id, "todo", None, None);
+    write_ticket(
+        &repo,
+        "task-6.1",
+        child1_id,
+        "done",
+        Some(parent_id),
+        Some(&[ms_id]),
+    );
+    write_ticket(
+        &repo,
+        "task-6.2",
+        child2_id,
+        "todo",
+        Some(parent_id),
+        Some(&[ms_id]),
+    );
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-m", "task-6: seed chain"]);
+    index_repo(&repo);
+
+    let out = ticketry(&repo, &["status", "task-6.2", "done"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("↳ task-6: done (auto: auto-close-parent)"),
+        "expected parent auto-close, got: {stdout}"
+    );
+    assert!(
+        stdout.contains("↳ milestone-1: done (auto: auto-close-milestone)"),
+        "expected milestone auto-close after final child done, got: {stdout}"
+    );
+
+    let parent_status = ticketry(&repo, &["status", "task-6", "--plain"]);
+    assert_eq!(
+        String::from_utf8_lossy(&parent_status.stdout).trim(),
+        "done"
+    );
+    let ms_status = ticketry(&repo, &["status", "milestone-1", "--plain"]);
+    assert_eq!(String::from_utf8_lossy(&ms_status.stdout).trim(), "done");
+}
+
+#[test]
 fn disabled_parent_automation_prevents_auto_close() {
     let (_dir, repo) = temp_repo();
     let automations = r#"

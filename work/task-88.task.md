@@ -1,7 +1,7 @@
 ---
 id: 1259bd5f-4b41-4ed7-93a7-15c8bf579b06
 slug: task-88
-status: todo
+status: done
 title: 'Test suite: workflow rules and automations (unit + integration)'
 assignee: Aaron Vance
 relations:

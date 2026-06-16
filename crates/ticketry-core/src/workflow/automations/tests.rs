@@ -699,6 +699,269 @@ fn automations_applied_json_uses_slug_action_and_code() {
     assert_eq!(json[0]["code"], "auto-close-parent");
 }
 
+#[test]
+fn target_current_resolves_to_mutated_ticket() {
+    let dir = TempDir::new().unwrap();
+    let db = open_temp_db(&dir);
+    let branch = "main";
+
+    let ticket_id = "aaaaaaaa-0000-0000-0000-000000000080";
+    let t = mk_ticket(ticket_id, "task-8", "done", branch);
+    db.upsert_ticket(&t).unwrap();
+
+    let automation = Automation {
+        code: "archive-self".to_string(),
+        enabled: true,
+        when: Trigger::StatusBecomes {
+            status_becomes: "done".to_string(),
+        },
+        condition: None,
+        then: Action::SetStatus {
+            on: Target::Current,
+            relation: None,
+            set_status: "archived".to_string(),
+        },
+    };
+
+    let event = AutomationEvent::StatusBecame {
+        new_status: "done".to_string(),
+    };
+    let out = fire_automations(
+        ticket_id,
+        &fields_of(&[]),
+        &event,
+        &[automation],
+        &db,
+        branch,
+        0,
+        &test_config(),
+    )
+    .unwrap();
+
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].target_id, ticket_id);
+    assert_eq!(out[0].automation_code, "archive-self");
+}
+
+#[test]
+fn relation_sources_without_relation_returns_no_effects() {
+    let dir = TempDir::new().unwrap();
+    let db = open_temp_db(&dir);
+    let branch = "main";
+
+    let ticket_id = "aaaaaaaa-0000-0000-0000-000000000081";
+    let t = mk_ticket(ticket_id, "task-8.1", "done", branch);
+    db.upsert_ticket(&t).unwrap();
+
+    let automation = Automation {
+        code: "bad-relation-target".to_string(),
+        enabled: true,
+        when: Trigger::StatusBecomes {
+            status_becomes: "done".to_string(),
+        },
+        condition: None,
+        then: Action::SetStatus {
+            on: Target::RelationSources,
+            relation: None,
+            set_status: "done".to_string(),
+        },
+    };
+
+    let event = AutomationEvent::StatusBecame {
+        new_status: "done".to_string(),
+    };
+    let out = fire_automations(
+        ticket_id,
+        &fields_of(&[]),
+        &event,
+        &[automation],
+        &db,
+        branch,
+        0,
+        &test_config(),
+    )
+    .unwrap();
+    assert!(
+        out.is_empty(),
+        "unknown relation_sources target must not panic or emit effects"
+    );
+}
+
+#[test]
+fn automation_status_condition_gates_status_becomes_trigger() {
+    let dir = TempDir::new().unwrap();
+    let db = open_temp_db(&dir);
+    let branch = "main";
+
+    let ticket_id = "aaaaaaaa-0000-0000-0000-000000000082";
+    let t = mk_ticket(ticket_id, "task-8.2", "done", branch);
+    db.upsert_ticket(&t).unwrap();
+
+    let automation = Automation {
+        code: "only-when-done".to_string(),
+        enabled: true,
+        when: Trigger::StatusBecomes {
+            status_becomes: "done".to_string(),
+        },
+        condition: Some(Condition {
+            status: Some("done".to_string()),
+            ..Default::default()
+        }),
+        then: Action::SetStatus {
+            on: Target::Current,
+            relation: None,
+            set_status: "archived".to_string(),
+        },
+    };
+
+    let event = AutomationEvent::StatusBecame {
+        new_status: "done".to_string(),
+    };
+    let out = fire_automations(
+        ticket_id,
+        &fields_of(&[]),
+        &event,
+        &[automation],
+        &db,
+        branch,
+        0,
+        &test_config(),
+    )
+    .unwrap();
+    assert_eq!(out.len(), 1, "status condition should pass for StatusBecame");
+
+    let automation_miss = Automation {
+        code: "only-when-done".to_string(),
+        enabled: true,
+        when: Trigger::FieldBecomesPresent {
+            field: "reviewer".to_string(),
+            becomes_present: true,
+        },
+        condition: Some(Condition {
+            status: Some("done".to_string()),
+            ..Default::default()
+        }),
+        then: Action::SetStatus {
+            on: Target::Current,
+            relation: None,
+            set_status: "archived".to_string(),
+        },
+    };
+    let present_event = AutomationEvent::FieldBecamePresent {
+        field: "reviewer".to_string(),
+    };
+    let out2 = fire_automations(
+        ticket_id,
+        &fields_of(&[]),
+        &present_event,
+        &[automation_miss],
+        &db,
+        branch,
+        0,
+        &test_config(),
+    )
+    .unwrap();
+    assert!(
+        out2.is_empty(),
+        "status condition must fail when event is not StatusBecame"
+    );
+}
+
+#[test]
+fn fire_automations_at_max_depth_returns_empty_without_panic() {
+    let dir = TempDir::new().unwrap();
+    let db = open_temp_db(&dir);
+    let branch = "main";
+
+    let ticket_id = "aaaaaaaa-0000-0000-0000-000000000083";
+    let t = mk_ticket(ticket_id, "task-8.3", "done", branch);
+    db.upsert_ticket(&t).unwrap();
+
+    let automation = Automation {
+        code: "close-parent".to_string(),
+        enabled: true,
+        when: Trigger::StatusBecomes {
+            status_becomes: "done".to_string(),
+        },
+        condition: None,
+        then: Action::SetStatus {
+            on: Target::Parent,
+            relation: None,
+            set_status: "done".to_string(),
+        },
+    };
+
+    let event = AutomationEvent::StatusBecame {
+        new_status: "done".to_string(),
+    };
+    let out = fire_automations(
+        ticket_id,
+        &fields_of(&[]),
+        &event,
+        &[automation],
+        &db,
+        branch,
+        3,
+        &test_config(),
+    )
+    .unwrap();
+    assert!(out.is_empty(), "depth >= CHAIN_DEPTH_LIMIT must terminate");
+}
+
+#[test]
+fn fire_automations_depth_three_chain_always_terminates() {
+    let dir = TempDir::new().unwrap();
+    let db = open_temp_db(&dir);
+    let branch = "main";
+
+    let ids: Vec<String> = (0..6)
+        .map(|i| format!("aaaaaaaa-0000-0000-0000-{:012}", 100 + i))
+        .collect();
+
+    for (i, id) in ids.iter().enumerate() {
+        let mut t = mk_ticket(id, &format!("task-chain-{i}"), "done", branch);
+        if i > 0 {
+            t.parent_id = Some(ids[i - 1].clone());
+        }
+        db.upsert_ticket(&t).unwrap();
+    }
+
+    let automation = Automation {
+        code: "close-parent".to_string(),
+        enabled: true,
+        when: Trigger::StatusBecomes {
+            status_becomes: "done".to_string(),
+        },
+        condition: None,
+        then: Action::SetStatus {
+            on: Target::Parent,
+            relation: None,
+            set_status: "done".to_string(),
+        },
+    };
+
+    let event = AutomationEvent::StatusBecame {
+        new_status: "done".to_string(),
+    };
+
+    for start_depth in 0..=3 {
+        let out = fire_automations(
+            &ids[5],
+            &fields_of(&[]),
+            &event,
+            &[automation.clone()],
+            &db,
+            branch,
+            start_depth,
+            &test_config(),
+        )
+        .unwrap();
+        if start_depth >= 3 {
+            assert!(out.is_empty(), "depth {start_depth} must produce no effects");
+        }
+    }
+}
+
 fn fields_of(pairs: &[(&str, JsonValue)]) -> TicketFields {
     pairs
         .iter()

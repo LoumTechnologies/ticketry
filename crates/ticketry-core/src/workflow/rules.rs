@@ -491,6 +491,183 @@ mod tests {
     }
 
     #[test]
+    fn require_present_false_blocks_when_field_is_present() {
+        let rule = rule_require(
+            "no-reviewer-on-draft",
+            "draft",
+            Condition {
+                present: Some(false),
+                ..cond("reviewer")
+            },
+        );
+        let fields = fields_of(&[("reviewer", json!("alice"))]);
+        let out = evaluate_rules(&fields, &status_to("draft"), &[rule]);
+        assert_eq!(out.len(), 1, "present=false violated when field exists");
+    }
+
+    #[test]
+    fn require_present_false_allows_when_field_absent() {
+        let rule = rule_require(
+            "no-reviewer-on-draft",
+            "draft",
+            Condition {
+                present: Some(false),
+                ..cond("reviewer")
+            },
+        );
+        let fields = fields_of(&[]);
+        let out = evaluate_rules(&fields, &status_to("draft"), &[rule]);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn forbid_if_with_eq_blocks_when_value_matches() {
+        let rule = WorkflowRule {
+            code: "no-reopen-done".to_string(),
+            on_transition_to: "todo".to_string(),
+            require: None,
+            require_all: None,
+            forbid_if: Some(Condition {
+                eq: Some(toml::Value::String("done".to_string())),
+                ..cond("status")
+            }),
+            message: "cannot reopen a done ticket".to_string(),
+            severity: Severity::Error,
+        };
+        let fields = fields_of(&[("status", json!("done"))]);
+        assert_eq!(
+            evaluate_rules(&fields, &status_to("todo"), std::slice::from_ref(&rule)).len(),
+            1
+        );
+        let other = fields_of(&[("status", json!("cancelled"))]);
+        assert!(evaluate_rules(&other, &status_to("todo"), &[rule]).is_empty());
+    }
+
+    #[test]
+    fn warn_severity_is_preserved_on_violation() {
+        let rule = WorkflowRule {
+            code: "SOFT_GATE".to_string(),
+            on_transition_to: "done".to_string(),
+            require: Some(Condition {
+                present: Some(true),
+                ..cond("reviewer")
+            }),
+            require_all: None,
+            forbid_if: None,
+            message: "reviewer recommended".to_string(),
+            severity: Severity::Warn,
+        };
+        let out = evaluate_rules(&fields_of(&[]), &status_to("done"), &[rule]);
+        assert_eq!(out.len(), 1);
+        assert_eq!(out[0].severity, Severity::Warn);
+    }
+
+    #[test]
+    fn condition_without_field_never_holds_for_rules() {
+        let rule = rule_require(
+            "status-only-cond",
+            "done",
+            Condition {
+                status: Some("done".to_string()),
+                ..Default::default()
+            },
+        );
+        let fields = fields_of(&[("status", json!("done"))]);
+        let out = evaluate_rules(&fields, &status_to("done"), &[rule]);
+        assert_eq!(out.len(), 1, "automation-only status condition fails require");
+    }
+
+    #[test]
+    fn evaluate_rules_never_panics_on_arbitrary_field_maps() {
+        let rules = vec![
+            rule_require(
+                "needs-reviewer",
+                "done",
+                Condition {
+                    present: Some(true),
+                    ..cond("reviewer")
+                },
+            ),
+            WorkflowRule {
+                code: "allowlist".to_string(),
+                on_transition_to: "in-progress".to_string(),
+                require: Some(Condition {
+                    one_of: Some(vec![
+                        toml::Value::String("alice".to_string()),
+                        toml::Value::Boolean(true),
+                        toml::Value::Integer(1),
+                    ]),
+                    ..cond("reviewer")
+                }),
+                require_all: None,
+                forbid_if: None,
+                message: "bad reviewer".to_string(),
+                severity: Severity::Error,
+            },
+            WorkflowRule {
+                code: "forbid-merged".to_string(),
+                on_transition_to: "cancelled".to_string(),
+                require: None,
+                require_all: None,
+                forbid_if: Some(Condition {
+                    present: Some(true),
+                    ..cond("merged_at")
+                }),
+                message: "merged".to_string(),
+                severity: Severity::Error,
+            },
+        ];
+
+        let values = [
+            JsonValue::Null,
+            json!(true),
+            json!(false),
+            json!(0),
+            json!(42),
+            json!(""),
+            json!("alice"),
+            json!("DONE"),
+            json!([1, 2]),
+            json!({"k": "v"}),
+        ];
+        let names = [
+            "status",
+            "assignee",
+            "reviewer",
+            "tested",
+            "level",
+            "merged_at",
+            "nonexistent",
+        ];
+        let changes = [
+            status_to("done"),
+            status_to("in-progress"),
+            status_to("cancelled"),
+            ProposedChange::FieldSet {
+                name: "assignee".to_string(),
+                value: json!("bob"),
+            },
+        ];
+
+        for name in names {
+            for value in &values {
+                let fields = fields_of(&[(name, value.clone())]);
+                for change in &changes {
+                    let _ = evaluate_rules(&fields, change, &rules);
+                }
+            }
+        }
+
+        let mut many = fields_of(&[]);
+        for (i, value) in values.iter().enumerate() {
+            many.insert(format!("field_{i}"), value.clone());
+        }
+        for change in &changes {
+            let _ = evaluate_rules(&many, change, &rules);
+        }
+    }
+
+    #[test]
     fn zero_violation_path_returns_empty_vec_without_allocation() {
         // An empty `Vec` does not allocate until first push; assert capacity 0
         // to document the zero-allocation guarantee on the clean path.
