@@ -4,6 +4,8 @@ A git-native ticket tracker where tickets are Markdown files with YAML
 frontmatter, committed alongside your code. A local SQLite index enables fast
 queries across branches without any server or external service.
 
+Full documentation: [docs/README.md](docs/README.md)
+
 ---
 
 ## Features
