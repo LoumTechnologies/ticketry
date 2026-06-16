@@ -43,7 +43,8 @@ pub use validation::{
 ///
 /// Looks up all branches for `ticket_id`, picks the most-recently-updated
 /// snapshot, copies its file into the working tree at the same relative path,
-/// then runs `git add` + `git commit`.
+/// then runs `git add` + `git commit` with a message that includes the ticket
+/// slug per the project commit convention (see AGENTS.md).
 pub fn import_ticket_from_branch(
     db: &Database,
     repo_root: &std::path::Path,
@@ -53,7 +54,7 @@ pub fn import_ticket_from_branch(
     let ghost_tickets = db.get_tickets_not_on_branch(current_branch)?;
     let source = ghost_tickets
         .iter()
-        .find(|t| t.id == ticket_id)
+        .find(|t| t.id == ticket_id || t.slug == ticket_id)
         .ok_or_else(|| Error::NotFound(format!("Ticket '{ticket_id}' not found on any branch")))?;
 
     let rel_path = source
@@ -73,10 +74,11 @@ pub fn import_ticket_from_branch(
     }
     std::fs::write(&dest, &content)?;
 
+    let slug = &source.slug;
     git::stage_and_commit(
         repo_root,
         rel_str,
-        &format!("Import {ticket_id} from '{}'", source.branch),
+        &format!("{slug}: import from '{}' ({ticket_id})", source.branch),
     )?;
 
     Ok(dest)

@@ -1,13 +1,13 @@
 ---
 id: 375ba0d8-da1a-4b65-ad56-184b65cdb0b3
 slug: task-104
-status: todo
+status: done
 title: 'code review: cross-branch import commit message omits task slug (AGENTS.md violation)'
-severity: bug
-review: "2026-06-16"
-file: crates/ticketry-core/src/lib.rs:79
 created_at: 2026-06-16T15:59:00.196386895Z
 updated_at: 2026-06-16T16:10:00Z
+review: 2026-06-16
+severity: bug
+file: crates/ticketry-core/src/lib.rs:79
 ---
 
 ## Summary
