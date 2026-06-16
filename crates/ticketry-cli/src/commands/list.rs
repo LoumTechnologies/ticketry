@@ -410,6 +410,7 @@ fn build_table(
 fn max_column_width(col: &str) -> Option<u16> {
     match col {
         "title" => Some(56),
+        "path" => Some(48),
         "blocked-by" | "waiting-on" => Some(32),
         "branch" => Some(28),
         _ => None,
@@ -427,6 +428,7 @@ fn column_header(col: &str) -> String {
         "branch" => "BRANCH".to_string(),
         "blocked-by" => "BLOCKED BY".to_string(),
         "waiting-on" => "WAITING ON".to_string(),
+        "path" => "PATH".to_string(),
         _ => col.replace('-', " ").to_uppercase(),
     }
 }
@@ -487,6 +489,7 @@ fn resolve_cell(
             }
         }
         "ticket-type" | "ticket_type" => Cell::new(t.ticket_type.as_deref().unwrap_or("-")),
+        "path" => Cell::new(relative_ticket_path(repo_root, t)),
         _ => {
             // Custom YAML frontmatter field
             let value = t
@@ -571,16 +574,21 @@ pub fn status_colored(status: &str) -> colored::ColoredString {
     }
 }
 
-/// Build a branch label for a ticket from another branch: includes author
-/// and short commit hash from the most recent commit touching the ticket.
-fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
-    let rel_path = t
-        .path
+/// Ticket file path relative to the repository root.
+fn relative_ticket_path(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
+    t.path
         .strip_prefix(repo_root)
         .ok()
         .and_then(|p| p.to_str())
-        .unwrap_or("?");
-    let label = ticketry_core::git::last_commit_info(repo_root, &t.branch, rel_path)
+        .unwrap_or("?")
+        .to_string()
+}
+
+/// Build a branch label for a ticket from another branch: includes author
+/// and short commit hash from the most recent commit touching the ticket.
+fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
+    let rel_path = relative_ticket_path(repo_root, t);
+    let label = ticketry_core::git::last_commit_info(repo_root, &t.branch, &rel_path)
         .ok()
         .flatten()
         .map(|(hash, author)| format!("{} ({}, {})", t.branch, author, hash))
@@ -650,6 +658,7 @@ mod tests {
     #[test]
     fn column_header_maps_known_columns() {
         assert_eq!(column_header("slug"), "SLUG");
+        assert_eq!(column_header("path"), "PATH");
         assert_eq!(column_header("blocked-by"), "BLOCKED BY");
         assert_eq!(column_header("preferred-model"), "PREFERRED MODEL");
     }
@@ -657,7 +666,17 @@ mod tests {
     #[test]
     fn max_column_width_limits_long_columns() {
         assert_eq!(max_column_width("title"), Some(56));
+        assert_eq!(max_column_width("path"), Some(48));
         assert_eq!(max_column_width("slug"), None);
+    }
+
+    #[test]
+    fn resolve_cell_path_shows_relative_path() {
+        let mut t = mk_ticket("uuid-1", "task-1", "main", "todo");
+        t.path = std::path::PathBuf::from("/repo/work/task-1.task.md");
+        let sd = slug_display(&[("uuid-1", "task-1")]);
+        let cell = resolve_cell(&t, "path", &sd, std::path::Path::new("/repo"), "main");
+        assert_eq!(cell.content(), "work/task-1.task.md");
     }
 
     #[test]

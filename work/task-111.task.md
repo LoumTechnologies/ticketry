@@ -1,7 +1,7 @@
 ---
 id: bac39443-f5a6-4179-a18b-ceb7d2e9312b
 slug: task-111
-status: todo
+status: done
 title: Add path column to ticketry list (-c path)
 created_at: 2026-06-16T21:37:26.802685154Z
 updated_at: 2026-06-16T21:37:26.802685154Z
