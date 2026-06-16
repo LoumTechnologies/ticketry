@@ -1,7 +1,7 @@
 ---
 id: decc9f0e-7d03-4aba-a8b8-1bbb274e4d6b
 slug: milestone-9
-status: todo
+status: done
 is_milestone: true
 title: Markdown transclusion
 created_at: 2026-05-21T11:15:57.703314277Z
