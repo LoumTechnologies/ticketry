@@ -1815,6 +1815,7 @@ dependencies = [
  "crossterm 0.27.0",
  "notify",
  "ratatui",
+ "tempfile",
  "ticketry-core",
  "ticketry-web",
  "tracing",

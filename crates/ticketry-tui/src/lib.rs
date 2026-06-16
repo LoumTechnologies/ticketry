@@ -35,7 +35,9 @@ use ratatui::{
 };
 use std::collections::HashMap;
 use std::sync::mpsc;
-use ticketry_core::{git, parser, reindex_branch, Config, Database, Ticket, TicketFilter};
+use ticketry_core::{
+    git, parser, reindex_branch, resolve_transclusions, Config, Database, Ticket, TicketFilter,
+};
 
 // ── Theme ─────────────────────────────────────────────────────────────────────
 
@@ -952,6 +954,16 @@ fn flush_buf(spans: &mut Vec<Span<'static>>, buf: &mut String) {
     }
 }
 
+/// Resolve `@path` transclusions then render the body as styled lines.
+fn description_lines(
+    description: &str,
+    repo_root: &std::path::Path,
+    theme: &Theme,
+) -> Vec<Line<'static>> {
+    let resolved = resolve_transclusions(description, repo_root);
+    markdown_to_lines(&resolved, theme)
+}
+
 fn strip_ordered_prefix(s: &str) -> Option<&str> {
     let dot = s.find(". ")?;
     let num_part = &s[..dot];
@@ -1117,7 +1129,7 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
                 .add_modifier(Modifier::UNDERLINED)
                 .add_modifier(Modifier::BOLD),
         )]));
-        lines.extend(markdown_to_lines(&t.description, &app.theme));
+        lines.extend(description_lines(&t.description, &app.repo_root, &app.theme));
     }
 
     // ── Status message ──────────────────────────────────────────────
@@ -1457,5 +1469,41 @@ This has **bold** and *italic* and `code` inline.
 
         // Link
         assert!(lines[13].to_string().contains("link text"));
+    }
+
+    #[test]
+    fn description_lines_resolve_includes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let snippet = root.join("snippet.md");
+        std::fs::write(&snippet, "Included **bold** text.\n").unwrap();
+
+        let body = "See below:\n\n@snippet.md\n";
+        let lines = description_lines(body, root, &Theme::dark());
+        let rendered = lines
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        assert!(rendered.contains("See below"));
+        assert!(rendered.contains("bold"), "expected included content: {rendered}");
+        assert!(!rendered.contains("@snippet.md"));
+    }
+
+    #[test]
+    fn description_lines_missing_include_shows_marker() {
+        let tmp = tempfile::tempdir().unwrap();
+        let body = "@no-such-file.md\n";
+        let lines = description_lines(body, tmp.path(), &Theme::dark());
+        let rendered = lines
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        // Brackets are stripped by the inline link parser; the marker text remains visible.
+        assert!(rendered.contains("missing include: no-such-file.md"));
+        assert!(!rendered.contains("@no-such-file.md"));
     }
 }

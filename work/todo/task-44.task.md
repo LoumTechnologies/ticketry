@@ -1,7 +1,7 @@
 ---
 id: f12e5a03-f3c1-49ee-8f9f-0190e0c5effe
 slug: task-44
-status: todo
+status: done
 title: 'TUI detail pane: render @-includes inline in ticket body'
 milestones:
 - decc9f0e-7d03-4aba-a8b8-1bbb274e4d6b
