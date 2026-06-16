@@ -1,13 +1,13 @@
 ---
 id: 94e76a8c-c8cd-4c6d-9b41-d80ab2cb36f3
 slug: task-107
-status: todo
+status: done
 title: 'code review: MCP dispatch_tool is a large untested hub with ad-hoc JSON argument handling'
-severity: suggestion
-review: "2026-06-16"
-file: crates/ticketry-mcp/src/main.rs:203
 created_at: 2026-06-16T16:00:18.895135385Z
 updated_at: 2026-06-16T16:10:00Z
+severity: suggestion
+review: 2026-06-16
+file: crates/ticketry-mcp/src/main.rs:203
 ---
 
 ## Summary
