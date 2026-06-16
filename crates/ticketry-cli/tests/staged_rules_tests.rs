@@ -90,14 +90,22 @@ message = "assignee must be set before marking done"
 require = { field = "assignee", present = true }
 "#,
     );
-    create_ticket(&repo, "task-1", "todo", "aaaaaaaa-0000-0000-0000-000000000001");
+    create_ticket(
+        &repo,
+        "task-1",
+        "todo",
+        "aaaaaaaa-0000-0000-0000-000000000001",
+    );
 
     set_ticket_status(&repo, "task-1", "done");
 
     let out = ticketry(&repo, &["fix", "--staged"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
 
-    assert!(!out.status.success(), "expected non-zero exit, stderr={stderr}");
+    assert!(
+        !out.status.success(),
+        "expected non-zero exit, stderr={stderr}"
+    );
     assert!(stderr.contains("error[ASSIGNEE_REQUIRED]"));
     assert!(stderr.contains("work/task-1.task.md"));
     assert!(stderr.contains("assignee must be set before marking done"));
@@ -117,14 +125,22 @@ severity = "warn"
 require = { field = "assignee", present = true }
 "#,
     );
-    create_ticket(&repo, "task-1", "todo", "aaaaaaaa-0000-0000-0000-000000000001");
+    create_ticket(
+        &repo,
+        "task-1",
+        "todo",
+        "aaaaaaaa-0000-0000-0000-000000000001",
+    );
 
     set_ticket_status(&repo, "task-1", "done");
 
     let out = ticketry(&repo, &["fix", "--staged"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
 
-    assert!(out.status.success(), "warning should not block, stderr={stderr}");
+    assert!(
+        out.status.success(),
+        "warning should not block, stderr={stderr}"
+    );
     assert!(stderr.contains("warning[ASSIGNEE_RECOMMENDED]"));
     assert!(stderr.contains("work/task-1.task.md"));
 }
@@ -142,7 +158,12 @@ message = "assignee must be set before marking done"
 require = { field = "assignee", present = true }
 "#,
     );
-    create_ticket(&repo, "task-1", "todo", "aaaaaaaa-0000-0000-0000-000000000001");
+    create_ticket(
+        &repo,
+        "task-1",
+        "todo",
+        "aaaaaaaa-0000-0000-0000-000000000001",
+    );
 
     fs::write(repo.join("README.md"), "# docs\n").unwrap();
     git(&repo, &["add", "README.md"]);
@@ -150,7 +171,10 @@ require = { field = "assignee", present = true }
     let out = ticketry(&repo, &["fix", "--staged"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
 
-    assert!(out.status.success(), "non-ticket files should be skipped, stderr={stderr}");
+    assert!(
+        out.status.success(),
+        "non-ticket files should be skipped, stderr={stderr}"
+    );
     assert!(!stderr.contains("ASSIGNEE_REQUIRED"));
 }
 
@@ -158,7 +182,12 @@ require = { field = "assignee", present = true }
 fn staged_fix_is_noop_without_workflow_rules() {
     let (_dir, repo) = temp_repo();
     write_config(&repo, "");
-    create_ticket(&repo, "task-1", "todo", "aaaaaaaa-0000-0000-0000-000000000001");
+    create_ticket(
+        &repo,
+        "task-1",
+        "todo",
+        "aaaaaaaa-0000-0000-0000-000000000001",
+    );
 
     set_ticket_status(&repo, "task-1", "done");
 

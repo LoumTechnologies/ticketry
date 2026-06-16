@@ -19,6 +19,12 @@ pub struct Config {
 pub struct StatusConfig {
     pub list: Vec<String>,
     pub default: String,
+    /// Statuses that represent completion/closure. Tickets in these statuses are
+    /// excluded from `list next` / `list blocked`, and dependencies in terminal
+    /// status satisfy "depends_on". Falls back to ["done", "archived"] when empty
+    /// (for backward compat with pre-task-106 configs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub terminal: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -536,6 +542,21 @@ impl Config {
 
     pub fn is_valid_status(&self, status: &str) -> bool {
         self.statuses.list.iter().any(|s| s == status)
+    }
+
+    /// Statuses that count as terminal (finished). Customise via `[statuses] terminal = [...]`
+    /// in .ticketry.toml. Legacy configs without the key default to ["done", "archived"].
+    pub fn terminal_statuses(&self) -> Vec<String> {
+        if !self.statuses.terminal.is_empty() {
+            self.statuses.terminal.clone()
+        } else {
+            vec!["done".to_string(), "archived".to_string()]
+        }
+    }
+
+    /// Returns true if `status` is one of the terminal (closed) statuses.
+    pub fn is_terminal_status(&self, status: &str) -> bool {
+        self.terminal_statuses().iter().any(|s| s == status)
     }
 
     pub fn default_ticket_dir(&self, repo_root: &Path) -> std::path::PathBuf {

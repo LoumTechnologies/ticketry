@@ -1,12 +1,12 @@
 ---
 id: 0297be4f-d739-42ed-b03f-d845308c4977
 slug: task-106
-status: todo
+status: done
 title: 'code review: status is stringly-typed; custom statuses do not integrate with next/blocked/unblocked/auto-close'
-severity: suggestion
-review: "2026-06-16"
 created_at: 2026-06-16T15:59:52.141026702Z
 updated_at: 2026-06-16T16:10:00Z
+review: 2026-06-16
+severity: suggestion
 ---
 
 ## Summary
@@ -42,9 +42,11 @@ This is a refactor but prevents a whole class of "I added a status and nothing w
 Severity: **suggestion** (architectural debt / inconsistency with the otherwise very configurable ticket type system).
 
 ## Acceptance criteria
-- [ ] No hard-coded status literal sets in query / auto-close / health paths (or they are derived from loaded Config)
-- [ ] `ticketry list next` / `blocked` / parent auto-close respect custom statuses defined in .ticketry.toml
-- [ ] Existing default statuses continue to behave identically
+- [x] No hard-coded status literal sets in query / auto-close / health paths (or they are derived from loaded Config)
+- [x] `ticketry list next` / `blocked` / parent auto-close respect custom statuses defined in .ticketry.toml
+- [x] Existing default statuses continue to behave identically
+
+Implemented by adding `[statuses] terminal = [...]` (with legacy fallback), `Config::terminal_statuses()` / `is_terminal_status()`, threading `&Config` through the DB query/collect helpers and the workflow automation runner, generalising the IN/NOT-IN and "all closed" predicates, and removing the `== "done"` guard on automation firing so custom statuses participate fully. All tests pass; default behaviour for pre-existing statuses is unchanged.
 
 ---
 

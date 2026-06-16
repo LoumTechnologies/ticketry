@@ -275,9 +275,19 @@ mod tests {
 
     #[test]
     fn test_set_status_in_frontmatter() {
-        let content =
-            new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None, None)
-                .unwrap();
+        let content = new_ticket_content(
+            "task-1",
+            "todo",
+            None,
+            false,
+            "Test",
+            &[],
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
         let tmp = std::env::temp_dir().join("test_status.task.md");
         std::fs::write(&tmp, content).unwrap();
         set_status_in_frontmatter(&tmp, "done").unwrap();
@@ -348,7 +358,9 @@ mod tests {
             Some("Template body here."),
         )
         .unwrap();
-        assert!(content.ends_with("Template body here.\n") || content.ends_with("Template body here."));
+        assert!(
+            content.ends_with("Template body here.\n") || content.ends_with("Template body here.")
+        );
         let (fm, body) = split_frontmatter(&content).unwrap();
         assert_eq!(fm.slug, "task-1");
         assert_eq!(body.trim(), "Template body here.");
@@ -357,9 +369,19 @@ mod tests {
     #[test]
     fn test_no_relations_field_when_empty() {
         // Tickets without relations must not emit an empty `relations:` key.
-        let content =
-            new_ticket_content("task-1", "todo", None, false, "T", &[], &[], &[], None, None)
-                .unwrap();
+        let content = new_ticket_content(
+            "task-1",
+            "todo",
+            None,
+            false,
+            "T",
+            &[],
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
         assert!(!content.contains("relations"));
     }
 
@@ -423,7 +445,8 @@ mod tests {
         // then assert the call returns Err and no garbage is written.
 
         // Demonstrate that yaml errors turn into our Error::Yaml
-        let direct: std::result::Result<String, serde_yaml::Error> = serde_yaml::to_string(&std::f32::NAN);
+        let direct: std::result::Result<String, serde_yaml::Error> =
+            serde_yaml::to_string(&std::f32::NAN);
         // f32 NaN serializes in yaml (as .nan or errors depending); just ensure our Error handles it
         let _wrapped: crate::error::Result<String> = direct.map_err(Into::into);
 

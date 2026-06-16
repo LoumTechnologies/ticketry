@@ -8,8 +8,8 @@
 use std::path::Path;
 
 use crate::config::{
-    Action, Automation, BodyRule, Config, FieldType, RelationDirection, Severity,
-    TicketTypeConfig, Trigger, WorkflowRule,
+    Action, Automation, BodyRule, Config, FieldType, RelationDirection, Severity, TicketTypeConfig,
+    Trigger, WorkflowRule,
 };
 use crate::templates;
 
@@ -155,7 +155,10 @@ fn render_type(out: &mut String, tt: &TicketTypeConfig, repo_root: Option<&Path>
         let mut rules = tt.body_rules.clone();
         rules.sort_by(|a, b| a.heading.cmp(&b.heading));
         let descs: Vec<String> = rules.iter().map(describe_body_rule).collect();
-        out.push_str(&format!("**Required body sections:** {}\n", descs.join(", ")));
+        out.push_str(&format!(
+            "**Required body sections:** {}\n",
+            descs.join(", ")
+        ));
     }
 
     if let Some(root) = repo_root {
@@ -437,6 +440,7 @@ mod tests {
             statuses: StatusConfig {
                 list: vec!["todo".into(), "done".into()],
                 default: "todo".into(),
+                terminal: vec![],
             },
             ticket: TicketConfig::default(),
             ticket_types: vec![],
@@ -828,7 +832,9 @@ mod tests {
         }];
 
         let output = render_agents_section(&cfg, None);
-        assert!(output.contains("**Required body sections:** Goals (h2, warning), Success Criteria (h2, error)"));
+        assert!(output.contains(
+            "**Required body sections:** Goals (h2, warning), Success Criteria (h2, error)"
+        ));
     }
 
     #[test]
@@ -874,7 +880,9 @@ mod tests {
         }];
 
         let output = render_agents_section(&cfg, Some(&dir));
-        assert!(output.contains("**Body template:**\n```markdown\n## Goals\n\n## Non-Goals\n\n## Success Criteria\n```"));
+        assert!(output.contains(
+            "**Body template:**\n```markdown\n## Goals\n\n## Non-Goals\n\n## Success Criteria\n```"
+        ));
 
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -912,7 +920,11 @@ mod tests {
         ));
         let templates = dir.join(".ticketry/templates");
         std::fs::create_dir_all(&templates).unwrap();
-        std::fs::write(templates.join("task.md"), "## {{title}}\n\nOwner: {{assignee}}\n").unwrap();
+        std::fs::write(
+            templates.join("task.md"),
+            "## {{title}}\n\nOwner: {{assignee}}\n",
+        )
+        .unwrap();
 
         let mut cfg = minimal_config();
         cfg.ticket_types = vec![TicketTypeConfig {

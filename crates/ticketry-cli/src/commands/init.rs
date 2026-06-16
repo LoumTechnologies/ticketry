@@ -21,8 +21,9 @@ pub fn run() -> Result<()> {
     } else {
         let config_toml = format!(
             r#"[statuses]
-list = ["todo", "in-progress", "done", "blocked"]
+list = ["draft", "todo", "in-progress", "done", "blocked", "archived"]
 default = "todo"
+terminal = ["done", "archived"]
 
 [ticket]
 id_prefix = "task"

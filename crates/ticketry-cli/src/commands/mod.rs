@@ -1,13 +1,13 @@
 pub mod ac;
 pub mod agents;
 pub mod archive;
-pub mod automations;
 pub mod autoindex;
+pub mod automations;
 pub mod board;
 pub mod commits;
 pub mod completions;
-pub mod delete;
 pub mod decision;
+pub mod delete;
 pub mod doc;
 pub mod edit;
 pub mod fix;
@@ -76,7 +76,10 @@ pub fn open_db_for_staged() -> Result<(PathBuf, Config, Database, String)> {
     open_db_inner(false, false)
 }
 
-fn open_db_inner(report_health: bool, reindex: bool) -> Result<(PathBuf, Config, Database, String)> {
+fn open_db_inner(
+    report_health: bool,
+    reindex: bool,
+) -> Result<(PathBuf, Config, Database, String)> {
     let repo_root = ticketry_core::git::find_repo_root(&std::env::current_dir()?)?;
     let main_root = ticketry_core::git::find_main_repo_root(&repo_root)?;
     let config = Config::load(&repo_root)

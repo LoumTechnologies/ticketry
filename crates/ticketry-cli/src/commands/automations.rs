@@ -1,16 +1,13 @@
 use ticketry_core::{
-    workflow::{run_automations_after_mutation, AutomationEffect, AutomationEvent, ticket_to_fields},
+    workflow::{
+        run_automations_after_mutation, ticket_to_fields, AutomationEffect, AutomationEvent,
+    },
     Config, Database, TicketFilter,
 };
 
 /// Fire configured workflow automations after a successful status mutation and
 /// print the legacy auto-derive messages for the built-in rollup automations.
-pub fn fire_after_status_change(
-    ticket_id: &str,
-    config: &Config,
-    db: &Database,
-    branch: &str,
-) {
+pub fn fire_after_status_change(ticket_id: &str, config: &Config, db: &Database, branch: &str) {
     if config.workflow.automations.is_empty() {
         return;
     }
@@ -31,6 +28,7 @@ pub fn fire_after_status_change(
         &config.workflow.automations,
         db,
         branch,
+        config,
     ) {
         Ok(applied) => print_applied_automations(&applied, db, branch),
         Err(e) => eprintln!("Warning: automations failed: {e}"),

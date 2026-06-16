@@ -86,7 +86,11 @@ fn ticketry(repo: &Path, args: &[&str]) -> std::process::Output {
 
 fn index_repo(repo: &Path) {
     let out = ticketry(repo, &["index"]);
-    assert!(out.status.success(), "index failed: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "index failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -106,7 +110,11 @@ fn parent_auto_closes_when_all_children_done() {
     index_repo(&repo);
 
     let first = ticketry(&repo, &["status", "task-1.2", "done"]);
-    assert!(first.status.success(), "{}", String::from_utf8_lossy(&first.stderr));
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
     let stdout = String::from_utf8_lossy(&first.stdout);
     assert!(
         stdout.contains("↳ Parent task-1 auto-closed (all 2 children done)"),
@@ -160,42 +168,28 @@ fn milestone_auto_closes_when_all_contained_tickets_done() {
     let task1_id = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee";
     let task2_id = "ffffffff-ffff-ffff-ffff-ffffffffffff";
 
-    write_ticket(
-        &repo,
-        "milestone-1",
-        ms_id,
-        "todo",
-        None,
-        None,
-    );
+    write_ticket(&repo, "milestone-1", ms_id, "todo", None, None);
     // Mark milestone file as milestone type via is_milestone frontmatter.
     let ms_path = repo.join("work/milestone-1.task.md");
     let mut ms_content = fs::read_to_string(&ms_path).unwrap();
-    ms_content = ms_content.replace("title: milestone-1", "title: milestone-1\nis_milestone: true");
+    ms_content = ms_content.replace(
+        "title: milestone-1",
+        "title: milestone-1\nis_milestone: true",
+    );
     fs::write(&ms_path, ms_content).unwrap();
 
-    write_ticket(
-        &repo,
-        "task-3",
-        task1_id,
-        "done",
-        None,
-        Some(&[ms_id]),
-    );
-    write_ticket(
-        &repo,
-        "task-4",
-        task2_id,
-        "todo",
-        None,
-        Some(&[ms_id]),
-    );
+    write_ticket(&repo, "task-3", task1_id, "done", None, Some(&[ms_id]));
+    write_ticket(&repo, "task-4", task2_id, "todo", None, Some(&[ms_id]));
     git(&repo, &["add", "."]);
     git(&repo, &["commit", "-m", "milestone-1: seed"]);
     index_repo(&repo);
 
     let out = ticketry(&repo, &["status", "task-4", "done"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         stdout.contains("↳ Milestone milestone-1 auto-closed (all tickets done)"),
@@ -230,7 +224,10 @@ then = { on = "parent", set_status = "done" }
     let out = ticketry(&repo, &["status", "task-5.1", "done"]);
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(!stdout.contains("auto-closed"), "disabled automation fired: {stdout}");
+    assert!(
+        !stdout.contains("auto-closed"),
+        "disabled automation fired: {stdout}"
+    );
 
     let parent_status = ticketry(&repo, &["status", "task-5", "--plain"]);
     assert_eq!(

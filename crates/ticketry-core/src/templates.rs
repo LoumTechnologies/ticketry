@@ -149,10 +149,8 @@ mod tests {
 
     #[test]
     fn load_body_template_missing_file_returns_none() {
-        let dir = std::env::temp_dir().join(format!(
-            "ticketry-template-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("ticketry-template-test-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(load_body_template(&dir, Some("epic")).is_none());
         std::fs::remove_dir_all(&dir).ok();
@@ -160,10 +158,8 @@ mod tests {
 
     #[test]
     fn scaffold_body_templates_creates_missing_files() {
-        let dir = std::env::temp_dir().join(format!(
-            "ticketry-scaffold-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("ticketry-scaffold-test-{}", uuid::Uuid::new_v4()));
         let created = scaffold_body_templates(&dir, &["task", "epic"], |t| match t {
             "task" => Some("## Context\n"),
             "epic" => Some("## Goals\n"),
@@ -178,15 +174,14 @@ mod tests {
 
     #[test]
     fn scaffold_body_templates_skips_existing_files() {
-        let dir = std::env::temp_dir().join(format!(
-            "ticketry-scaffold-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("ticketry-scaffold-test-{}", uuid::Uuid::new_v4()));
         let templates = dir.join(".ticketry/templates");
         std::fs::create_dir_all(&templates).unwrap();
         std::fs::write(templates.join("task.md"), "custom\n").unwrap();
 
-        let created = scaffold_body_templates(&dir, &["task", "bug"], |_| Some("## New\n")).unwrap();
+        let created =
+            scaffold_body_templates(&dir, &["task", "bug"], |_| Some("## New\n")).unwrap();
         assert_eq!(created.len(), 1);
         assert_eq!(
             std::fs::read_to_string(templates.join("task.md")).unwrap(),
@@ -198,10 +193,8 @@ mod tests {
 
     #[test]
     fn resolve_body_from_template_reads_file() {
-        let dir = std::env::temp_dir().join(format!(
-            "ticketry-template-test-{}",
-            uuid::Uuid::new_v4()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("ticketry-template-test-{}", uuid::Uuid::new_v4()));
         let templates = dir.join(".ticketry/templates");
         std::fs::create_dir_all(&templates).unwrap();
         std::fs::write(

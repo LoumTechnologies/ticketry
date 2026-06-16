@@ -82,10 +82,7 @@ fn decision_new_no_template_creates_empty_body() {
     let dir = TempDir::new().unwrap();
     init_repo(&dir);
 
-    let out = ticketry(
-        &dir,
-        &["decision", "new", "Minimal ADR", "--no-template"],
-    );
+    let out = ticketry(&dir, &["decision", "new", "Minimal ADR", "--no-template"]);
     assert!(out.status.success());
 
     let content = fs::read_to_string(dir.path().join("work/decision-1.decision.md")).unwrap();
@@ -118,11 +115,20 @@ fn decision_list_and_show_display_created_decision() {
 fn decision_update_changes_title_and_body() {
     let dir = TempDir::new().unwrap();
     init_repo(&dir);
-    ticketry(&dir, &["decision", "new", "Original title", "--no-template"]);
+    ticketry(
+        &dir,
+        &["decision", "new", "Original title", "--no-template"],
+    );
 
     let update_title = ticketry(
         &dir,
-        &["decision", "update", "decision-1", "--title", "Revised title"],
+        &[
+            "decision",
+            "update",
+            "decision-1",
+            "--title",
+            "Revised title",
+        ],
     );
     assert!(
         update_title.status.success(),

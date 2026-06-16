@@ -13,10 +13,17 @@ fn completions_bash_includes_subcommands() {
     let out = ticketry(&["completions", "bash"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
 
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.contains("ticketry"));
     for sub in ["list", "show", "new", "board", "completions"] {
-        assert!(stdout.contains(sub), "bash completion missing subcommand: {sub}");
+        assert!(
+            stdout.contains(sub),
+            "bash completion missing subcommand: {sub}"
+        );
     }
 }
 
@@ -25,10 +32,17 @@ fn completions_zsh_includes_subcommands() {
     let out = ticketry(&["completions", "zsh"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
 
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.contains("#compdef ticketry"));
     for sub in ["list", "show", "new", "board", "completions"] {
-        assert!(stdout.contains(sub), "zsh completion missing subcommand: {sub}");
+        assert!(
+            stdout.contains(sub),
+            "zsh completion missing subcommand: {sub}"
+        );
     }
 }
 
@@ -37,10 +51,17 @@ fn completions_fish_includes_subcommands() {
     let out = ticketry(&["completions", "fish"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
 
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.contains("complete -c ticketry"));
     for sub in ["list", "show", "new", "board", "completions"] {
-        assert!(stdout.contains(sub), "fish completion missing subcommand: {sub}");
+        assert!(
+            stdout.contains(sub),
+            "fish completion missing subcommand: {sub}"
+        );
     }
 }
 

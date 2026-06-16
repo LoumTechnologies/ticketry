@@ -7,7 +7,11 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
-use ticketry_core::{git, parser, Config, Database, TicketFilter};
+use ticketry_core::{
+    git, parser,
+    workflow::{run_automations_after_mutation, ticket_to_fields, AutomationEvent},
+    Config, Database, TicketFilter,
+};
 
 // ── JSON-RPC types ───────────────────────────────────────────────────────────
 
@@ -212,17 +216,23 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
             match mode {
                 "next" => {
-                    let tickets = server
-                        .db
-                        .query_unblocked(milestone_id.as_deref(), &[], None)?;
+                    let tickets = server.db.query_unblocked(
+                        milestone_id.as_deref(),
+                        &[],
+                        None,
+                        &server.config,
+                    )?;
                     Ok(json!({
                         "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
                     }))
                 }
                 "blocked" => {
-                    let tickets = server
-                        .db
-                        .query_blocked(milestone_id.as_deref(), &[], None)?;
+                    let tickets = server.db.query_blocked(
+                        milestone_id.as_deref(),
+                        &[],
+                        None,
+                        &server.config,
+                    )?;
                     Ok(json!({
                         "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
                     }))
@@ -451,19 +461,35 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let updated = parser::parse_ticket_file(&ticket.path, branch)?;
             server.db.upsert_ticket(&updated)?;
 
-            // Auto-derive parent and milestone state.
-            let mut auto_closed = json!({ "parents": [], "milestones": [] });
-            if new_status == "done" {
-                if let Ok((parents, milestones)) = server
-                    .db
-                    .auto_derive_parent_and_milestone(branch, &ticket.id)
-                {
-                    auto_closed = json!({
-                        "parents": parents,
-                        "milestones": milestones,
-                    });
-                }
-            }
+            // Run (full) workflow automations after the status change. This supports
+            // custom statuses for next/blocked as well as auto-close-*/unblock etc.
+            // (The legacy auto_derive was done-specific and hardcoded; now delegated.)
+            let event = AutomationEvent::StatusBecame {
+                new_status: new_status.to_string(),
+            };
+            let fields = ticket_to_fields(&updated);
+            let applied = run_automations_after_mutation(
+                &updated.id,
+                &fields,
+                &event,
+                &server.config.workflow.automations,
+                &server.db,
+                branch,
+                &server.config,
+            )
+            .unwrap_or_default();
+
+            let parents: Vec<String> = applied
+                .iter()
+                .filter(|e| e.automation_code == "auto-close-parent")
+                .map(|e| e.target_id.clone())
+                .collect();
+            let milestones: Vec<String> = applied
+                .iter()
+                .filter(|e| e.automation_code == "auto-close-milestone")
+                .map(|e| e.target_id.clone())
+                .collect();
+            let auto_closed = json!({ "parents": parents, "milestones": milestones });
 
             Ok(json!({ "id": id, "status": new_status, "auto_closed": auto_closed }))
         }
@@ -505,7 +531,16 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             std::fs::write(
                 &path,
                 parser::new_ticket_content(
-                    &slug, &status, None, false, title, &[], &[], &[], Some("milestone"), None,
+                    &slug,
+                    &status,
+                    None,
+                    false,
+                    title,
+                    &[],
+                    &[],
+                    &[],
+                    Some("milestone"),
+                    None,
                 )?,
             )?;
 

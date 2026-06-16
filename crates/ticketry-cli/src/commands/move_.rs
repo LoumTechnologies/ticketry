@@ -39,9 +39,9 @@ pub fn run(args: MoveArgs) -> Result<()> {
         ticket.slug, ticket.status, args.status
     );
 
-    if args.status == "done" {
-        super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
-    }
+    // Fire for any status so that user-defined automations on custom
+    // statuses (or non-done transitions) are respected (task-106).
+    super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
 
     Ok(())
 }

@@ -121,11 +121,7 @@ updated_at: '2024-01-01T00:00:00Z'\n\
 
     let show = ticketry(
         &dir,
-        &[
-            "milestone",
-            "show",
-            "11111111-1111-1111-1111-111111111111",
-        ],
+        &["milestone", "show", "11111111-1111-1111-1111-111111111111"],
     );
     assert!(show.status.success());
     let show_out = String::from_utf8_lossy(&show.stdout);
@@ -138,14 +134,20 @@ fn milestone_new_uses_migrated_format() {
     init_repo(&dir);
 
     let out = ticketry(&dir, &["milestone", "new", "Sprint"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let work: Vec<_> = fs::read_dir(dir.path().join("work"))
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    assert!(work.iter().any(|n| n.ends_with(".task.md") && n.starts_with("milestone-")));
+    assert!(work
+        .iter()
+        .any(|n| n.ends_with(".task.md") && n.starts_with("milestone-")));
     assert!(!work.iter().any(|n| n.ends_with(".milestone.md")));
 
     let path = work

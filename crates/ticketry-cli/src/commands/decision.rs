@@ -95,12 +95,7 @@ fn cmd_new(args: DecisionNewArgs) -> Result<()> {
         );
     }
 
-    let slug = config.next_slug(
-        &db,
-        &branch,
-        false,
-        Some(&config.ticket.decision_prefix),
-    )?;
+    let slug = config.next_slug(&db, &branch, false, Some(&config.ticket.decision_prefix))?;
     let file_path = resolve_decision_path(&args.path, &repo_root, &config, &slug)?;
 
     if let Some(parent) = file_path.parent() {

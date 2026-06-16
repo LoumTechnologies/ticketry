@@ -67,9 +67,9 @@ pub fn run(args: StatusArgs) -> Result<()> {
             super::move_::apply_move(&ticket, new_status, &db, &branch)?;
             println!("{}: '{}' → '{}'", ticket.slug, ticket.status, new_status);
 
-            if new_status == "done" {
-                super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
-            }
+            // Fire for any status so that user-defined automations on custom
+            // statuses (or non-done transitions) are respected (task-106).
+            super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
         }
     }
 

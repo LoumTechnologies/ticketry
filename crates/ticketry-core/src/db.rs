@@ -1182,10 +1182,13 @@ impl Database {
     /// Auto-derive parent and milestone states after a child ticket is set to "done".
     /// Returns (auto_closed_parent_ids, auto_closed_milestone_ids).
     /// Does nothing if the ticket is not in "done" status.
+    /// The `config` is used to determine which statuses count as "terminal" for
+    /// sibling checks (generalises the old "done || archived" hardcode).
     pub fn auto_derive_parent_and_milestone(
         &self,
         branch: &str,
         ticket_id: &str,
+        config: &crate::Config,
     ) -> Result<(Vec<String>, Vec<String>)> {
         let ticket = match self.get_ticket(ticket_id, branch) {
             Ok(t) => t,
@@ -1196,8 +1199,8 @@ impl Database {
             return Ok((vec![], vec![]));
         }
 
-        let parent_ids = self.parents_to_auto_close(branch, ticket_id)?;
-        let milestone_ids = self.milestones_to_auto_close(branch, ticket_id)?;
+        let parent_ids = self.parents_to_auto_close(branch, ticket_id, config)?;
+        let milestone_ids = self.milestones_to_auto_close(branch, ticket_id, config)?;
 
         for pid in &parent_ids {
             let parent = self.get_ticket(pid, branch)?;
@@ -1217,19 +1220,34 @@ impl Database {
 
     /// Return parent ticket IDs that should be auto-closed after `ticket_id` becomes
     /// `done`. Recurses upward when a parent is already `done`. Does not write files.
-    pub fn parents_to_auto_close(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
-        self.collect_parents_to_auto_close(branch, ticket_id)
+    pub fn parents_to_auto_close(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+        config: &crate::Config,
+    ) -> Result<Vec<String>> {
+        self.collect_parents_to_auto_close(branch, ticket_id, config)
     }
 
     /// Return milestone IDs that should be auto-closed after `ticket_id` becomes
     /// `done`. Does not write files.
-    pub fn milestones_to_auto_close(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
-        self.collect_milestones_to_auto_close(branch, ticket_id)
+    pub fn milestones_to_auto_close(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+        config: &crate::Config,
+    ) -> Result<Vec<String>> {
+        self.collect_milestones_to_auto_close(branch, ticket_id, config)
     }
 
     /// Check if all children of a ticket's parent are done. If so, include the parent
     /// and recurse upward. Returns the IDs of all parents that should be auto-closed.
-    fn collect_parents_to_auto_close(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
+    fn collect_parents_to_auto_close(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+        config: &crate::Config,
+    ) -> Result<Vec<String>> {
         let mut closed = Vec::new();
         let ticket = match self.get_ticket(ticket_id, branch) {
             Ok(t) => t,
@@ -1247,9 +1265,9 @@ impl Database {
             Err(_) => return Ok(closed),
         };
 
-        // If parent is already done, skip (but still recurse upward).
-        if parent.status == "done" {
-            let upper = self.collect_parents_to_auto_close(branch, &parent_id)?;
+        // If parent is already terminal (closed), skip (but still recurse upward).
+        if config.is_terminal_status(&parent.status) {
+            let upper = self.collect_parents_to_auto_close(branch, &parent_id, config)?;
             closed.extend(upper);
             return Ok(closed);
         }
@@ -1261,15 +1279,15 @@ impl Database {
             ..Default::default()
         })?;
 
-        // Archive/draft statuses don't count as "pending" — only done matters.
+        // Terminal statuses (from config) count as closed for roll-up.
         let all_done = !children.is_empty()
             && children
                 .iter()
-                .all(|c| c.status == "done" || c.status == "archived");
+                .all(|c| config.is_terminal_status(&c.status));
 
         if all_done {
             closed.push(parent_id.clone());
-            let upper = self.collect_parents_to_auto_close(branch, &parent_id)?;
+            let upper = self.collect_parents_to_auto_close(branch, &parent_id, config)?;
             closed.extend(upper);
         }
 
@@ -1282,6 +1300,7 @@ impl Database {
         &self,
         branch: &str,
         ticket_id: &str,
+        config: &crate::Config,
     ) -> Result<Vec<String>> {
         let mut closed = Vec::new();
         let ticket = match self.get_ticket(ticket_id, branch) {
@@ -1296,7 +1315,7 @@ impl Database {
                 _ => continue,
             };
 
-            if milestone.status == "done" {
+            if config.is_terminal_status(&milestone.status) {
                 continue;
             }
 
@@ -1311,7 +1330,7 @@ impl Database {
             let all_done = !tickets_in_ms.is_empty()
                 && tickets_in_ms
                     .iter()
-                    .all(|t| t.status == "done" || t.status == "archived");
+                    .all(|t| config.is_terminal_status(&t.status));
 
             if all_done {
                 closed.push(ms_id.clone());
@@ -1322,15 +1341,23 @@ impl Database {
     }
 
     /// Return tickets that have no unfinished dependencies and are not milestones.
-    /// Includes tickets with status in (draft, todo, in-progress, blocked) whose
-    /// all depends_on tickets are done, and tickets with no dependencies at all.
+    /// Non-terminal tickets (per config) with all depends_on tickets in terminal status,
+    /// or no dependencies at all.
     pub fn query_unblocked(
         &self,
         milestone_id: Option<&str>,
         field_filters: &[FieldFilter],
         sort_by: Option<&SortSpec>,
+        config: &crate::Config,
     ) -> Result<Vec<Ticket>> {
-        let mut sql = String::from(
+        let terminals = config.terminal_statuses();
+        let term_list = if terminals.is_empty() {
+            "''".to_string()
+        } else {
+            format!("'{}'", terminals.join("','"))
+        };
+
+        let mut sql = format!(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
@@ -1343,12 +1370,12 @@ impl Database {
              LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
              LEFT JOIN ticket_dependencies td2 ON td2.ticket_id=t.id AND td2.branch=t.branch
              WHERE t.is_milestone = 0
-               AND t.status IN ('draft','todo','in-progress','blocked')
+               AND t.status NOT IN ({term_list})
                AND NOT EXISTS (
                  SELECT 1 FROM ticket_dependencies td
                  JOIN tickets dep ON (dep.id = td.depends_on_id OR dep.slug = td.depends_on_id) AND dep.branch = t.branch
                  WHERE td.ticket_id = t.id AND td.branch = t.branch
-                   AND dep.status != 'done'
+                   AND dep.status NOT IN ({term_list})
                )",
         );
 
@@ -1381,14 +1408,22 @@ impl Database {
     }
 
     /// Return tickets that are blocked: either in 'blocked' status, or have at
-    /// least one dependency that is not done. Excludes milestones.
+    /// least one dependency that is not terminal (per config). Excludes milestones.
     pub fn query_blocked(
         &self,
         milestone_id: Option<&str>,
         field_filters: &[FieldFilter],
         sort_by: Option<&SortSpec>,
+        config: &crate::Config,
     ) -> Result<Vec<Ticket>> {
-        let mut sql = String::from(
+        let terminals = config.terminal_statuses();
+        let term_list = if terminals.is_empty() {
+            "''".to_string()
+        } else {
+            format!("'{}'", terminals.join("','"))
+        };
+
+        let mut sql = format!(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
@@ -1401,15 +1436,15 @@ impl Database {
              LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
              LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
              WHERE t.is_milestone = 0
-               AND t.status NOT IN ('done', 'archived')
+               AND t.status NOT IN ({term_list})
                AND (
                  t.status = 'blocked'
                  OR EXISTS (
                    SELECT 1 FROM ticket_dependencies td2
                    JOIN tickets dep ON (dep.id = td2.depends_on_id OR dep.slug = td2.depends_on_id) AND dep.branch = t.branch
                    WHERE td2.ticket_id = t.id AND td2.branch = t.branch
-                     AND dep.status != 'done'
-                 )
+                     AND dep.status NOT IN ({term_list})
+                   )
                )",
         );
 
@@ -1956,11 +1991,19 @@ mod tests {
         t.ticket_type = Some("task".to_string());
         db.upsert_ticket(&t).unwrap();
 
-        let unblocked = db.query_unblocked(None, &[], None).unwrap();
+        let cfg: crate::Config = toml::from_str(
+            r#"[statuses]
+list = ["todo", "done", "archived"]
+default = "todo"
+"#,
+        )
+        .unwrap();
+
+        let unblocked = db.query_unblocked(None, &[], None, &cfg).unwrap();
         assert_eq!(unblocked.len(), 1);
         assert_eq!(unblocked[0].ticket_type.as_deref(), Some("task"));
 
-        let blocked = db.query_blocked(None, &[], None).unwrap();
+        let blocked = db.query_blocked(None, &[], None, &cfg).unwrap();
         assert!(blocked.is_empty());
     }
 }

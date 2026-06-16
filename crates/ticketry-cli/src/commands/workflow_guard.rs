@@ -343,6 +343,7 @@ mod tests {
             statuses: ticketry_core::config::StatusConfig {
                 list: vec!["todo".to_string(), "done".to_string()],
                 default: "todo".to_string(),
+                terminal: vec![],
             },
             ticket: Default::default(),
             ticket_types: vec![TicketTypeConfig {

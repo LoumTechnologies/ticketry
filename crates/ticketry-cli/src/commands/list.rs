@@ -224,13 +224,17 @@ fn run_next(
     sort: Option<String>,
     columns: Vec<String>,
 ) -> Result<()> {
-    let (repo_root, _, db, branch) = super::open_db()?;
+    let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
 
-    let mut tickets =
-        db.query_unblocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let mut tickets = db.query_unblocked(
+        milestone_id.as_deref(),
+        &field_filters,
+        sort_by.as_ref(),
+        &config,
+    )?;
     dedup_by_branch(&mut tickets, &branch);
     let slug_display = db.get_slug_display(&branch)?;
 
@@ -294,13 +298,17 @@ fn run_blocked(
     sort: Option<String>,
     columns: Vec<String>,
 ) -> Result<()> {
-    let (repo_root, _, db, branch) = super::open_db()?;
+    let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
 
-    let mut tickets =
-        db.query_blocked(milestone_id.as_deref(), &field_filters, sort_by.as_ref())?;
+    let mut tickets = db.query_blocked(
+        milestone_id.as_deref(),
+        &field_filters,
+        sort_by.as_ref(),
+        &config,
+    )?;
     dedup_by_branch(&mut tickets, &branch);
     let slug_display = db.get_slug_display(&branch)?;
 

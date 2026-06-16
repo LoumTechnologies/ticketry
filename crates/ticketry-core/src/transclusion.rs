@@ -92,15 +92,12 @@ fn resolve_file(
 }
 
 fn extract_includable_body(path: &Path, raw: &str) -> String {
-    let is_ticket_file = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .is_some_and(|n| {
-            n.ends_with(".task.md")
-                || n.ends_with(".milestone.md")
-                || n.ends_with(".doc.md")
-                || n.ends_with(".decision.md")
-        });
+    let is_ticket_file = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+        n.ends_with(".task.md")
+            || n.ends_with(".milestone.md")
+            || n.ends_with(".doc.md")
+            || n.ends_with(".decision.md")
+    });
 
     if is_ticket_file || raw.starts_with("---\n") {
         match split_frontmatter(raw) {
@@ -140,7 +137,10 @@ mod tests {
     #[test]
     fn standalone_include_line_is_recognized() {
         assert_eq!(parse_include_line("@AGENTS.md"), Some("AGENTS.md"));
-        assert_eq!(parse_include_line("  @docs/note.md  "), Some("docs/note.md"));
+        assert_eq!(
+            parse_include_line("  @docs/note.md  "),
+            Some("docs/note.md")
+        );
     }
 
     #[test]

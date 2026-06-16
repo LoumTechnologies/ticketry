@@ -316,6 +316,7 @@ pub struct AutomationEffect {
 /// Pass `depth = 0` for the initial call.  The function recurses internally up
 /// to [`CHAIN_DEPTH_LIMIT`].  Callers should not pass a non-zero depth; the
 /// parameter is threaded through internal recursion only.
+#[allow(clippy::too_many_arguments)]
 pub fn fire_automations(
     ticket_id: &str,
     ticket_fields: &TicketFields,
@@ -324,6 +325,7 @@ pub fn fire_automations(
     db: &Database,
     branch: &str,
     depth: u8,
+    config: &crate::Config,
 ) -> Result<Vec<AutomationEffect>> {
     // At or beyond the depth limit: return no effects and do not cascade
     // further.  This prevents unbounded recursion on legitimate cascades
@@ -352,7 +354,14 @@ pub fn fire_automations(
         }
 
         // Step 3: resolve the target ticket IDs.
-        let target_ids = resolve_targets(&automation.then, &automation.code, ticket_id, db, branch)?;
+        let target_ids = resolve_targets(
+            &automation.then,
+            &automation.code,
+            ticket_id,
+            db,
+            branch,
+            config,
+        )?;
 
         // Step 4: emit one effect per resolved target.
         for target_id in target_ids {
@@ -367,7 +376,7 @@ pub fn fire_automations(
     // Step 5: cascade — for each effect, synthesise the downstream event and
     // recurse at depth + 1.  The depth-limit guard at the top of the next
     // recursive call will stop further propagation once the limit is reached.
-    let cascades = collect_cascades(&effects, automations, db, branch, depth)?;
+    let cascades = collect_cascades(&effects, automations, db, branch, depth, config)?;
     effects.extend(cascades);
 
     Ok(effects)
@@ -463,10 +472,11 @@ fn resolve_targets(
     ticket_id: &str,
     db: &Database,
     branch: &str,
+    config: &crate::Config,
 ) -> Result<Vec<String>> {
     match automation_code {
-        "auto-close-parent" => return db.parents_to_auto_close(branch, ticket_id),
-        "auto-close-milestone" => return db.milestones_to_auto_close(branch, ticket_id),
+        "auto-close-parent" => return db.parents_to_auto_close(branch, ticket_id, config),
+        "auto-close-milestone" => return db.milestones_to_auto_close(branch, ticket_id, config),
         _ => {}
     }
 
@@ -523,6 +533,7 @@ fn collect_cascades(
     db: &Database,
     branch: &str,
     depth: u8,
+    config: &crate::Config,
 ) -> Result<Vec<AutomationEffect>> {
     let mut cascades: Vec<AutomationEffect> = Vec::new();
     for effect in effects {
@@ -545,6 +556,7 @@ fn collect_cascades(
                 db,
                 branch,
                 depth + 1,
+                config,
             )?;
             cascades.extend(sub_effects);
         }
@@ -623,11 +635,21 @@ pub fn run_automations_after_mutation(
     automations: &[Automation],
     db: &Database,
     branch: &str,
+    config: &crate::Config,
 ) -> Result<Vec<AutomationEffect>> {
     if automations.is_empty() {
         return Ok(Vec::new());
     }
-    let effects = fire_automations(ticket_id, ticket_fields, event, automations, db, branch, 0)?;
+    let effects = fire_automations(
+        ticket_id,
+        ticket_fields,
+        event,
+        automations,
+        db,
+        branch,
+        0,
+        config,
+    )?;
     Ok(apply_automation_effects(&effects, db, branch))
 }
 
@@ -1075,6 +1097,17 @@ mod tests {
         t
     }
 
+    fn test_config() -> crate::Config {
+        toml::from_str(
+            r#"[statuses]
+list = ["draft", "todo", "in-progress", "done", "blocked", "archived", "cancelled"]
+default = "todo"
+terminal = ["done", "archived", "cancelled"]
+"#,
+        )
+        .expect("test config parses")
+    }
+
     // ── trigger_matches ───────────────────────────────────────────────────────
 
     #[test]
@@ -1218,6 +1251,7 @@ mod tests {
             &db,
             branch,
             0,
+            &test_config(),
         )
         .unwrap();
         assert_eq!(out.len(), 1, "condition holds → effect emitted");
@@ -1233,6 +1267,7 @@ mod tests {
             &db,
             branch,
             0,
+            &test_config(),
         )
         .unwrap();
         assert!(out2.is_empty(), "condition fails → no effect");
@@ -1274,8 +1309,17 @@ mod tests {
         };
         let fields = fields_of(&[("status", json!("done"))]);
 
-        let out =
-            fire_automations(child_id, &fields, &event, &[automation], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            child_id,
+            &fields,
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
         // Depth-1 cascade: closing the parent triggers the same automation on
         // the parent's parent (which doesn't exist), so no further effects.
         // The direct effect targets the parent.
@@ -1316,8 +1360,17 @@ mod tests {
         };
         let fields = fields_of(&[]);
 
-        let out =
-            fire_automations(ticket_id, &fields, &event, &[automation], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            ticket_id,
+            &fields,
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
         assert!(out.is_empty(), "no parent → no effects");
     }
 
@@ -1362,8 +1415,17 @@ mod tests {
         };
         let fields = fields_of(&[]);
 
-        let out =
-            fire_automations(blocker_id, &fields, &event, &[automation], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            blocker_id,
+            &fields,
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
 
         // Direct effects: both dependents get set_status=todo.
         let direct: Vec<&AutomationEffect> = out
@@ -1415,8 +1477,17 @@ mod tests {
         };
         let fields = fields_of(&[]);
 
-        let out =
-            fire_automations(member_id, &fields, &event, &[automation], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            member_id,
+            &fields,
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
 
         let direct: Vec<&AutomationEffect> = out
             .iter()
@@ -1473,8 +1544,17 @@ mod tests {
         };
         let fields = fields_of(&[]);
 
-        let out =
-            fire_automations(&ids[4], &fields, &event, &[automation], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            &ids[4],
+            &fields,
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
 
         // Collect all targeted IDs.
         let targeted: Vec<&str> = out.iter().map(|e| e.target_id.as_str()).collect();
@@ -1537,8 +1617,17 @@ mod tests {
         };
         let fields = fields_of(&[("status", json!("done"))]);
 
-        let out =
-            fire_automations(child1_id, &fields, &event, &[automation], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            child1_id,
+            &fields,
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
         assert!(
             out.is_empty(),
             "parent must not close until all siblings are done; got {:?}",
@@ -1581,6 +1670,7 @@ mod tests {
             &db,
             branch,
             0,
+            &test_config(),
         )
         .unwrap();
         assert!(out.is_empty(), "disabled automation must not fire");
@@ -1598,8 +1688,17 @@ mod tests {
         let event = AutomationEvent::StatusBecame {
             new_status: "done".to_string(),
         };
-        let out =
-            fire_automations(ticket_id, &fields_of(&[]), &event, &[], &db, branch, 0).unwrap();
+        let out = fire_automations(
+            ticket_id,
+            &fields_of(&[]),
+            &event,
+            &[],
+            &db,
+            branch,
+            0,
+            &test_config(),
+        )
+        .unwrap();
         assert!(out.is_empty());
     }
 }

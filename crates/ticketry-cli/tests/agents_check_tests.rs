@@ -62,7 +62,10 @@ fn agents_check_warns_on_stale_section() {
     let out = ticketry(&repo, &["agents", "--check"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
 
-    assert!(out.status.success(), "check must not block commits, stderr={stderr}");
+    assert!(
+        out.status.success(),
+        "check must not block commits, stderr={stderr}"
+    );
     assert!(stderr.contains("WARNING: AGENTS.md has a stale ticketry agents section."));
     assert!(stderr.contains("ticketry agents --output AGENTS.md"));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
@@ -127,13 +130,15 @@ fn agents_output_preserves_surrounding_content() {
 
     let before = "# My custom intro\n\nKeep this paragraph.\n\n";
     let after = "\n\n## Unrelated section\n\nStill here.\n";
-    let stale = format!(
-        "{before}{SECTION_START}\n## Ticket Types\n\nold\n{SECTION_END}{after}"
-    );
+    let stale = format!("{before}{SECTION_START}\n## Ticket Types\n\nold\n{SECTION_END}{after}");
     fs::write(repo.join("AGENTS.md"), stale).unwrap();
 
     let out = ticketry(&repo, &["agents", "--output", "AGENTS.md"]);
-    assert!(out.status.success(), "stderr={}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let updated = fs::read_to_string(repo.join("AGENTS.md")).unwrap();
     assert!(updated.starts_with(before.trim_end()));

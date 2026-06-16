@@ -62,7 +62,11 @@ fn show_expands_standalone_include_in_ticket_body() {
     .unwrap();
 
     let out = ticketry(&repo, &["new", "Parent ticket"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 
     let ticket_path = repo.join("work/task-1.task.md");
     let mut content = fs::read_to_string(&ticket_path).unwrap();
@@ -72,7 +76,11 @@ fn show_expands_standalone_include_in_ticket_body() {
     ticketry(&repo, &["index"]);
 
     let show = ticketry(&repo, &["show", "task-1", "--plain"]);
-    assert!(show.status.success(), "{}", String::from_utf8_lossy(&show.stderr));
+    assert!(
+        show.status.success(),
+        "{}",
+        String::from_utf8_lossy(&show.stderr)
+    );
     let stdout = String::from_utf8_lossy(&show.stdout);
 
     assert!(stdout.contains("Shared acceptance text."));
@@ -107,7 +115,11 @@ fn show_expands_ticket_include_body_only() {
     ticketry(&repo, &["index"]);
 
     let show = ticketry(&repo, &["show", "task-2", "--plain"]);
-    assert!(show.status.success(), "{}", String::from_utf8_lossy(&show.stderr));
+    assert!(
+        show.status.success(),
+        "{}",
+        String::from_utf8_lossy(&show.stderr)
+    );
     let stdout = String::from_utf8_lossy(&show.stdout);
 
     assert!(stdout.contains("Source narrative."));

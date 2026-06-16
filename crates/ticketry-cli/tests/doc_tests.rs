@@ -111,7 +111,13 @@ fn doc_update_changes_title_and_body() {
 
     let update_body = ticketry(
         &dir,
-        &["doc", "update", "doc-1", "--body", "First paragraph.\nSecond line."],
+        &[
+            "doc",
+            "update",
+            "doc-1",
+            "--body",
+            "First paragraph.\nSecond line.",
+        ],
     );
     assert!(
         update_body.status.success(),

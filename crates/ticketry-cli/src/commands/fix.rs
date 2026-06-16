@@ -155,11 +155,7 @@ fn fix_staged_refs(repo_root: &Path, db: &ticketry_core::Database, branch: &str)
 ///
 /// Returns `true` when any `Error`-severity violation is found (caller should
 /// exit non-zero). `Warning` violations are printed but do not block.
-fn check_staged_workflow_rules(
-    repo_root: &Path,
-    config: &Config,
-    branch: &str,
-) -> Result<bool> {
+fn check_staged_workflow_rules(repo_root: &Path, config: &Config, branch: &str) -> Result<bool> {
     if config.workflow.rules.is_empty() {
         return Ok(false);
     }
@@ -220,7 +216,10 @@ fn check_staged_ticket_file(
     Ok(Some(blocked))
 }
 
-fn synthetic_before_ticket(staged: &ticketry_core::Ticket, default_status: &str) -> ticketry_core::Ticket {
+fn synthetic_before_ticket(
+    staged: &ticketry_core::Ticket,
+    default_status: &str,
+) -> ticketry_core::Ticket {
     let mut before = staged.clone();
     before.status = default_status.to_string();
     before.assignee = None;

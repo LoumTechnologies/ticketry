@@ -1129,7 +1129,11 @@ fn detail_lines(app: &App) -> Vec<Line<'_>> {
                 .add_modifier(Modifier::UNDERLINED)
                 .add_modifier(Modifier::BOLD),
         )]));
-        lines.extend(description_lines(&t.description, &app.repo_root, &app.theme));
+        lines.extend(description_lines(
+            &t.description,
+            &app.repo_root,
+            &app.theme,
+        ));
     }
 
     // ── Status message ──────────────────────────────────────────────
@@ -1487,7 +1491,10 @@ This has **bold** and *italic* and `code` inline.
             .join("\n");
 
         assert!(rendered.contains("See below"));
-        assert!(rendered.contains("bold"), "expected included content: {rendered}");
+        assert!(
+            rendered.contains("bold"),
+            "expected included content: {rendered}"
+        );
         assert!(!rendered.contains("@snippet.md"));
     }
 
