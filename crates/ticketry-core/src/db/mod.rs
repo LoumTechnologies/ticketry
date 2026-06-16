@@ -591,4 +591,40 @@ default = "todo"
         let blocked = db.query_blocked(None, &[], None, &cfg).unwrap();
         assert!(blocked.is_empty());
     }
+
+    #[test]
+    fn query_tickets_filters_by_status_and_branch() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut done = mk_ticket("task-done", branch);
+        done.status = "done".to_string();
+        db.upsert_ticket(&done).unwrap();
+
+        let mut todo = mk_ticket("task-todo", branch);
+        todo.status = "todo".to_string();
+        db.upsert_ticket(&todo).unwrap();
+
+        let mut other = mk_ticket("task-other", "feature");
+        other.status = "todo".to_string();
+        db.upsert_ticket(&other).unwrap();
+
+        let filter = TicketFilter {
+            branch: Some(branch.to_string()),
+            status: Some("done".to_string()),
+            ..Default::default()
+        };
+        let results = db.query_tickets(&filter).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].id, "task-done");
+
+        let all_main = db
+            .query_tickets(&TicketFilter {
+                branch: Some(branch.to_string()),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(all_main.len(), 2);
+    }
 }

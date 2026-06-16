@@ -587,3 +587,121 @@ fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) 
         .unwrap_or_else(|| t.branch.clone());
     label
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{BTreeMap, HashMap, HashSet};
+    use ticketry_core::db::SlugDisplay;
+    use ticketry_core::Ticket;
+
+    fn mk_ticket(id: &str, slug: &str, branch: &str, status: &str) -> Ticket {
+        Ticket {
+            id: id.to_string(),
+            slug: slug.to_string(),
+            status: status.to_string(),
+            parent_id: None,
+            is_milestone: false,
+            title: "Test ticket".to_string(),
+            assignee: None,
+            labels: vec![],
+            milestones: vec![],
+            relations: BTreeMap::new(),
+            depends_on: vec![],
+            priority: None,
+            acceptance_criteria: vec![],
+            plan: None,
+            notes: vec![],
+            final_summary: None,
+            references: vec![],
+            ticket_type: Some("task".to_string()),
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+            extra: HashMap::new(),
+            path: std::path::PathBuf::from(format!("/tmp/{slug}.task.md")),
+            branch: branch.to_string(),
+            description: String::new(),
+        }
+    }
+
+    fn slug_display(map: &[(&str, &str)]) -> SlugDisplay {
+        SlugDisplay {
+            map: map
+                .iter()
+                .map(|(id, slug)| (id.to_string(), slug.to_string()))
+                .collect(),
+            collisions: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn id_cell_milestone_and_child_prefixes() {
+        let mut t = mk_ticket("uuid-1", "task-1", "main", "todo");
+        assert_eq!(id_cell(&t), "task-1");
+
+        t.is_milestone = true;
+        assert_eq!(id_cell(&t), "◆ task-1");
+
+        t.is_milestone = false;
+        t.parent_id = Some("parent".to_string());
+        assert_eq!(id_cell(&t), "  └ task-1");
+    }
+
+    #[test]
+    fn column_header_maps_known_columns() {
+        assert_eq!(column_header("slug"), "SLUG");
+        assert_eq!(column_header("blocked-by"), "BLOCKED BY");
+        assert_eq!(column_header("preferred-model"), "PREFERRED MODEL");
+    }
+
+    #[test]
+    fn max_column_width_limits_long_columns() {
+        assert_eq!(max_column_width("title"), Some(56));
+        assert_eq!(max_column_width("slug"), None);
+    }
+
+    #[test]
+    fn resolve_cell_custom_extra_field() {
+        let mut t = mk_ticket("uuid-1", "task-1", "main", "todo");
+        t.extra.insert(
+            "preferred-model".to_string(),
+            serde_yaml::Value::String("opus".to_string()),
+        );
+        let sd = slug_display(&[("uuid-1", "task-1")]);
+        let cell = resolve_cell(&t, "preferred-model", &sd, std::path::Path::new("/tmp"), "main");
+        assert_eq!(cell.content(), "opus");
+    }
+
+    #[test]
+    fn resolve_cell_waiting_on_blocked_status_without_deps() {
+        let mut t = mk_ticket("uuid-1", "task-1", "main", "blocked");
+        let sd = slug_display(&[("uuid-1", "task-1")]);
+        let cell = resolve_cell(&t, "waiting-on", &sd, std::path::Path::new("/tmp"), "main");
+        assert!(cell.content().contains("explicitly blocked"));
+
+        t.status = "todo".to_string();
+        let cell = resolve_cell(&t, "waiting-on", &sd, std::path::Path::new("/tmp"), "main");
+        assert_eq!(cell.content(), "-");
+    }
+
+    #[test]
+    fn resolve_cell_blocked_by_resolves_slug() {
+        let mut t = mk_ticket("uuid-1", "task-1", "main", "todo");
+        t.depends_on = vec!["uuid-blocker".to_string()];
+        let sd = slug_display(&[("uuid-blocker", "task-blocker")]);
+        let cell = resolve_cell(&t, "blocked-by", &sd, std::path::Path::new("/tmp"), "main");
+        assert!(cell.content().contains("task-blocker"));
+    }
+
+    #[test]
+    fn dedup_by_branch_keeps_current_branch_copy() {
+        let mut tickets = vec![
+            mk_ticket("uuid-1", "task-1", "feature", "todo"),
+            mk_ticket("uuid-1", "task-1", "main", "done"),
+        ];
+        dedup_by_branch(&mut tickets, "main");
+        assert_eq!(tickets.len(), 1);
+        assert_eq!(tickets[0].branch, "main");
+        assert_eq!(tickets[0].status, "done");
+    }
+}

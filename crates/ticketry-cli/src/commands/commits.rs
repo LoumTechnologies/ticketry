@@ -28,6 +28,26 @@ pub struct CommitsArgs {
     pub plain: bool,
 }
 
+/// Strip git's trailing spaces from the graph, then right-pad to `width`.
+/// This normalises merge-commit spacing so all `*` and `|` markers land
+/// at the same columns regardless of git's per-commit padding decisions.
+fn pad_graph(raw: &str, width: usize) -> String {
+    let trimmed = raw.trim_end();
+    format!("{:width$}", trimmed, width = width)
+}
+
+/// Unmerged commits that git drew on the mainline (a bare `*` at column 0)
+/// are visually pulled onto a side lane: prepend a master-line pipe so the
+/// marker aligns with the branch's other `| *` commits instead of sitting
+/// flush-left like a merged mainline commit.
+fn side_lane(graph: &str, merged: bool) -> String {
+    if !merged && graph.starts_with('*') {
+        format!("| {graph}")
+    } else {
+        graph.to_string()
+    }
+}
+
 pub fn run(args: CommitsArgs) -> Result<()> {
     let (repo_root, _, db, current_branch) = super::open_db()?;
     let branch = args.branch.unwrap_or(current_branch);
@@ -207,26 +227,6 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         })
         .max()
         .unwrap_or(0);
-
-    /// Strip git's trailing spaces from the graph, then right-pad to `width`.
-    /// This normalises merge-commit spacing so all `*` and `|` markers land
-    /// at the same columns regardless of git's per-commit padding decisions.
-    fn pad_graph(raw: &str, width: usize) -> String {
-        let trimmed = raw.trim_end();
-        format!("{:width$}", trimmed, width = width)
-    }
-
-    /// Unmerged commits that git drew on the mainline (a bare `*` at column 0)
-    /// are visually pulled onto a side lane: prepend a master-line pipe so the
-    /// marker aligns with the branch's other `| *` commits instead of sitting
-    /// flush-left like a merged mainline commit.
-    fn side_lane(graph: &str, merged: bool) -> String {
-        if !merged && graph.starts_with('*') {
-            format!("| {graph}")
-        } else {
-            graph.to_string()
-        }
-    }
 
     // Per-branch count of ticket-matched commits not yet merged to the
     // mainline. Computed up-front so the in-graph branch labels and the
@@ -519,4 +519,91 @@ fn slugs_not_visible_in_subject(
     needed.sort();
     needed.dedup();
     needed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pad_graph_trims_trailing_spaces_and_pads() {
+        assert_eq!(pad_graph("*   ", 5), "*    ");
+        assert_eq!(pad_graph("| *", 6), "| *   ");
+    }
+
+    #[test]
+    fn side_lane_prepends_pipe_for_unmerged_mainline_star() {
+        assert_eq!(side_lane("* abc", false), "| * abc");
+        assert_eq!(side_lane("| * abc", false), "| * abc");
+        assert_eq!(side_lane("* abc", true), "* abc");
+    }
+
+    #[test]
+    fn branch_refs_skips_mainline_remote_and_tags() {
+        let refs = "HEAD -> main, feature-x, origin/feature-x, tag: v1.0";
+        assert_eq!(branch_refs(refs, "main"), vec!["feature-x"]);
+    }
+
+    #[test]
+    fn branch_refs_empty_when_only_mainline() {
+        assert!(branch_refs("HEAD -> main", "main").is_empty());
+    }
+
+    #[test]
+    fn highlight_slugs_preserves_case_and_keeps_slug_text() {
+        let pairs = vec![
+            ("task-42".to_string(), "uuid-42".to_string()),
+            ("TASK-99".to_string(), "uuid-99".to_string()),
+        ];
+        let subject = "fix task-42 and TASK-99";
+        let out = highlight_slugs(subject, &pairs);
+        assert!(out.contains("task-42"));
+        assert!(out.contains("TASK-99"));
+        // Non-slug text is preserved verbatim.
+        assert!(out.contains("fix "));
+        assert!(out.contains(" and "));
+    }
+
+    #[test]
+    fn highlight_slugs_no_match_returns_original() {
+        let pairs = vec![("task-1".to_string(), "uuid-1".to_string())];
+        assert_eq!(highlight_slugs("unrelated subject", &pairs), "unrelated subject");
+    }
+
+    #[test]
+    fn slugs_not_visible_in_subject_detects_body_only_match() {
+        let pairs = vec![("task-42".to_string(), "uuid-42".to_string())];
+        let needed = slugs_not_visible_in_subject(
+            "generic commit message",
+            "refs task-42 in body",
+            &pairs,
+        );
+        assert_eq!(needed, vec!["task-42"]);
+    }
+
+    #[test]
+    fn slugs_not_visible_in_subject_skips_when_slug_in_subject() {
+        let pairs = vec![("task-42".to_string(), "uuid-42".to_string())];
+        let needed = slugs_not_visible_in_subject("task-42: fix bug", "", &pairs);
+        assert!(needed.is_empty());
+    }
+
+    #[test]
+    fn slugs_not_visible_in_subject_file_only_match_lists_all() {
+        let pairs = vec![
+            ("task-a".to_string(), "uuid-a".to_string()),
+            ("task-b".to_string(), "uuid-b".to_string()),
+        ];
+        let needed = slugs_not_visible_in_subject("unrelated", "no ticket refs", &pairs);
+        assert_eq!(needed, vec!["task-a", "task-b"]);
+    }
+
+    #[test]
+    fn colorize_graph_preserves_graph_characters() {
+        let out = colorize_graph("| *  ", true);
+        assert!(out.contains('|'));
+        assert!(out.contains('*'));
+        // Spaces between markers are preserved.
+        assert!(out.contains(' '));
+    }
 }

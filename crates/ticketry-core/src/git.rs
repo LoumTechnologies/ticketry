@@ -610,3 +610,87 @@ pub fn read_ticket_files_from_branch(
 
     Ok(files)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+    use tempfile::TempDir;
+
+    fn init_repo(dir: &Path) {
+        Command::new("git")
+            .args(["init", "-b", "main"])
+            .current_dir(dir)
+            .output()
+            .expect("git init");
+        Command::new("git")
+            .args(["config", "user.email", "test@example.com"])
+            .current_dir(dir)
+            .output()
+            .expect("git config email");
+        Command::new("git")
+            .args(["config", "user.name", "Test User"])
+            .current_dir(dir)
+            .output()
+            .expect("git config name");
+    }
+
+    fn commit(dir: &Path, message: &str) {
+        Command::new("git")
+            .args(["add", "-A"])
+            .current_dir(dir)
+            .output()
+            .expect("git add");
+        Command::new("git")
+            .args(["commit", "-m", message])
+            .current_dir(dir)
+            .output()
+            .expect("git commit");
+    }
+
+    #[test]
+    fn find_commits_by_terms_empty_returns_empty() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        commit(dir.path(), "initial");
+        let results = find_commits_by_terms(dir.path(), &[], None, None).unwrap();
+        assert!(results.is_empty());
+    }
+
+    #[test]
+    fn find_commits_by_terms_matches_slug_case_insensitive() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        std::fs::write(dir.path().join("work.txt"), "content\n").unwrap();
+        commit(dir.path(), "task-42: add feature");
+        commit(dir.path(), "unrelated change");
+
+        let terms = vec!["TASK-42".to_string()];
+        let results = find_commits_by_terms(dir.path(), &terms, None, None).unwrap();
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].matched_term, "TASK-42");
+        assert!(results[0].subject.contains("task-42"));
+    }
+
+    #[test]
+    fn find_commits_with_gaps_marks_message_and_file_matches() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        std::fs::create_dir_all(dir.path().join("work")).unwrap();
+        std::fs::write(dir.path().join("work/task-1.task.md"), "ticket\n").unwrap();
+        commit(dir.path(), "scaffold");
+        std::fs::write(dir.path().join("work/task-1.task.md"), "updated\n").unwrap();
+        commit(dir.path(), "task-1: update ticket file");
+        std::fs::write(dir.path().join("README.md"), "docs\n").unwrap();
+        commit(dir.path(), "docs only");
+
+        let terms = vec!["task-1".to_string()];
+        let paths = vec!["work/task-1.task.md".to_string()];
+        let results = find_commits_with_gaps(dir.path(), &terms, &paths, None).unwrap();
+        assert_eq!(results.len(), 3);
+        let matches: Vec<_> = results.iter().filter(|(_, m)| *m).collect();
+        assert_eq!(matches.len(), 2, "ticket commits should match, unrelated should not");
+        // Newest commit first — unrelated README change must not match.
+        assert_eq!(results[0].1, false, "subject: {}", results[0].0.subject);
+    }
+}

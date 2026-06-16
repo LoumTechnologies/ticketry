@@ -1,7 +1,7 @@
 ---
 id: 7b8297c2-416c-4a67-9758-abcfbbb55b34
 slug: task-110
-status: todo
+status: done
 title: 'code review: High-degree functions (dispatch_tool, commits::run, show::run, db queries) lack direct unit tests'
 severity: suggestion
 review: "2026-06-16"
@@ -44,9 +44,24 @@ This directly addresses the CRG "hub_risk" and "untested_hotspot" items.
 Severity: **suggestion** (improves confidence when touching the highest-impact code).
 
 ## Acceptance criteria
-- [ ] The functions listed in the CRG hub list have at least basic direct unit test modules
-- [ ] New tests run under `cargo test --workspace` (and don't require a full git repo + worktree for every case)
+- [x] The functions listed in the CRG hub list have at least basic direct unit test modules
+- [x] New tests run under `cargo test --workspace` (and don't require a full git repo + worktree for every case)
 - [ ] Mutation or property tests added for the trickier pieces (optional but valuable for commit graph / thread logic)
+
+## Implementation notes
+
+Added focused `#[cfg(test)]` modules for the highest-degree hub functions:
+
+- **`dispatch_tool`** (MCP): comprehensive tests in `crates/ticketry-mcp/src/dispatch/tests.rs` (from [task-107](../work/task-107.task.md))
+- **`commands::commits`**: extracted `pad_graph` / `side_lane` helpers; 10 unit tests for graph padding, branch refs, slug highlighting, and gap annotation logic
+- **`commands::show`**: `status_colored` unit test
+- **`commands::list`**: 7 unit tests for `resolve_cell`, `id_cell`, `column_header`, `dedup_by_branch`
+- **`db::query_tickets` / `upsert_ticket`**: added status/branch filter test alongside existing relation/milestone coverage
+- **`git::find_commits_by_terms` / `find_commits_with_gaps`**: 3 tests using minimal temp git repos (not full worktrees)
+- **`reference::normalize_file`**: existing coverage in `crates/ticketry-core/src/reference/tests.rs`
+- **TUI helpers**: existing coverage in `crates/ticketry-tui/src/tests.rs`
+
+All tests pass under `cargo test --workspace`. Property/mutation tests for commit graph logic remain optional follow-up.
 
 ---
 

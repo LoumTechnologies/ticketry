@@ -246,3 +246,16 @@ fn status_colored(status: &str) -> colored::ColoredString {
         _ => status.normal(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_colored_embeds_status_text() {
+        assert!(status_colored("done").to_string().contains("done"));
+        assert!(status_colored("in-progress").to_string().contains("in-progress"));
+        assert!(status_colored("blocked").to_string().contains("blocked"));
+        assert_eq!(status_colored("todo").to_string(), "todo");
+    }
+}
