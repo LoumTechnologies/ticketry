@@ -1850,11 +1850,14 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "http-body-util",
  "open",
  "serde",
  "serde_json",
+ "tempfile",
  "ticketry-core",
  "tokio",
+ "tower",
  "tracing",
 ]
 

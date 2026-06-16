@@ -230,6 +230,17 @@ ticketry board          # terminal kanban view
 ticketry ui             # full TUI + web UI at http://127.0.0.1:7890
 ```
 
+`ticketry ui` starts a terminal UI and automatically serves a browser kanban
+board at **http://127.0.0.1:7890**. The web UI shows one column per configured
+status, with ticket cards you can:
+
+- **Drag and drop** between columns to change status (calls the same API as the
+  detail-panel arrows)
+- **Click** a card to open its detail panel (description, acceptance criteria,
+  dependencies, and more)
+- **Filter** by id, title, status, assignee, or labels
+- **Create** new tickets or **Sync** to reindex from disk
+
 ## Milestones
 
 ```sh

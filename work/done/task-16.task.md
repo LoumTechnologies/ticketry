@@ -1,7 +1,7 @@
 ---
 id: 7951ed82-c8f2-48dc-9575-d0964e1a26ff
 slug: task-16
-status: todo
+status: done
 title: Build web browser UI with interactive kanban board
 relations:
   contains:

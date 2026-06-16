@@ -309,22 +309,8 @@ pub fn start_background() {
     });
 }
 
-async fn serve(addr: SocketAddr) -> Result<()> {
-    let cwd = std::env::current_dir()?;
-    let repo_root = git::find_repo_root(&cwd)?;
-    let main_root = git::find_main_repo_root(&repo_root)?;
-    let config = Config::load(&repo_root)?;
-    let db = Database::open(&main_root.join(".ticketry").join("index.db"))?;
-    let branch = git::current_branch(&repo_root)?;
-    let _ = reindex_branch(&db, &repo_root, &branch);
-
-    let state = Arc::new(AppState {
-        inner: Mutex::new(AppInner { db, config }),
-        repo_root,
-        branch,
-    });
-
-    let app = Router::new()
+fn build_router(state: SharedState) -> Router {
+    Router::new()
         .route("/", get(serve_index))
         .route("/api/config", get(get_config))
         .route("/api/tickets", get(list_tickets).post(create_ticket))
@@ -335,10 +321,42 @@ async fn serve(addr: SocketAddr) -> Result<()> {
         .route("/api/tickets/:id/status", patch(update_ticket_status))
         .route("/api/milestones", get(list_milestones))
         .route("/api/sync", post(sync_handler))
-        .with_state(state);
+        .with_state(state)
+}
+
+fn make_state(repo_root: PathBuf, branch: String, db: Database, config: Config) -> SharedState {
+    Arc::new(AppState {
+        inner: Mutex::new(AppInner { db, config }),
+        repo_root,
+        branch,
+    })
+}
+
+async fn serve(addr: SocketAddr) -> Result<()> {
+    let cwd = std::env::current_dir()?;
+    let repo_root = git::find_repo_root(&cwd)?;
+    let main_root = git::find_main_repo_root(&repo_root)?;
+    let config = Config::load(&repo_root)?;
+    let db = Database::open(&main_root.join(".ticketry").join("index.db"))?;
+    let branch = git::current_branch(&repo_root)?;
+    let _ = reindex_branch(&db, &repo_root, &branch);
+
+    let state = make_state(repo_root, branch, db, config);
+    let app = build_router(state);
 
     let listener = tokio::net::TcpListener::bind(addr).await?;
     axum::serve(listener, app).await?;
 
     Ok(())
+}
+
+/// Build the API router for integration tests.
+#[doc(hidden)]
+pub fn test_router(
+    repo_root: PathBuf,
+    branch: &str,
+    db: Database,
+    config: Config,
+) -> Router {
+    build_router(make_state(repo_root, branch.to_string(), db, config))
 }

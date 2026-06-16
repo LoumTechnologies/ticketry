@@ -185,6 +185,18 @@ header {
   border-radius: 6px;
 }
 
+.column-body.drag-over {
+  background: rgba(88, 166, 255, 0.06);
+  border-radius: 6px;
+  outline: 2px dashed var(--blue);
+  outline-offset: -2px;
+}
+
+.column-body.drag-over .col-empty {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
 /* ── Cards ─────────────────────────────────────────────────── */
 .card {
   background: var(--surface);
@@ -192,11 +204,18 @@ header {
   border-left: 3px solid transparent;
   border-radius: 6px;
   padding: 10px;
-  cursor: pointer;
-  transition: box-shadow 0.12s, transform 0.08s;
+  cursor: grab;
+  transition: box-shadow 0.12s, transform 0.08s, opacity 0.12s;
 }
 .card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.4); transform: translateY(-1px); }
 .card.selected { outline: 2px solid var(--blue); outline-offset: -2px; }
+.card.dragging {
+  opacity: 0.45;
+  cursor: grabbing;
+  transform: rotate(1.5deg);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.5);
+}
+.card:active { cursor: grabbing; }
 
 .card-top {
   display: flex;
@@ -516,6 +535,8 @@ const S = {
   selectedId: null,
   filter: '',
   refreshTimer: null,
+  dragId: null,
+  didDrag: false,
 };
 
 // ── Status color map ──────────────────────────────────────────
@@ -711,13 +732,13 @@ function renderColumn(status, tickets) {
     ? tickets.map(renderCard).join('')
     : '<div class="col-empty">No tickets</div>';
 
-  return `<div class="column">
+  return `<div class="column" data-status="${e(status)}">
   <div class="column-header">
     <div class="col-dot" style="background:${color}"></div>
     <span style="color:${color}">${label}</span>
     <span class="col-count">${tickets.length}</span>
   </div>
-  <div class="column-body">${body}</div>
+  <div class="column-body" data-status="${e(status)}">${body}</div>
 </div>`;
 }
 
@@ -741,7 +762,8 @@ function renderCard(t) {
   const chipsHtml = chips.length ? `<div class="card-chips">${chips.join('')}</div>` : '';
 
   return `<div class="card${sel}" style="border-left-color:${color}"
-  onclick="selectTicket(${JSON.stringify(t.id)})">
+  draggable="true" data-id="${e(t.id)}"
+  onclick="onCardClick(${JSON.stringify(t.id)})">
   <div class="card-top">
     <span class="card-id">${e(t.id)}${msIcon}</span>
   </div>
@@ -751,10 +773,74 @@ function renderCard(t) {
 </div>`;
 }
 
+function onCardClick(id) {
+  if (S.didDrag) { S.didDrag = false; return; }
+  selectTicket(id);
+}
+
 function selectTicket(id) {
   S.selectedId = id;
   renderBoard();
   renderDetail(S.tickets.find(t => t.id === id) || null);
+}
+
+// ── Drag-and-drop ─────────────────────────────────────────────
+function setupDragDrop() {
+  const board = document.getElementById('board');
+
+  board.addEventListener('dragstart', ev => {
+    const card = ev.target.closest('.card');
+    if (!card) return;
+    S.dragId = card.dataset.id;
+    S.didDrag = false;
+    card.classList.add('dragging');
+    ev.dataTransfer.effectAllowed = 'move';
+    ev.dataTransfer.setData('text/plain', card.dataset.id);
+  });
+
+  board.addEventListener('dragend', ev => {
+    const card = ev.target.closest('.card');
+    if (card) card.classList.remove('dragging');
+    board.querySelectorAll('.column-body.drag-over').forEach(el => el.classList.remove('drag-over'));
+    if (S.dragId) S.didDrag = true;
+    S.dragId = null;
+  });
+
+  board.addEventListener('dragover', ev => {
+    const body = ev.target.closest('.column-body');
+    if (!body || !S.dragId) return;
+    ev.preventDefault();
+    ev.dataTransfer.dropEffect = 'move';
+  });
+
+  board.addEventListener('dragenter', ev => {
+    const body = ev.target.closest('.column-body');
+    if (!body || !S.dragId) return;
+    ev.preventDefault();
+    body.classList.add('drag-over');
+  });
+
+  board.addEventListener('dragleave', ev => {
+    const body = ev.target.closest('.column-body');
+    if (!body) return;
+    const related = ev.relatedTarget;
+    if (!related || !body.contains(related)) {
+      body.classList.remove('drag-over');
+    }
+  });
+
+  board.addEventListener('drop', async ev => {
+    const body = ev.target.closest('.column-body');
+    if (!body || !S.dragId) return;
+    ev.preventDefault();
+    body.classList.remove('drag-over');
+    const newStatus = body.dataset.status;
+    const ticket = S.tickets.find(t => t.id === S.dragId);
+    if (ticket && ticket.status !== newStatus) {
+      await moveStatus(S.dragId, newStatus);
+    }
+    S.dragId = null;
+  });
 }
 
 // ── Rendering: detail ──────────────────────────────────────────
@@ -874,6 +960,7 @@ function startAutoRefresh() {
 }
 
 // ── Boot ──────────────────────────────────────────────────────
+setupDragDrop();
 loadAll().then(startAutoRefresh);
 </script>
 </body>
