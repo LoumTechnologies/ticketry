@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use std::fs;
-use ticketry_core::Config;
+use ticketry_core::{templates, Config};
 
 pub fn run() -> Result<()> {
     let cwd = std::env::current_dir()?;
@@ -51,6 +51,27 @@ default_location = "work"
 
     // Load config (guaranteed to exist at this point)
     let config = Config::load(&repo_root)?;
+
+    // Write default body templates for configured (or built-in) ticket types.
+    let template_types: Vec<String> = if config.ticket_types.is_empty() {
+        templates::BUILTIN_TEMPLATE_TYPES
+            .iter()
+            .map(|t| (*t).to_string())
+            .collect()
+    } else {
+        config.ticket_types.iter().map(|t| t.name.clone()).collect()
+    };
+    let created = templates::scaffold_body_templates(&repo_root, &template_types, |type_name| {
+        default_body_template(type_name)
+    })?;
+    if created.is_empty() {
+        println!("Body templates already present — skipping scaffold");
+    } else {
+        println!(
+            "Created {} body template(s) in .ticketry/templates/",
+            created.len()
+        );
+    }
 
     // Write AGENTS.md — append/update the ticketry section, never overwrite other content
     let agents_path = repo_root.join("AGENTS.md");
@@ -309,6 +330,15 @@ fn make_executable(_path: &std::path::Path) -> Result<()> {
     Ok(())
 }
 
+fn default_body_template(type_name: &str) -> Option<&'static str> {
+    match type_name {
+        "task" => Some(include_str!("../body_templates/task.md")),
+        "epic" => Some(include_str!("../body_templates/epic.md")),
+        "bug" => Some(include_str!("../body_templates/bug.md")),
+        _ => Some(include_str!("../body_templates/task.md")),
+    }
+}
+
 fn agents_md(config: &Config) -> String {
     let template = include_str!("../agents_template.md");
     template
@@ -321,30 +351,54 @@ fn agents_md(config: &Config) -> String {
 
 fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
     let gitignore = repo_root.join(".gitignore");
-    // Use the directory pattern — covers index.db and everything else under .ticketry/.
-    let entry = "/.ticketry/\n";
+    let entry = "/.ticketry/index.db";
 
     if gitignore.exists() {
         let existing = fs::read_to_string(&gitignore)?;
-        // Match the exact line rather than a substring to avoid false positives
-        // (e.g. a comment mentioning ".ticketry").
-        if existing
-            .lines()
-            .any(|l| l.trim() == "/.ticketry/" || l.trim() == ".ticketry/")
-        {
-            println!(".ticketry/ already gitignored — skipping");
+        if existing.lines().any(|l| l.trim() == entry) {
+            println!(".ticketry/index.db already gitignored — skipping");
             return Ok(());
         }
-        let mut content = existing;
-        if !content.ends_with('\n') {
-            content.push('\n');
-        }
+
+        // Replace a broad /.ticketry/ entry so templates under .ticketry/ stay committable.
+        let lines: Vec<&str> = existing.lines().collect();
+        let has_broad_entry = lines.iter().any(|l| {
+            let trimmed = l.trim();
+            trimmed == "/.ticketry/" || trimmed == ".ticketry/"
+        });
+
+        let mut content = if has_broad_entry {
+            let filtered: Vec<&str> = lines
+                .into_iter()
+                .filter(|l| {
+                    let trimmed = l.trim();
+                    trimmed != "/.ticketry/" && trimmed != ".ticketry/"
+                })
+                .collect();
+            let mut out = filtered.join("\n");
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out
+        } else {
+            let mut out = existing;
+            if !out.ends_with('\n') {
+                out.push('\n');
+            }
+            out
+        };
+
         content.push_str(entry);
+        content.push('\n');
         fs::write(&gitignore, content)?;
-        println!("Added .ticketry/ to .gitignore");
+        if has_broad_entry {
+            println!("Replaced broad .ticketry/ gitignore entry with .ticketry/index.db");
+        } else {
+            println!("Added .ticketry/index.db to .gitignore");
+        }
     } else {
-        fs::write(&gitignore, entry)?;
-        println!("Created .gitignore with .ticketry/");
+        fs::write(&gitignore, format!("{entry}\n"))?;
+        println!("Created .gitignore with .ticketry/index.db");
     }
     Ok(())
 }

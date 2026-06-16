@@ -2,6 +2,9 @@ use std::path::{Path, PathBuf};
 
 use chrono::Utc;
 
+/// Built-in ticket types that get default body templates when none are configured.
+pub const BUILTIN_TEMPLATE_TYPES: &[&str] = &["task", "epic", "bug"];
+
 /// Variables available for substitution in `.ticketry/templates/*.md` files.
 pub struct TemplateVars<'a> {
     pub title: &'a str,
@@ -39,6 +42,34 @@ pub fn substitute_template_vars(template: &str, vars: &TemplateVars<'_>) -> Stri
         .replace("{{slug}}", vars.slug)
         .replace("{{date}}", vars.date)
         .replace("{{assignee}}", vars.assignee)
+}
+
+/// Write missing body templates under `.ticketry/templates/`.
+///
+/// `content_for` returns the template body for a type name; types with no
+/// content are skipped. Existing files are never overwritten.
+pub fn scaffold_body_templates(
+    repo_root: &Path,
+    type_names: &[impl AsRef<str>],
+    content_for: impl Fn(&str) -> Option<&str>,
+) -> std::io::Result<Vec<PathBuf>> {
+    let templates_dir = repo_root.join(".ticketry").join("templates");
+    std::fs::create_dir_all(&templates_dir)?;
+
+    let mut created = Vec::new();
+    for type_name in type_names {
+        let type_name = type_name.as_ref();
+        let Some(content) = content_for(type_name) else {
+            continue;
+        };
+        let path = templates_dir.join(format!("{type_name}.md"));
+        if path.exists() {
+            continue;
+        }
+        std::fs::write(&path, content)?;
+        created.push(path);
+    }
+    Ok(created)
 }
 
 /// Resolve the initial ticket body from a template file, if present.
@@ -124,6 +155,44 @@ mod tests {
         ));
         std::fs::create_dir_all(&dir).unwrap();
         assert!(load_body_template(&dir, Some("epic")).is_none());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scaffold_body_templates_creates_missing_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-scaffold-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let created = scaffold_body_templates(&dir, &["task", "epic"], |t| match t {
+            "task" => Some("## Context\n"),
+            "epic" => Some("## Goals\n"),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(created.len(), 2);
+        assert!(dir.join(".ticketry/templates/task.md").is_file());
+        assert!(dir.join(".ticketry/templates/epic.md").is_file());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn scaffold_body_templates_skips_existing_files() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-scaffold-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let templates = dir.join(".ticketry/templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(templates.join("task.md"), "custom\n").unwrap();
+
+        let created = scaffold_body_templates(&dir, &["task", "bug"], |_| Some("## New\n")).unwrap();
+        assert_eq!(created.len(), 1);
+        assert_eq!(
+            std::fs::read_to_string(templates.join("task.md")).unwrap(),
+            "custom\n"
+        );
+        assert!(templates.join("bug.md").is_file());
         std::fs::remove_dir_all(&dir).ok();
     }
 
