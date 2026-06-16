@@ -110,22 +110,79 @@ pub fn run(mut args: ListArgs) -> Result<()> {
         args.command = None;
     }
 
+    let parent_milestone = args.milestone.clone();
+    let parent_filter = args.filter.clone();
+    let parent_sort = args.sort.clone();
+    let parent_columns = args.columns.clone();
+
     match args.command {
         Some(ListCommand::Next {
             milestone,
             filter,
             sort,
             columns,
-        }) => run_next(milestone, filter, sort, columns),
+        }) => {
+            let (milestone, filter, sort, columns) = inherit_subcommand_args(
+                parent_milestone,
+                parent_filter,
+                parent_sort,
+                parent_columns,
+                milestone,
+                filter,
+                sort,
+                columns,
+            );
+            run_next(milestone, filter, sort, columns)
+        }
         Some(ListCommand::Blocked {
             milestone,
             filter,
             sort,
             columns,
-        }) => run_blocked(milestone, filter, sort, columns),
+        }) => {
+            let (milestone, filter, sort, columns) = inherit_subcommand_args(
+                parent_milestone,
+                parent_filter,
+                parent_sort,
+                parent_columns,
+                milestone,
+                filter,
+                sort,
+                columns,
+            );
+            run_blocked(milestone, filter, sort, columns)
+        }
         Some(ListCommand::Status(_)) => unreachable!(),
         None => run_list(args),
     }
+}
+
+/// Flags placed before `next`/`blocked` parse on ListArgs; inherit them when the
+/// subcommand did not receive its own value (e.g. `ticketry list -c path,slug next`).
+fn inherit_subcommand_args(
+    parent_milestone: Option<String>,
+    parent_filter: Vec<String>,
+    parent_sort: Option<String>,
+    parent_columns: Vec<String>,
+    milestone: Option<String>,
+    filter: Vec<String>,
+    sort: Option<String>,
+    columns: Vec<String>,
+) -> (Option<String>, Vec<String>, Option<String>, Vec<String>) {
+    (
+        milestone.or(parent_milestone),
+        if filter.is_empty() {
+            parent_filter
+        } else {
+            filter
+        },
+        sort.or(parent_sort),
+        if columns.is_empty() {
+            parent_columns
+        } else {
+            columns
+        },
+    )
 }
 
 // ── Regular list ─────────────────────────────────────────────────────────────
@@ -411,7 +468,7 @@ fn max_column_width(col: &str) -> Option<u16> {
     match col {
         "title" => Some(56),
         "path" => Some(48),
-        "blocked-by" | "waiting-on" => Some(32),
+        "blocked-by" | "blocked_by" | "waiting-on" => Some(32),
         "branch" => Some(28),
         _ => None,
     }
@@ -426,7 +483,7 @@ fn column_header(col: &str) -> String {
         "assignee" => "ASSIGNEE".to_string(),
         "priority" => "PRIORITY".to_string(),
         "branch" => "BRANCH".to_string(),
-        "blocked-by" => "BLOCKED BY".to_string(),
+        "blocked-by" | "blocked_by" => "BLOCKED BY".to_string(),
         "waiting-on" => "WAITING ON".to_string(),
         "path" => "PATH".to_string(),
         _ => col.replace('-', " ").to_uppercase(),
@@ -460,7 +517,7 @@ fn resolve_cell(
                 Cell::new(format!("{} ⬡", info)).fg(Color::Yellow)
             }
         }
-        "blocked-by" => {
+        "blocked-by" | "blocked_by" => {
             if t.depends_on.is_empty() {
                 Cell::new("-")
             } else {
@@ -710,6 +767,41 @@ mod tests {
         let sd = slug_display(&[("uuid-blocker", "task-blocker")]);
         let cell = resolve_cell(&t, "blocked-by", &sd, std::path::Path::new("/tmp"), "main");
         assert!(cell.content().contains("task-blocker"));
+    }
+
+    #[test]
+    fn inherit_subcommand_args_uses_parent_columns() {
+        let (_, filter, sort, columns) = inherit_subcommand_args(
+            None,
+            vec!["effort<=3".to_string()],
+            Some("priority".to_string()),
+            vec!["path".to_string(), "slug".to_string()],
+            None,
+            vec![],
+            None,
+            vec![],
+        );
+        assert_eq!(columns, vec!["path", "slug"]);
+        assert_eq!(filter, vec!["effort<=3"]);
+        assert_eq!(sort.as_deref(), Some("priority"));
+    }
+
+    #[test]
+    fn inherit_subcommand_args_prefers_subcommand_values() {
+        let (milestone, filter, sort, columns) = inherit_subcommand_args(
+            Some("m1".to_string()),
+            vec!["effort<=3".to_string()],
+            Some("priority".to_string()),
+            vec!["path".to_string()],
+            None,
+            vec!["status=todo".to_string()],
+            Some("title".to_string()),
+            vec!["slug".to_string()],
+        );
+        assert_eq!(columns, vec!["slug"]);
+        assert_eq!(filter, vec!["status=todo"]);
+        assert_eq!(sort.as_deref(), Some("title"));
+        assert_eq!(milestone.as_deref(), Some("m1"));
     }
 
     #[test]
