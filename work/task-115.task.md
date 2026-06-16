@@ -1,7 +1,7 @@
 ---
 id: c0c1481d-9cfc-4641-8458-0d2bc7d15da0
 slug: task-115
-status: todo
+status: done
 title: Add repo-relative path to ticketry show --plain
 depends_on:
 - b4e9a60e-b0ac-40b3-a947-2994541e90c5

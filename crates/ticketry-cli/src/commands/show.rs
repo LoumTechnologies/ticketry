@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
-use ticketry_core::{resolve_transclusions, TicketFilter};
+use ticketry_core::{relative, resolve_transclusions, TicketFilter};
 
 #[derive(Args)]
 pub struct ShowArgs {
@@ -74,6 +74,7 @@ pub fn run(args: ShowArgs) -> Result<()> {
             "updated_at: {}",
             ticket.updated_at.format("%Y-%m-%dT%H:%M:%SZ")
         );
+        println!("path: {}", relative(&repo_root, &ticket.path));
         println!("file: {}", ticket.path.display());
 
         if !ticket.acceptance_criteria.is_empty() {
