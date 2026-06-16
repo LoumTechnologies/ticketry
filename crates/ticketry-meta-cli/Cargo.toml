@@ -1,0 +1,24 @@
+[package]
+name = "ticketry-meta-cli"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "CLI helper that prints ticket column metadata as JSON for file-manager integrations"
+license = "MIT"
+
+[lib]
+name = "ticketry_meta_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "ticketry-meta-cli"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ticketry-meta.workspace = true
+
+[dev-dependencies]
+tempfile = "3"

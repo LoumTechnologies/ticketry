@@ -1831,6 +1831,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ticketry-meta-cli"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "ticketry-meta",
+]
+
+[[package]]
 name = "ticketry-tui"
 version = "0.1.0"
 dependencies = [

@@ -4,3 +4,5 @@
 **/*.t
 .claude/
 /.ticketry/index.db
+__pycache__/
+*.pyc

@@ -4,6 +4,7 @@ members = [
     "crates/ticketry-cli",
     "crates/ticketry-mcp",
     "crates/ticketry-meta",
+    "crates/ticketry-meta-cli",
     "crates/ticketry-tui",
     "crates/ticketry-web",
 ]
