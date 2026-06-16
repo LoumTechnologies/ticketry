@@ -117,7 +117,7 @@ fn parent_auto_closes_when_all_children_done() {
     );
     let stdout = String::from_utf8_lossy(&first.stdout);
     assert!(
-        stdout.contains("↳ Parent task-1 auto-closed (all 2 children done)"),
+        stdout.contains("↳ task-1: done (auto: auto-close-parent)"),
         "expected parent auto-close message, got: {stdout}"
     );
 
@@ -148,7 +148,7 @@ fn parent_does_not_close_until_all_children_done() {
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        !stdout.contains("auto-closed"),
+        !stdout.contains("auto-close-parent"),
         "parent must not close after first child: {stdout}"
     );
 
@@ -192,7 +192,7 @@ fn milestone_auto_closes_when_all_contained_tickets_done() {
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        stdout.contains("↳ Milestone milestone-1 auto-closed (all tickets done)"),
+        stdout.contains("↳ milestone-1: done (auto: auto-close-milestone)"),
         "expected milestone auto-close message, got: {stdout}"
     );
 
@@ -225,7 +225,7 @@ then = { on = "parent", set_status = "done" }
     assert!(out.status.success());
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
-        !stdout.contains("auto-closed"),
+        !stdout.contains("auto-close-parent"),
         "disabled automation fired: {stdout}"
     );
 

@@ -436,6 +436,76 @@ fn delete_ticket_removes_ticket() {
 }
 
 #[test]
+fn set_status_returns_empty_automations_when_none_configured() {
+    let mut ts = TestServer::new();
+    let path = ts.server.repo_root.join("work/task-1.task.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let content = "---\nid: uuid-1\nslug: task-1\nstatus: todo\ntitle: T\ncreated_at: '2026-01-01T00:00:00Z'\nupdated_at: '2026-01-01T00:00:00Z'\n---\n\n";
+    std::fs::write(&path, content).unwrap();
+    ts.insert_ticket(mk_ticket("uuid-1", "task-1", &ts.branch, "todo", path));
+
+    let result = dispatch_tool(
+        &ts.server,
+        "set_status",
+        &json!({ "id": "uuid-1", "status": "done" }),
+        &ts.branch,
+    )
+    .expect("set status");
+
+    assert_eq!(result["status"], "done");
+    assert!(result["automations_applied"].as_array().unwrap().is_empty());
+}
+
+#[test]
+fn set_status_includes_automations_applied() {
+    use ticketry_core::config::{Action, Automation, Target, Trigger, WorkflowConfig};
+
+    let mut ts = TestServer::new();
+    ts.server.config.workflow = WorkflowConfig {
+        rules: vec![],
+        automations: vec![Automation {
+            code: "mark-done".to_string(),
+            enabled: true,
+            when: Trigger::StatusBecomes {
+                status_becomes: "done".to_string(),
+            },
+            condition: None,
+            then: Action::SetStatus {
+                on: Target::Current,
+                relation: None,
+                set_status: "archived".to_string(),
+            },
+        }],
+    };
+
+    let path = ts.server.repo_root.join("work/task-auto.task.md");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let content = "---\nid: uuid-auto\nslug: task-auto\nstatus: todo\ntitle: T\ncreated_at: '2026-01-01T00:00:00Z'\nupdated_at: '2026-01-01T00:00:00Z'\n---\n\n";
+    std::fs::write(&path, content).unwrap();
+    ts.insert_ticket(mk_ticket(
+        "uuid-auto",
+        "task-auto",
+        &ts.branch,
+        "todo",
+        path,
+    ));
+
+    let result = dispatch_tool(
+        &ts.server,
+        "set_status",
+        &json!({ "id": "uuid-auto", "status": "done" }),
+        &ts.branch,
+    )
+    .expect("set status");
+
+    let applied = result["automations_applied"].as_array().expect("applied array");
+    assert_eq!(applied.len(), 1);
+    assert_eq!(applied[0]["target"], "task-auto");
+    assert_eq!(applied[0]["action"], "archived");
+    assert_eq!(applied[0]["code"], "mark-done");
+}
+
+#[test]
 fn move_ticket_alias_sets_status() {
     let mut ts = TestServer::new();
     let path = ts.server.repo_root.join("work/task-move.task.md");

@@ -69,7 +69,9 @@ pub fn run(args: StatusArgs) -> Result<()> {
 
             // Fire for any status so that user-defined automations on custom
             // statuses (or non-done transitions) are respected (task-106).
-            super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
+            super::automations::fire_after_status_change(
+                &ticket.id, &config, &db, &branch, &repo_root,
+            );
         }
     }
 

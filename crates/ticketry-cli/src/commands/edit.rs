@@ -68,6 +68,17 @@ pub fn run(args: EditArgs) -> Result<()> {
             db.upsert_ticket(&updated)?;
             println!("Updated {}", args.id);
 
+            let changes = super::workflow_guard::collect_changes(&ticket, &updated);
+            super::automations::fire_after_changes(
+                &updated.id,
+                &ticket,
+                &changes,
+                &config,
+                &db,
+                &branch,
+                &repo_root,
+            );
+
             let cycle_ids = db.find_cycle_ids_and_affected(&branch)?;
             if cycle_ids.contains(&args.id) {
                 eprintln!(

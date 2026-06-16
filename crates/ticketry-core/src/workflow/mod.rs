@@ -61,8 +61,9 @@ mod automations;
 mod rules;
 
 pub use automations::{
-    apply_automation_effect, apply_automation_effects, fire_automations,
-    run_automations_after_mutation, AutomationEffect, AutomationEvent,
+    apply_automation_effect, apply_automation_effects, automations_applied_to_json,
+    fire_automations, format_action_display, run_automations_after_mutation, AutomationEffect,
+    AutomationEvent,
 };
 pub use rules::{evaluate_rules, ProposedChange, RuleViolation, TicketFields};
 
@@ -72,6 +73,48 @@ pub use rules::{evaluate_rules, ProposedChange, RuleViolation, TicketFields};
 /// calling [`evaluate_rules`]. Only core scalar fields and the `extra` map
 /// are included; complex fields (labels, notes, etc.) are omitted because
 /// automation conditions only inspect scalar values.
+/// Map a post-mutation [`ProposedChange`] to the [`AutomationEvent`] that
+/// should trigger automation evaluation.
+pub fn event_from_proposed_change(
+    change: &ProposedChange,
+    before_fields: &TicketFields,
+) -> Option<AutomationEvent> {
+    match change {
+        ProposedChange::StatusTransition { to, .. } => Some(AutomationEvent::StatusBecame {
+            new_status: to.clone(),
+        }),
+        ProposedChange::FieldSet { name, value } => {
+            let was_present = before_fields
+                .get(name)
+                .map(|v| !v.is_null())
+                .unwrap_or(false);
+            if was_present {
+                json_value_to_toml(value).map(|new_value| AutomationEvent::FieldBecame {
+                    field: name.clone(),
+                    new_value,
+                })
+            } else {
+                Some(AutomationEvent::FieldBecamePresent {
+                    field: name.clone(),
+                })
+            }
+        }
+    }
+}
+
+fn json_value_to_toml(value: &JsonValue) -> Option<toml::Value> {
+    match value {
+        JsonValue::String(s) => Some(toml::Value::String(s.clone())),
+        JsonValue::Bool(b) => Some(toml::Value::Boolean(*b)),
+        JsonValue::Number(n) => n
+            .as_i64()
+            .map(toml::Value::Integer)
+            .or_else(|| n.as_f64().map(toml::Value::Float)),
+        JsonValue::Null => Some(toml::Value::String(String::new())),
+        _ => None,
+    }
+}
+
 pub fn ticket_to_fields(ticket: &crate::ticket::Ticket) -> TicketFields {
     let mut fields: TicketFields = BTreeMap::new();
 

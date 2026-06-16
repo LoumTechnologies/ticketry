@@ -1,7 +1,7 @@
 ---
 id: 5029e5eb-7750-4b79-9e2c-7eb816c225f9
 slug: task-87
-status: todo
+status: done
 title: Execute automations post-write in mutation commands; print applied actions
 assignee: Silas Brooks
 relations:

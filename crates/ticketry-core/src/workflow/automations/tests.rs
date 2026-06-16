@@ -536,6 +536,14 @@ fn chain_depth_limit_stops_at_three() {
         !targeted.contains(&ids[0].as_str()),
         "depth-4 target (ids[0]) should be suppressed by chain limit"
     );
+
+    let depth_by_target: std::collections::BTreeMap<&str, u8> = out
+        .iter()
+        .map(|e| (e.target_id.as_str(), e.depth))
+        .collect();
+    assert_eq!(depth_by_target.get(ids[3].as_str()), Some(&0));
+    assert_eq!(depth_by_target.get(ids[2].as_str()), Some(&1));
+    assert_eq!(depth_by_target.get(ids[1].as_str()), Some(&2));
 }
 
 #[test]
@@ -658,6 +666,37 @@ fn no_automations_returns_empty() {
     )
     .unwrap();
     assert!(out.is_empty());
+}
+
+#[test]
+fn automations_applied_json_uses_slug_action_and_code() {
+    let dir = TempDir::new().unwrap();
+    let db = open_temp_db(&dir);
+    let branch = "main";
+    let parent_id = "aaaaaaaa-0000-0000-0000-000000000070";
+    let child_id = "aaaaaaaa-0000-0000-0000-000000000071";
+
+    let parent = mk_ticket(parent_id, "task-parent", "todo", branch);
+    let child = mk_ticket_with_parent(child_id, "task-child", "done", parent_id, branch);
+    db.upsert_ticket(&parent).unwrap();
+    db.upsert_ticket(&child).unwrap();
+
+    let applied = vec![AutomationEffect {
+        target_id: parent_id.to_string(),
+        action: Action::SetStatus {
+            on: Target::Parent,
+            relation: None,
+            set_status: "done".to_string(),
+        },
+        automation_code: "auto-close-parent".to_string(),
+        depth: 0,
+    }];
+
+    let json = automations_applied_to_json(&applied, &db, branch);
+    assert_eq!(json.len(), 1);
+    assert_eq!(json[0]["target"], "task-parent");
+    assert_eq!(json[0]["action"], "done");
+    assert_eq!(json[0]["code"], "auto-close-parent");
 }
 
 fn fields_of(pairs: &[(&str, JsonValue)]) -> TicketFields {

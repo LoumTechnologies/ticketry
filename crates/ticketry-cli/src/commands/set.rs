@@ -53,12 +53,22 @@ pub fn run(args: SetArgs) -> Result<()> {
                 anyhow::bail!("Field schema violation(s) blocked the field set.");
             }
 
+            let before = ticket.clone();
             ticket.plan = Some(trimmed);
             ticket.updated_at = Utc::now();
             let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Plan updated for {}", args.id);
+            super::automations::fire_after_changes(
+                &ticket.id,
+                &before,
+                &[change],
+                &config,
+                &db,
+                &branch,
+                &repo_root,
+            );
         }
 
         SetCmd::Summary { text } => {
@@ -78,12 +88,22 @@ pub fn run(args: SetArgs) -> Result<()> {
                 anyhow::bail!("Field schema violation(s) blocked the field set.");
             }
 
+            let before = ticket.clone();
             ticket.final_summary = Some(trimmed);
             ticket.updated_at = Utc::now();
             let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Summary updated for {}", args.id);
+            super::automations::fire_after_changes(
+                &ticket.id,
+                &before,
+                &[change],
+                &config,
+                &db,
+                &branch,
+                &repo_root,
+            );
         }
     }
 

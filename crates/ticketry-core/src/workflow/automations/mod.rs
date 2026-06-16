@@ -1,4 +1,5 @@
 use crate::config::{Action, Automation, Condition, Target, Trigger};
+use serde_json::{json, Value as JsonValue};
 use crate::db::Database;
 use crate::error::Result;
 
@@ -55,6 +56,47 @@ pub struct AutomationEffect {
     pub action: Action,
     /// The `code` of the automation that produced this effect (for display).
     pub automation_code: String,
+    /// Cascade depth from the original mutation (0 = direct effect, 1+ = chained).
+    pub depth: u8,
+}
+
+/// Human-readable summary of an automation action for CLI output.
+pub fn format_action_display(action: &Action) -> String {
+    match action {
+        Action::SetStatus { set_status, .. } => set_status.clone(),
+        Action::SetField { set_field, value, .. } => {
+            format!("{set_field}={}", format_toml_value(value))
+        }
+    }
+}
+
+fn format_toml_value(value: &toml::Value) -> String {
+    match value {
+        toml::Value::String(s) => s.clone(),
+        toml::Value::Boolean(b) => b.to_string(),
+        toml::Value::Integer(i) => i.to_string(),
+        toml::Value::Float(f) => f.to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Build the `automations_applied` array for MCP mutation responses.
+pub fn automations_applied_to_json(
+    applied: &[AutomationEffect],
+    db: &Database,
+    branch: &str,
+) -> Vec<JsonValue> {
+    applied
+        .iter()
+        .filter_map(|effect| {
+            let target = db.get_ticket(&effect.target_id, branch).ok()?;
+            Some(json!({
+                "target": target.slug,
+                "action": format_action_display(&effect.action),
+                "code": effect.automation_code,
+            }))
+        })
+        .collect()
 }
 
 /// Resolve and return all automation effects triggered by `event` on `ticket_id`.
@@ -132,6 +174,7 @@ pub fn fire_automations(
                 target_id,
                 action: automation.then.clone(),
                 automation_code: automation.code.clone(),
+                depth,
             });
         }
     }

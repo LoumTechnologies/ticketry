@@ -14,6 +14,7 @@ pub struct MoveArgs {
 pub fn run(args: MoveArgs) -> Result<()> {
     eprintln!("⚠ `ticketry move` is deprecated, use `ticketry status` instead.");
     let (repo_root, config, db, branch) = super::open_db()?;
+    let repo = repo_root.clone();
 
     if !config.is_valid_status(&args.status) {
         bail!(
@@ -41,7 +42,7 @@ pub fn run(args: MoveArgs) -> Result<()> {
 
     // Fire for any status so that user-defined automations on custom
     // statuses (or non-done transitions) are respected (task-106).
-    super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
+    super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch, &repo);
 
     Ok(())
 }
