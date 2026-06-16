@@ -1419,4 +1419,123 @@ prefix = "bug"
             ))
         );
     }
+
+    // ── check_body_rules tests (task-99) ───────────────────────────────────────
+
+    fn write_config_with_body_rules(dir: &TempDir, severity: &str) {
+        let toml = format!(
+            r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[[ticket_types]]
+name = "task"
+prefix = "task"
+
+  [[ticket_types.body_rules]]
+  type = "required_heading"
+  heading = "Goals"
+  level = 2
+  severity = "{severity}"
+"#
+        );
+        std::fs::write(dir.path().join(".ticketry.toml"), toml).unwrap();
+    }
+
+    fn make_body_rule_ticket(id: &str, slug: &str, body: &str) -> Ticket {
+        let mut ticket = make_typed_ticket(id, slug, Some("task"), HashMap::new());
+        ticket.description = body.to_string();
+        ticket
+    }
+
+    #[test]
+    fn check_body_rules_surfaces_error_violation() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "error");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000020",
+            "task-20",
+            "## Background\n\nNo goals section.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "BODY_RULE_VIOLATION");
+        assert_eq!(issues[0].severity, Severity::Error);
+        assert!(!issues[0].fixable);
+        assert!(issues[0].detail.contains("task-20"));
+        assert!(issues[0].detail.contains("Goals"));
+    }
+
+    #[test]
+    fn check_body_rules_maps_warning_severity_alias() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "warning");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000021",
+            "task-21",
+            "## Background\n\nNo goals section.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn check_body_rules_ignores_headings_inside_fenced_code() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "error");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000022",
+            "task-22",
+            "```\n## Goals\n```\n\nNo real goals section.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(
+            issues.len(),
+            1,
+            "heading inside fenced code must not satisfy the rule"
+        );
+    }
+
+    #[test]
+    fn check_body_rules_no_issue_when_heading_present() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "error");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000023",
+            "task-23",
+            "## goals\n\nCase-insensitive match.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert!(issues.is_empty());
+    }
 }

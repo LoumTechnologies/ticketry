@@ -275,6 +275,7 @@ pub enum Severity {
     #[default]
     Error,
     /// Allow the transition but surface a warning.
+    #[serde(alias = "warning")]
     Warn,
 }
 
@@ -573,6 +574,40 @@ prefix = "task"
         assert!(task.relations.is_empty());
         assert_eq!(task.fields[0].field_type, FieldType::Integer);
         assert_eq!(task.fields[1].pattern.as_deref(), Some("^[A-Z]+-[0-9]+$"));
+    }
+
+    #[test]
+    fn body_rules_parse_warning_alias_and_default_error() {
+        let toml_src = with_types(
+            r#"
+[[ticket_types]]
+name = "task"
+prefix = "task"
+
+  [[ticket_types.body_rules]]
+  type = "required_heading"
+  heading = "Goals"
+  level = 2
+
+  [[ticket_types.body_rules]]
+  type = "required_heading"
+  heading = "Risks"
+  level = 3
+  severity = "warning"
+"#,
+        );
+
+        let cfg: Config = toml::from_str(&toml_src).expect("body rules should parse");
+        let rules = &cfg.ticket_types[0].body_rules;
+
+        assert_eq!(rules.len(), 2);
+        assert_eq!(rules[0].rule_type, BodyRuleType::RequiredHeading);
+        assert_eq!(rules[0].heading, "Goals");
+        assert_eq!(rules[0].level, 2);
+        assert_eq!(rules[0].severity, Severity::Error);
+        assert_eq!(rules[1].heading, "Risks");
+        assert_eq!(rules[1].level, 3);
+        assert_eq!(rules[1].severity, Severity::Warn);
     }
 
     #[test]

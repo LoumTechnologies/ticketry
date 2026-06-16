@@ -244,7 +244,7 @@ mod tests {
             None,
         );
         let tmp = std::env::temp_dir().join("test_ticket.task.md");
-        std::fs::write(&tmp, &content).unwrap();
+        std::fs::write(&tmp, content).unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
         // id should be a UUID (not sequential)
         assert!(ticket.id.contains('-'));
@@ -259,7 +259,7 @@ mod tests {
         let content =
             new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None);
         let tmp = std::env::temp_dir().join("test_status.task.md");
-        std::fs::write(&tmp, &content).unwrap();
+        std::fs::write(&tmp, content).unwrap();
         set_status_in_frontmatter(&tmp, "done").unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
         assert_eq!(ticket.status, "done");
@@ -354,7 +354,7 @@ mod tests {
         // Old format ticket with no slug field — slug should default to id.
         let content = "---\nid: task-51\nstatus: done\ntitle: Auto-import\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n";
         let tmp = std::env::temp_dir().join("test_old_ticket.task.md");
-        std::fs::write(&tmp, &content).unwrap();
+        std::fs::write(&tmp, content).unwrap();
         let ticket = parse_ticket_file(&tmp, "main").unwrap();
         assert_eq!(ticket.id, "task-51");
         assert_eq!(ticket.slug, "task-51"); // defaults to id

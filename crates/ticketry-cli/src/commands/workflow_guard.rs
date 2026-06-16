@@ -239,7 +239,7 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use ticketry_core::{
-        config::{Condition, Severity, WorkflowRule},
+        config::{BodyRule, BodyRuleType, Condition, Severity, TicketTypeConfig, WorkflowRule},
         workflow::{evaluate_rules, ProposedChange},
     };
 
@@ -286,6 +286,31 @@ mod tests {
             forbid_if: None,
             message: "assignee must be set before marking done".to_string(),
             severity: Severity::Error,
+        }
+    }
+
+    fn config_with_body_rule(severity: Severity) -> Config {
+        Config {
+            statuses: ticketry_core::config::StatusConfig {
+                list: vec!["todo".to_string(), "done".to_string()],
+                default: "todo".to_string(),
+            },
+            ticket: Default::default(),
+            ticket_types: vec![TicketTypeConfig {
+                name: "task".to_string(),
+                prefix: "task".to_string(),
+                allowed_children: vec![],
+                allowed_parents: vec![],
+                relations: vec![],
+                fields: vec![],
+                body_rules: vec![BodyRule {
+                    rule_type: BodyRuleType::RequiredHeading,
+                    heading: "Goals".to_string(),
+                    level: 2,
+                    severity,
+                }],
+            }],
+            workflow: Default::default(),
         }
     }
 
@@ -385,5 +410,40 @@ mod tests {
             violations.is_empty(),
             "FieldSet must not trigger on_transition_to"
         );
+    }
+
+    #[test]
+    fn error_body_rule_blocks_prewrite_guard() {
+        let mut ticket = make_ticket("todo", None);
+        ticket.ticket_type = Some("task".to_string());
+        ticket.description = "## Background\n\nNo required heading.".to_string();
+
+        assert!(check_body_rule_violations(
+            &ticket,
+            &config_with_body_rule(Severity::Error)
+        ));
+    }
+
+    #[test]
+    fn warning_body_rule_does_not_block_prewrite_guard() {
+        let mut ticket = make_ticket("todo", None);
+        ticket.ticket_type = Some("task".to_string());
+        ticket.description = "## Background\n\nNo required heading.".to_string();
+
+        assert!(!check_body_rule_violations(
+            &ticket,
+            &config_with_body_rule(Severity::Warn)
+        ));
+    }
+
+    #[test]
+    fn body_rule_guard_is_noop_without_ticket_type() {
+        let mut ticket = make_ticket("todo", None);
+        ticket.description = "## Background\n\nNo required heading.".to_string();
+
+        assert!(!check_body_rule_violations(
+            &ticket,
+            &config_with_body_rule(Severity::Error)
+        ));
     }
 }
