@@ -187,6 +187,9 @@ done
 
 # Normalize ticket references in staged markdown files
 ticketry fix --staged
+
+# Warn when committed agent sections are stale (does not block the commit)
+ticketry agents --check
 ### END TICKETRY CHECKS ###
 "#;
 
@@ -219,7 +222,7 @@ fn install_pre_commit_hook(repo_root: &std::path::Path) -> Result<()> {
         "### END TICKETRY CHECKS ###",
     )?;
     println!(
-        "Installed pre-commit hook (assignee check, depends-on, reference normalization, workflow rules) to {}",
+        "Installed pre-commit hook (assignee check, depends-on, reference normalization, workflow rules, agents check) to {}",
         hooks.display()
     );
     Ok(())

@@ -330,6 +330,59 @@ fn capitalise(s: &str) -> String {
     }
 }
 
+/// Extract the generated section body from `content` (text between sentinel markers).
+///
+/// Returns `None` when either marker is missing or `end` appears before `start`.
+pub fn extract_section_body(content: &str) -> Option<String> {
+    let start_idx = content.find(SECTION_START)?;
+    let after_start = start_idx + SECTION_START.len();
+    let body_start = if content[after_start..].starts_with('\n') {
+        after_start + 1
+    } else {
+        after_start
+    };
+    let end_rel = content[body_start..].find(SECTION_END)?;
+    let body = &content[body_start..body_start + end_rel];
+    Some(body.trim_end().to_string())
+}
+
+/// Default files checked by `ticketry agents --check`.
+pub const DEFAULT_CHECK_FILES: &[&str] = &["AGENTS.md", "WORKFLOW.md"];
+
+/// Compare delimited agent sections in `candidate_files` against the current config.
+///
+/// Returns paths (relative to `repo_root`) whose committed section body differs
+/// from freshly rendered output. Files without sentinel markers are skipped.
+pub fn find_stale_agent_sections(
+    repo_root: &Path,
+    config: &Config,
+    candidate_files: &[&str],
+) -> Vec<String> {
+    let current = render_agents_section(config, Some(repo_root));
+    let current_body = current.trim_end();
+
+    let mut stale = Vec::new();
+    for name in candidate_files {
+        let path = repo_root.join(name);
+        if !path.is_file() {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if !content.contains(SECTION_START) {
+            continue;
+        }
+        let Some(committed) = extract_section_body(&content) else {
+            continue;
+        };
+        if committed != current_body {
+            stale.push(name.to_string());
+        }
+    }
+    stale
+}
+
 /// Insert or replace the `ticketry:agents` section inside `existing_file_content`.
 ///
 /// If the sentinel markers are found, the content between them (inclusive) is
@@ -535,6 +588,75 @@ mod tests {
         let first = render_agents_section(&cfg, None);
         let second = render_agents_section(&cfg, None);
         assert_eq!(first, second, "output must be byte-for-byte identical");
+    }
+
+    #[test]
+    fn extract_section_body_returns_none_without_markers() {
+        assert!(extract_section_body("# No markers here\n").is_none());
+    }
+
+    #[test]
+    fn extract_section_body_returns_content_between_markers() {
+        let content = format!(
+            "# File\n\n{}\n## Ticket Types\n\nhello\n{}\n",
+            SECTION_START, SECTION_END
+        );
+        assert_eq!(
+            extract_section_body(&content).as_deref(),
+            Some("## Ticket Types\n\nhello")
+        );
+    }
+
+    #[test]
+    fn find_stale_sections_skips_files_without_markers() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-agents-check-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("AGENTS.md"), "# Custom agents doc\n").unwrap();
+
+        let cfg = minimal_config();
+        let stale = find_stale_agent_sections(&dir, &cfg, &["AGENTS.md"]);
+        assert!(stale.is_empty());
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn find_stale_sections_detects_outdated_content() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-agents-check-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let stale_body = "## Ticket Types\n\nold stale content\n";
+        let content = upsert_section("# Agents\n\n", stale_body);
+        std::fs::write(dir.join("AGENTS.md"), content).unwrap();
+
+        let cfg = minimal_config();
+        let stale = find_stale_agent_sections(&dir, &cfg, &["AGENTS.md"]);
+        assert_eq!(stale, vec!["AGENTS.md".to_string()]);
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn find_stale_sections_is_empty_when_up_to_date() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-agents-check-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let cfg = minimal_config();
+        let current = render_agents_section(&cfg, Some(&dir));
+        let content = upsert_section("# Agents\n\n", &current);
+        std::fs::write(dir.join("AGENTS.md"), content).unwrap();
+
+        let stale = find_stale_agent_sections(&dir, &cfg, &["AGENTS.md"]);
+        assert!(stale.is_empty());
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
