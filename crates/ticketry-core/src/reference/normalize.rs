@@ -1,71 +1,9 @@
-//! Detects and normalizes ticket references in markdown files.
-//!
-//! Two operations:
-//! 1. **Convert bare references to links** — finds bare slug/UUID mentions in
-//!    markdown bodies and converts them to `[slug](relative/path)` links that
-//!    render correctly on GitHub.
-//! 2. **Fix stale links** — when a ticket file is moved/renamed, updates any
-//!    markdown links pointing to the old path.
-
 use regex::Regex;
-use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
-use crate::error::{Error, Result};
-use crate::Database;
-
-// ── Ticket index ─────────────────────────────────────────────────────────────
-
-/// Maps ticket slugs and UUIDs to their file paths (relative to repo root).
-#[derive(Debug, Clone, Default)]
-pub struct TicketIndex {
-    /// slug → relative file path (e.g. "task-42" → "work/task-42.task.md")
-    pub slug_to_path: HashMap<String, String>,
-    /// UUID → relative file path
-    pub id_to_path: HashMap<String, String>,
-}
-
-impl TicketIndex {
-    /// Build a ticket index from the database for the given branch.
-    pub fn from_db(db: &Database, repo_root: &Path, branch: &str) -> Result<Self> {
-        let filter = crate::TicketFilter::default();
-        let tickets = db.query_tickets(&filter)?;
-
-        let mut index = Self::default();
-        for t in &tickets {
-            if t.branch != branch {
-                continue;
-            }
-            if let Ok(rel) = t.path.strip_prefix(repo_root) {
-                let rel_str = rel.to_string_lossy().to_string();
-                if !t.slug.is_empty() {
-                    index.slug_to_path.insert(t.slug.clone(), rel_str.clone());
-                }
-                index.id_to_path.insert(t.id.clone(), rel_str);
-            }
-        }
-        Ok(index)
-    }
-
-    /// Look up the relative path for a ticket by slug or UUID.
-    pub fn resolve_path(&self, reference: &str) -> Option<&str> {
-        self.slug_to_path
-            .get(reference)
-            .or_else(|| self.id_to_path.get(reference))
-            .map(String::as_str)
-    }
-
-    /// All known slugs (for regex building).
-    pub fn known_slugs(&self) -> Vec<&str> {
-        self.slug_to_path.keys().map(String::as_str).collect()
-    }
-
-    /// All known UUIDs.
-    pub fn known_ids(&self) -> Vec<&str> {
-        self.id_to_path.keys().map(String::as_str).collect()
-    }
-}
+use super::index::{build_slug_pattern, build_uuid_pattern};
+use super::TicketIndex;
 
 // ── Regex patterns ───────────────────────────────────────────────────────────
 
@@ -76,22 +14,6 @@ static MD_LINK_RE: LazyLock<Regex> =
 /// Matches a fenced code block start/end: ``` or ~~~
 static FENCED_BLOCK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^( {0,3})(```+|~~~+)").unwrap());
-
-/// Builds a regex that matches any known ticket slug surrounded by word boundaries.
-fn build_slug_pattern(slugs: &[&str]) -> Regex {
-    let mut escaped: Vec<String> = slugs.iter().map(|s| regex::escape(s)).collect();
-    escaped.sort_by_key(|b| std::cmp::Reverse(b.len())); // longest first
-    Regex::new(&format!(r"\b({})\b", escaped.join("|"))).unwrap()
-}
-
-/// Builds a regex that matches any known ticket UUID.
-fn build_uuid_pattern(ids: &[&str]) -> Regex {
-    let mut escaped: Vec<String> = ids.iter().map(|s| regex::escape(s)).collect();
-    escaped.sort_by_key(|b| std::cmp::Reverse(b.len()));
-    Regex::new(&format!(r"\b({})\b", escaped.join("|"))).unwrap()
-}
-
-// ── Internal types ───────────────────────────────────────────────────────────
 
 /// Represents a markdown link span in a line of text.
 #[derive(Debug)]
@@ -104,7 +26,6 @@ struct LinkSpan {
 }
 
 // ── Result types ─────────────────────────────────────────────────────────────
-
 /// Result of normalizing references in a single file.
 #[derive(Debug, Clone, Default)]
 pub struct NormalizeResult {
@@ -129,9 +50,6 @@ impl NormalizeResult {
         self.bare_refs_fixed > 0 || self.stale_links_fixed > 0
     }
 }
-
-// ── Public API ───────────────────────────────────────────────────────────────
-
 /// Normalize ticket references in a single markdown file.
 ///
 /// - Converts bare slug/UUID references to `[ref](relative/path)` markdown links
@@ -443,7 +361,7 @@ fn convert_bare_refs(
 /// Compute a relative path from `from_dir` (directory of the referencing file,
 /// relative to repo root) to `to_file` (ticket file, relative to repo root).
 /// Result is suitable for use in a markdown link on GitHub.
-fn compute_relative_path(from_dir: &Path, to_file: &str) -> String {
+pub(crate) fn compute_relative_path(from_dir: &Path, to_file: &str) -> String {
     let depth = if from_dir.as_os_str().is_empty() || from_dir == Path::new(".") {
         0
     } else {
@@ -545,285 +463,4 @@ fn slug_word_match(text: &str, word: &str) -> bool {
 #[inline]
 fn is_slug_char(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'.'
-}
-
-// ── Filesystem scanning ──────────────────────────────────────────────────────
-
-/// Scan a repository for all markdown files (not just ticket files).
-pub fn scan_markdown_files(repo_root: &Path) -> Result<Vec<PathBuf>> {
-    let walk = ignore::WalkBuilder::new(repo_root)
-        .hidden(false)
-        .add_custom_ignore_filename(".ticketryignore")
-        .build();
-
-    let mut paths = vec![];
-    for entry in walk {
-        match entry {
-            Ok(e) if e.file_type().map(|ft| ft.is_file()).unwrap_or(false) => {
-                let path = e.into_path();
-                let is_md = path
-                    .extension()
-                    .and_then(|e| e.to_str())
-                    .map(|ext| ext.eq_ignore_ascii_case("md"))
-                    .unwrap_or(false);
-                if is_md {
-                    paths.push(path);
-                }
-            }
-            _ => {}
-        }
-    }
-    Ok(paths)
-}
-
-/// Scan the repository for all markdown files and normalize references in each.
-/// Returns (files_modified, bare_refs_fixed, stale_links_fixed).
-pub fn normalize_all_files(repo_root: &Path, index: &TicketIndex) -> Result<(usize, usize, usize)> {
-    let md_files = scan_markdown_files(repo_root)?;
-    let mut files_modified = 0usize;
-    let mut total_bare = 0usize;
-    let mut total_stale = 0usize;
-
-    for abs_path in &md_files {
-        let rel_path = abs_path
-            .strip_prefix(repo_root)
-            .map_err(|_| Error::Parse("file outside repo root".into()))?;
-
-        let content = std::fs::read_to_string(abs_path)?;
-        let result = normalize_file(&content, index, rel_path);
-
-        if result.is_modified() {
-            std::fs::write(abs_path, &result.content)?;
-            files_modified += 1;
-            total_bare += result.bare_refs_fixed;
-            total_stale += result.stale_links_fixed;
-        }
-    }
-
-    Ok((files_modified, total_bare, total_stale))
-}
-
-// ── Tests ────────────────────────────────────────────────────────────────────
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn make_index(slug_path_pairs: &[(&str, &str)]) -> TicketIndex {
-        let mut idx = TicketIndex::default();
-        for (slug, path) in slug_path_pairs {
-            idx.slug_to_path.insert(slug.to_string(), path.to_string());
-        }
-        idx
-    }
-
-    #[test]
-    fn test_compute_relative_path() {
-        assert_eq!(
-            compute_relative_path(Path::new(""), "work/task-42.task.md"),
-            "work/task-42.task.md"
-        );
-        assert_eq!(
-            compute_relative_path(Path::new("."), "work/task-42.task.md"),
-            "work/task-42.task.md"
-        );
-        assert_eq!(
-            compute_relative_path(Path::new("docs"), "work/task-42.task.md"),
-            "../work/task-42.task.md"
-        );
-        assert_eq!(
-            compute_relative_path(Path::new("docs/sub"), "work/task-42.task.md"),
-            "../../work/task-42.task.md"
-        );
-        assert_eq!(
-            compute_relative_path(Path::new("work"), "work/task-42.task.md"),
-            "../work/task-42.task.md"
-        );
-    }
-
-    #[test]
-    fn test_bare_ref_is_linked() {
-        let idx = make_index(&[("task-42", "work/task-42.task.md")]);
-        let result = normalize_file(
-            "See task-42 for details.",
-            &idx,
-            Path::new("docs/design.md"),
-        );
-
-        assert!(result.is_modified());
-        assert_eq!(result.bare_refs_fixed, 1);
-        assert_eq!(result.stale_links_fixed, 0);
-        assert!(result
-            .content
-            .contains("[task-42](../work/task-42.task.md)"));
-    }
-
-    #[test]
-    fn test_existing_link_not_modified() {
-        let idx = make_index(&[("task-42", "work/task-42.task.md")]);
-        let result = normalize_file(
-            "See [task-42](task-42.task.md) for details.",
-            &idx,
-            Path::new("work/readme.md"),
-        );
-
-        assert!(!result.is_modified());
-        assert_eq!(result.bare_refs_fixed, 0);
-    }
-
-    #[test]
-    fn test_stale_link_is_updated() {
-        let idx = make_index(&[("task-42", "work/new-path.task.md")]);
-        let result = normalize_file(
-            "See [task-42](old-path.task.md) for details.",
-            &idx,
-            Path::new("readme.md"),
-        );
-
-        assert!(result.is_modified());
-        assert_eq!(result.stale_links_fixed, 1);
-        assert!(result.content.contains("[task-42](work/new-path.task.md)"));
-    }
-
-    #[test]
-    fn test_uuid_is_linked() {
-        let idx = {
-            let mut i = TicketIndex::default();
-            i.id_to_path.insert(
-                "550e8400-e29b-41d4-a716-446655440000".to_string(),
-                "work/task-42.task.md".to_string(),
-            );
-            i
-        };
-        let result = normalize_file(
-            "The ticket 550e8400-e29b-41d4-a716-446655440000 is important.",
-            &idx,
-            Path::new("docs/design.md"),
-        );
-
-        assert!(result.is_modified());
-        assert_eq!(result.bare_refs_fixed, 1);
-    }
-
-    #[test]
-    fn test_inline_code_not_linked() {
-        let idx = make_index(&[("task-42", "work/task-42.task.md")]);
-        let result = normalize_file(
-            "Run `ticketry show task-42` to see details.",
-            &idx,
-            Path::new("readme.md"),
-        );
-
-        assert!(!result.is_modified());
-        assert_eq!(result.bare_refs_fixed, 0);
-    }
-
-    #[test]
-    fn test_fenced_code_block_not_linked() {
-        let idx = make_index(&[("task-42", "work/task-42.task.md")]);
-        let content = "Here is an example:\n\n```\ntask-42 is a ticket\n```\n\nBack to task-42.";
-        let result = normalize_file(content, &idx, Path::new("readme.md"));
-
-        assert_eq!(result.bare_refs_fixed, 1);
-        // The first "task-42" in the fenced block should remain bare
-        assert!(result.content.contains("```\ntask-42 is a ticket\n```"));
-        // The second should be linked
-        assert!(result.content.contains("[task-42]("));
-    }
-
-    #[test]
-    fn test_multiple_bare_refs() {
-        let idx = make_index(&[
-            ("task-42", "work/task-42.task.md"),
-            ("task-43", "work/task-43.task.md"),
-        ]);
-        let result = normalize_file(
-            "See task-42 and task-43 for related work.",
-            &idx,
-            Path::new("docs/design.md"),
-        );
-
-        assert_eq!(result.bare_refs_fixed, 2);
-        assert!(result.content.contains("[task-42]"));
-        assert!(result.content.contains("[task-43]"));
-    }
-
-    #[test]
-    fn test_empty_index_no_changes() {
-        let idx = TicketIndex::default();
-        let result = normalize_file("See task-42 for details.", &idx, Path::new("readme.md"));
-        assert!(!result.is_modified());
-    }
-
-    #[test]
-    fn test_child_slug_is_linked() {
-        let idx = make_index(&[("task-51.1", "work/task-51.1.task.md")]);
-        let result = normalize_file(
-            "The subtask task-51.1 is done.",
-            &idx,
-            Path::new("readme.md"),
-        );
-
-        assert_eq!(result.bare_refs_fixed, 1);
-        assert!(result.content.contains("[task-51.1]"));
-    }
-
-    #[test]
-    fn test_url_containing_slug_not_linked() {
-        let idx = make_index(&[("task-42", "work/task-42.task.md")]);
-        let result = normalize_file(
-            "See https://example.com/task-42 for online version.",
-            &idx,
-            Path::new("readme.md"),
-        );
-
-        assert_eq!(result.bare_refs_fixed, 0);
-    }
-
-    #[test]
-    fn test_yaml_frontmatter_not_modified() {
-        let idx = make_index(&[("task-42", "work/task-42.task.md")]);
-        let content = "---\nid: 550e8400-e29b-41d4-a716-446655440000\nslug: task-42\nstatus: todo\ntitle: Test\ncreated_at: '2024-01-01T00:00:00Z'\nupdated_at: '2024-01-01T00:00:00Z'\n---\n\nSee task-42 for details.";
-        let result = normalize_file(content, &idx, Path::new("work/test.task.md"));
-
-        // Only the bare reference AFTER frontmatter should be linked
-        assert_eq!(result.bare_refs_fixed, 1);
-        assert!(result.content.contains("slug: task-42")); // unchanged in YAML
-        assert!(result.content.contains("id: 550e8400")); // unchanged in YAML
-        assert!(result.content.contains("[task-42]")); // linked in body
-    }
-
-    #[test]
-    fn test_slug_prefix_not_confused() {
-        // task-7 must not corrupt an existing link to task-78
-        let idx = make_index(&[
-            ("task-7", "work/done/task-7.task.md"),
-            ("task-78", "work/task-78.task.md"),
-        ]);
-        let result = normalize_file(
-            "See [task-78](work/task-78.task.md) for details.",
-            &idx,
-            Path::new("progress.md"),
-        );
-
-        assert!(!result.is_modified(), "link should not be changed");
-        assert!(result.content.contains("[task-78](work/task-78.task.md)"));
-    }
-
-    #[test]
-    fn test_image_syntax_not_treated_as_link() {
-        let idx = make_index(&[("task-1", "work/task-1.task.md")]);
-        let result = normalize_file(
-            "![ticketry commits task-1](docs/screenshot.gif)",
-            &idx,
-            Path::new("README.md"),
-        );
-
-        // The image URL should NOT be replaced with ticket file path
-        assert_eq!(result.stale_links_fixed, 0);
-        assert_eq!(result.bare_refs_fixed, 0);
-        assert!(result
-            .content
-            .contains("![ticketry commits task-1](docs/screenshot.gif)"));
-    }
 }

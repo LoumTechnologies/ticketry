@@ -43,7 +43,7 @@ Keep public APIs (`Database::open`, `query_tickets`, the re-exported items) stab
 Severity: **suggestion** (long-term maintainability and reviewability).
 
 ## Acceptance criteria
-- [x] No single source file in core > ~800 LOC (stretch: <600) — db, health, workflow split; config/agents/reference still >800 (follow-up)
+- [x] No single source file in core > ~800 LOC (stretch: <600) — db, health, workflow, config, agents, reference split; TUI and MCP split likewise
 - [x] New modules have focused responsibilities and good test coverage
 - [x] `cargo test --workspace` passes after splits
 
