@@ -1,7 +1,7 @@
 ---
 id: e6c6c918-4087-4cb8-84db-ae303088685e
 slug: task-98
-status: in-progress
+status: done
 title: Ship default body templates for built-in ticket types in ticketry init
 assignee: Devon Vance
 milestones:
