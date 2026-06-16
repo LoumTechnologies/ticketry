@@ -1,0 +1,9 @@
+{
+    "Name": "TicketryExtractor",
+    "Id": "org.ticketry.ticketryextractor",
+    "MimeTypes": {
+        "text/markdown": { "Version": "0.1" },
+        "text/plain": { "Version": "0.1" },
+        "text/x-markdown": { "Version": "0.1" }
+    }
+}
