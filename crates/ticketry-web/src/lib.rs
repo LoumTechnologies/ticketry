@@ -177,6 +177,7 @@ async fn create_ticket(
         &[],
         &dod,
         None,
+        None,
     );
     if let Some(desc) = &body.description {
         let desc = desc.trim();

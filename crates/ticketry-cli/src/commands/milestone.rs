@@ -73,7 +73,7 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
     let file_path = dir.join(format!("{slug}.milestone.md"));
 
     let content =
-        parser::new_ticket_content(&slug, &status, None, true, &args.title, &[], &[], &[], None);
+        parser::new_ticket_content(&slug, &status, None, true, &args.title, &[], &[], &[], None, None);
     std::fs::write(&file_path, &content)?;
 
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;

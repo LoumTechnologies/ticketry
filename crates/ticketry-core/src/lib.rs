@@ -7,6 +7,7 @@ pub mod health;
 pub mod log;
 pub mod markdown;
 pub mod parser;
+pub mod templates;
 pub mod reference;
 pub mod thread;
 pub mod ticket;

@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 use clap::Args;
 use std::path::PathBuf;
-use ticketry_core::parser;
+use ticketry_core::{parser, templates};
 
 #[derive(Args)]
 pub struct NewArgs {
@@ -125,6 +125,13 @@ pub fn run(args: NewArgs) -> Result<()> {
         bail!("File already exists: {}", file_path.display());
     }
 
+    let body = templates::resolve_body_from_template(
+        &repo_root,
+        ticket_type.as_deref(),
+        &args.title,
+        &slug,
+        None,
+    );
     let content = parser::new_ticket_content(
         &slug,
         &status,
@@ -135,6 +142,7 @@ pub fn run(args: NewArgs) -> Result<()> {
         &args.depends_on,
         &config.ticket.definition_of_done,
         ticket_type.as_deref(),
+        Some(&body),
     );
     std::fs::write(&file_path, &content)?;
 

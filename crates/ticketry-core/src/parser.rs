@@ -98,6 +98,7 @@ pub fn new_ticket_content(
     depends_on: &[String],
     dod: &[String],
     ticket_type: Option<&str>,
+    body: Option<&str>,
 ) -> String {
     let now = Utc::now();
     let id = Uuid::new_v4().to_string();
@@ -132,7 +133,10 @@ pub fn new_ticket_content(
         updated_at: now,
     };
     let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
-    format!("---\n{yaml}---\n\n")
+    match body {
+        Some(b) if !b.is_empty() => format!("---\n{yaml}---\n\n{b}"),
+        _ => format!("---\n{yaml}---\n\n"),
+    }
 }
 
 /// Edit the `status:` field in a ticket file in-place without moving or renaming the file.
@@ -242,6 +246,7 @@ mod tests {
             &[],
             &[],
             None,
+            None,
         );
         let tmp = std::env::temp_dir().join("test_ticket.task.md");
         std::fs::write(&tmp, content).unwrap();
@@ -257,7 +262,7 @@ mod tests {
     #[test]
     fn test_set_status_in_frontmatter() {
         let content =
-            new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None);
+            new_ticket_content("task-1", "todo", None, false, "Test", &[], &[], &[], None, None);
         let tmp = std::env::temp_dir().join("test_status.task.md");
         std::fs::write(&tmp, content).unwrap();
         set_status_in_frontmatter(&tmp, "done").unwrap();
@@ -314,9 +319,30 @@ mod tests {
     }
 
     #[test]
+    fn test_new_ticket_content_includes_body() {
+        let content = new_ticket_content(
+            "task-1",
+            "todo",
+            None,
+            false,
+            "Test",
+            &[],
+            &[],
+            &[],
+            None,
+            Some("Template body here."),
+        );
+        assert!(content.ends_with("Template body here.\n") || content.ends_with("Template body here."));
+        let (fm, body) = split_frontmatter(&content).unwrap();
+        assert_eq!(fm.slug, "task-1");
+        assert_eq!(body.trim(), "Template body here.");
+    }
+
+    #[test]
     fn test_no_relations_field_when_empty() {
         // Tickets without relations must not emit an empty `relations:` key.
-        let content = new_ticket_content("task-1", "todo", None, false, "T", &[], &[], &[], None);
+        let content =
+            new_ticket_content("task-1", "todo", None, false, "T", &[], &[], &[], None, None);
         assert!(!content.contains("relations"));
     }
 

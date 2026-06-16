@@ -419,6 +419,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                     &depends_on,
                     dod,
                     ticket_type.as_deref(),
+                    None,
                 ),
             )?;
 
@@ -503,7 +504,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
             let path = dir.join(format!("{slug}.milestone.md"));
             std::fs::write(
                 &path,
-                parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[], None),
+                parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[], None, None),
             )?;
 
             let ticket = parser::parse_ticket_file(&path, branch)?;
