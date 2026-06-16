@@ -36,13 +36,8 @@ pub fn run(args: ThreadArgs) -> Result<()> {
             )
         })?;
 
-    let rel_path = ticket
-        .path
-        .strip_prefix(&repo_root)
-        .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
-    let file_path = rel_path
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 ticket path"))?;
+    let file_path = ticketry_core::relative_utf8(&repo_root, &ticket.path)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let (agent_name, _agent_email) = thread::resolve_agent_identity(args.agent.as_deref())?;
 

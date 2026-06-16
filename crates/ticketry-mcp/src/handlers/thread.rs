@@ -5,22 +5,11 @@ use crate::args::{ThreadShowArgs, TicketIdArgs};
 use crate::handlers::get_or_import;
 use crate::rpc::Server;
 
-fn ticket_rel_path<'a>(
-    repo_root: &'a std::path::Path,
-    ticket_path: &'a std::path::Path,
-) -> Result<&'a str> {
-    let rel_path = ticket_path
-        .strip_prefix(repo_root)
-        .map_err(|_| anyhow::anyhow!("Ticket path is not within repo root"))?;
-    rel_path
-        .to_str()
-        .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 ticket path"))
-}
-
 pub(crate) fn handle_thread_show(server: &Server, args: &Value, branch: &str) -> Result<Value> {
     let args = ThreadShowArgs::from_value(args)?;
     let ticket = get_or_import(&server.db, &server.repo_root, &args.id, branch)?;
-    let file_path = ticket_rel_path(&server.repo_root, &ticket.path)?;
+    let file_path = ticketry_core::relative_utf8(&server.repo_root, &ticket.path)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
 
     let agent = if let Some(ref raw) = args.agent {
         ticketry_core::resolve_agent_identity(Some(raw))?
@@ -73,7 +62,8 @@ pub(crate) fn handle_thread_show(server: &Server, args: &Value, branch: &str) ->
 pub(crate) fn handle_thread_history(server: &Server, args: &Value, branch: &str) -> Result<Value> {
     let args = TicketIdArgs::from_value(args)?;
     let ticket = get_or_import(&server.db, &server.repo_root, &args.id, branch)?;
-    let file_path = ticket_rel_path(&server.repo_root, &ticket.path)?;
+    let file_path = ticketry_core::relative_utf8(&server.repo_root, &ticket.path)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
     let snapshots = ticketry_core::thread_history(&server.repo_root, file_path)?;
 
     Ok(json!({

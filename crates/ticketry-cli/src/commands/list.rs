@@ -548,8 +548,8 @@ fn resolve_cell(
             }
         }
         "ticket-type" | "ticket_type" => Cell::new(t.ticket_type.as_deref().unwrap_or("-")),
-        "path" => Cell::new(relative_ticket_path(repo_root, t)),
-        "full_path" => Cell::new(t.path.to_string_lossy()),
+        "path" => Cell::new(ticketry_core::relative(repo_root, &t.path)),
+        "full_path" => Cell::new(ticketry_core::absolute(&t.path)),
         _ => {
             // Custom YAML frontmatter field
             let value = t
@@ -634,20 +634,10 @@ pub fn status_colored(status: &str) -> colored::ColoredString {
     }
 }
 
-/// Ticket file path relative to the repository root.
-fn relative_ticket_path(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
-    t.path
-        .strip_prefix(repo_root)
-        .ok()
-        .and_then(|p| p.to_str())
-        .unwrap_or("?")
-        .to_string()
-}
-
 /// Build a branch label for a ticket from another branch: includes author
 /// and short commit hash from the most recent commit touching the ticket.
 fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) -> String {
-    let rel_path = relative_ticket_path(repo_root, t);
+    let rel_path = ticketry_core::relative(repo_root, &t.path);
     let label = ticketry_core::git::last_commit_info(repo_root, &t.branch, &rel_path)
         .ok()
         .flatten()

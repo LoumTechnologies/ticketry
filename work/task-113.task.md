@@ -1,7 +1,7 @@
 ---
 id: b4e9a60e-b0ac-40b3-a947-2994541e90c5
 slug: task-113
-status: todo
+status: done
 title: Extract shared ticket path helpers to ticketry-core
 created_at: 2026-06-16T22:41:27.862353261Z
 updated_at: 2026-06-16T22:41:27.862353261Z

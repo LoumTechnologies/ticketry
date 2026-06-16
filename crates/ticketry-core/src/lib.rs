@@ -12,6 +12,7 @@ pub mod reference;
 pub mod templates;
 pub mod thread;
 pub mod ticket;
+pub mod ticket_path;
 pub mod transclusion;
 pub mod validation;
 pub mod workflow;
@@ -33,6 +34,7 @@ pub use thread::{
     ThreadSnapshot, Utterance,
 };
 pub use ticket::{Frontmatter, Priority, Ticket};
+pub use ticket_path::{absolute, relative, relative_utf8};
 pub use transclusion::resolve_transclusions;
 pub use validation::{
     find_type_config, validate_ticket_fields, validate_ticket_fields_with_lookup, FieldViolation,
