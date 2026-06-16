@@ -43,6 +43,15 @@ fn list_tickets_all_mode_returns_tickets() {
     let tickets = result["tickets"].as_array().expect("tickets array");
     assert_eq!(tickets.len(), 1);
     assert_eq!(tickets[0]["slug"], "task-1");
+    assert_eq!(tickets[0]["path"], "work/task-1.task.md");
+    assert_eq!(
+        tickets[0]["full_path"],
+        ts.server
+            .repo_root
+            .join("work/task-1.task.md")
+            .to_string_lossy()
+            .into_owned()
+    );
 }
 
 #[test]
@@ -378,6 +387,15 @@ fn board_returns_columns_by_status() {
     let columns = result["columns"].as_object().expect("columns object");
     assert_eq!(columns["todo"].as_array().unwrap().len(), 1);
     assert_eq!(columns["done"].as_array().unwrap().len(), 1);
+
+    let todo = &columns["todo"].as_array().unwrap()[0];
+    assert_eq!(todo["path"], "work/task-todo.task.md");
+    assert_eq!(
+        todo["full_path"],
+        root.join("work/task-todo.task.md")
+            .to_string_lossy()
+            .into_owned()
+    );
 }
 
 #[test]
@@ -544,4 +562,11 @@ fn list_milestones_returns_milestones_only() {
     let milestones = result["milestones"].as_array().unwrap();
     assert_eq!(milestones.len(), 1);
     assert_eq!(milestones[0]["slug"], "milestone-1");
+    assert_eq!(milestones[0]["path"], "work/milestone-1.task.md");
+    assert_eq!(
+        milestones[0]["full_path"],
+        root.join("work/milestone-1.task.md")
+            .to_string_lossy()
+            .into_owned()
+    );
 }

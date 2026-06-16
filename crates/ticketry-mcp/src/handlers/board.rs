@@ -25,7 +25,7 @@ pub(crate) fn handle_board(server: &Server, args: &Value, branch: &str) -> Resul
         let col: Vec<_> = all
             .iter()
             .filter(|t| &t.status == status)
-            .map(|t| ticket_summary(t, &cycle_ids, &divergent_ids))
+            .map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids))
             .collect();
         columns.insert(status.clone(), json!(col));
     }

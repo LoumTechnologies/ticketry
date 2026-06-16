@@ -19,7 +19,7 @@ pub(crate) fn handle_list_tickets(server: &Server, args: &Value, branch: &str) -
                     .db
                     .query_unblocked(milestone_id.as_deref(), &[], None, &server.config)?;
             Ok(json!({
-                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
+                "tickets": tickets.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
             }))
         }
         "blocked" => {
@@ -28,7 +28,7 @@ pub(crate) fn handle_list_tickets(server: &Server, args: &Value, branch: &str) -
                     .db
                     .query_blocked(milestone_id.as_deref(), &[], None, &server.config)?;
             Ok(json!({
-                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
+                "tickets": tickets.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
             }))
         }
         _ => {
@@ -44,9 +44,9 @@ pub(crate) fn handle_list_tickets(server: &Server, args: &Value, branch: &str) -
             let tickets = server.db.query_tickets(&filter)?;
             let ghost_tickets = server.db.get_tickets_not_on_branch(branch)?;
             Ok(json!({
-                "tickets": tickets.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
+                "tickets": tickets.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
                 "tickets_on_other_branches": ghost_tickets.iter().map(|t| {
-                    let mut s = ticket_summary(t, &cycle_ids, &divergent_ids);
+                    let mut s = ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids);
                     s["source_branch"] = json!(t.branch);
                     s
                 }).collect::<Vec<_>>()

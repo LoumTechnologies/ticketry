@@ -1,8 +1,11 @@
+use std::path::Path;
+
 use anyhow::Result;
 use serde_json::{json, Value};
 use ticketry_core::Config;
 
 pub(crate) fn ticket_summary(
+    repo_root: &Path,
     t: &ticketry_core::Ticket,
     cycle_ids: &std::collections::HashSet<String>,
     divergent_ids: &std::collections::HashSet<String>,
@@ -20,6 +23,8 @@ pub(crate) fn ticket_summary(
         "milestones": t.milestones,
         "relations": t.relations,
         "depends_on": t.depends_on,
+        "path": ticketry_core::relative(repo_root, &t.path),
+        "full_path": ticketry_core::absolute(&t.path),
     });
     if divergent_ids.contains(&t.id) {
         v["divergent"] = json!(true);

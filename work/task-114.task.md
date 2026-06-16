@@ -1,7 +1,7 @@
 ---
 id: 1640fabe-b0a5-489f-98b6-9ed905ee1d62
 slug: task-114
-status: todo
+status: done
 title: Add path and full_path to MCP ticket_summary
 depends_on:
 - b4e9a60e-b0ac-40b3-a947-2994541e90c5

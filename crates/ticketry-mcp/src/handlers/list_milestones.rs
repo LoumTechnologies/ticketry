@@ -16,6 +16,6 @@ pub(crate) fn handle_list_milestones(server: &Server, args: &Value, branch: &str
     let cycle_ids = server.db.find_cycle_ids_and_affected(branch)?;
     let divergent_ids = server.db.find_divergent_ticket_ids()?;
     Ok(json!({
-        "milestones": milestones.iter().map(|t| ticket_summary(t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
+        "milestones": milestones.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
     }))
 }
