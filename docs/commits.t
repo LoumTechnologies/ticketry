@@ -58,6 +58,7 @@ A commit that mentions more than one ticket appears under all of them:
   \S+  Nate  \S+  task-3: add avatar upload and activity feed spec (re)
   \S+  Nate  \S+  task-3 task-1: scaffold profile page with auth integration (re)
   \S+  Nate  \S+  chore: scaffold initial tickets (re)
+  unmerged_branch: feature/profile  count:1  worktree:
 
 
 
@@ -77,6 +78,7 @@ Pass more than one slug to get a combined, deduplicated view:
   \S+  Nate  \S+  task-1: add password hashing and JWT spec (re)
   \S+  Nate  \S+  task-1: scaffold auth module (re)
   \S+  Nate  \S+  chore: scaffold initial tickets (re)
+  unmerged_branch: feature/profile  count:1  worktree:
 
 
 
@@ -88,6 +90,28 @@ Pass more than one slug to get a combined, deduplicated view:
 | `--no-merges` | Hide merge commits, show only ticket-matched commits |
 | `-b <branch>` | Limit to a specific branch |
 | `-n <n>` | Limit to the most recent `n` commits |
+
+## Worktree status for branches
+
+When the graph shows local branch tips or a bottom summary of unmerged work,
+each branch name is annotated with its git worktree checkout status. Active
+worktrees show the path; branches with no linked worktree are marked explicitly.
+
+Rich output appends `[worktree: /path]` or `[no worktree]` to branch labels:
+
+```
+feature/profile [no worktree] (1 commit not yet merged to master)
+```
+
+In `--plain` mode, unmerged branches are listed after the commit lines (only
+when there is unmerged branch work to report):
+
+  $ ticketry commits task-3 --plain | grep '^unmerged_branch:'
+  unmerged_branch: feature/profile  count:1  worktree:
+
+When a branch is checked out in a worktree, `worktree:` carries the full path
+reported by `git worktree list --porcelain`. An empty `worktree:` value means
+the branch has no active worktree locally.
 
 ## Scripting
 

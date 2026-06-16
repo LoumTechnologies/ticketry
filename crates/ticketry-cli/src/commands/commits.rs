@@ -48,8 +48,21 @@ fn side_lane(graph: &str, merged: bool) -> String {
     }
 }
 
+/// Append worktree checkout status to a branch name for display.
+fn format_branch_with_worktree(
+    b: &str,
+    wts: &std::collections::HashMap<String, std::path::PathBuf>,
+) -> String {
+    match wts.get(b) {
+        Some(p) => format!("{} [worktree: {}]", b, p.display()),
+        None => format!("{} [no worktree]", b),
+    }
+}
+
 pub fn run(args: CommitsArgs) -> Result<()> {
     let (repo_root, _, db, current_branch) = super::open_db()?;
+    let worktrees: std::collections::HashMap<String, std::path::PathBuf> =
+        ticketry_core::git::list_worktrees(&repo_root).unwrap_or_default();
     let branch = args.branch.unwrap_or(current_branch);
 
     // Detect mainline branch: explicit flag, or auto-detect master/main
@@ -84,6 +97,20 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         &branch,
         args.max_count,
     )?;
+
+    // Per-branch count of ticket-matched commits not yet merged to the
+    // mainline. Computed up-front so rich labels, plain summary, and the
+    // bottom summary share the same numbers.
+    let mut unmerged: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    for (c, is_match) in &commits_with_gaps {
+        let effective = *is_match && !(args.no_merges && c.is_merge);
+        if !effective || c.is_merge || c.merged {
+            continue;
+        }
+        for branch in branch_refs(&c.refs, &main_branch) {
+            *unmerged.entry(branch.to_string()).or_insert(0) += 1;
+        }
+    }
 
     if args.plain {
         println!("ticket_count: {}", tickets.len());
@@ -121,6 +148,15 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 hash_width = hash_width,
                 author_width = author_width,
                 date_width = date_width,
+            );
+        }
+        for (branch_name, count) in &unmerged {
+            let worktree = worktrees
+                .get(branch_name)
+                .map(|p| p.display().to_string())
+                .unwrap_or_default();
+            println!(
+                "unmerged_branch: {branch_name}  count:{count}  worktree:{worktree}"
             );
         }
         return Ok(());
@@ -228,20 +264,6 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         .max()
         .unwrap_or(0);
 
-    // Per-branch count of ticket-matched commits not yet merged to the
-    // mainline. Computed up-front so the in-graph branch labels and the
-    // bottom summary share the same numbers.
-    let mut unmerged: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
-    for (c, is_match) in &commits_with_gaps {
-        let effective = *is_match && !(args.no_merges && c.is_merge);
-        if !effective || c.is_merge || c.merged {
-            continue;
-        }
-        for branch in branch_refs(&c.refs, &main_branch) {
-            *unmerged.entry(branch.to_string()).or_insert(0) += 1;
-        }
-    }
-
     let mut gap_graph = String::new();
     let mut gap_count: usize = 0;
     let mut seen_first_match = false;
@@ -292,7 +314,11 @@ pub fn run(args: CommitsArgs) -> Result<()> {
             let padded = pad_graph(&side_lane(&c.graph, c.merged), graph_width);
             let names = branch_refs(&c.refs, &main_branch);
             if !names.is_empty() {
-                let joined = names.join(", ");
+                let joined = names
+                    .iter()
+                    .map(|b| format_branch_with_worktree(b, &worktrees))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 // Merged branches keep the `*` for graph neatness; unmerged
                 // branches blank it so there's breathing room above the tip.
                 let label_graph = if c.merged {
@@ -372,7 +398,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
         println!(
             "  {} on {} ({})",
             format!("{count} commit(s)").red().bold(),
-            branch.red().bold(),
+            format_branch_with_worktree(branch, &worktrees).red().bold(),
             format!("not yet merged to {main_branch}").dimmed()
         );
     }
@@ -547,6 +573,25 @@ mod tests {
     #[test]
     fn branch_refs_empty_when_only_mainline() {
         assert!(branch_refs("HEAD -> main", "main").is_empty());
+    }
+
+    #[test]
+    fn format_branch_with_worktree_shows_path_when_checked_out() {
+        let mut wts = std::collections::HashMap::new();
+        wts.insert("feature-x".to_string(), std::path::PathBuf::from("/tmp/wt-feature"));
+        assert_eq!(
+            format_branch_with_worktree("feature-x", &wts),
+            "feature-x [worktree: /tmp/wt-feature]"
+        );
+    }
+
+    #[test]
+    fn format_branch_with_worktree_notes_absence() {
+        let wts = std::collections::HashMap::new();
+        assert_eq!(
+            format_branch_with_worktree("feature-y", &wts),
+            "feature-y [no worktree]"
+        );
     }
 
     #[test]

@@ -1,7 +1,7 @@
 ---
 id: 74be79ee-f8f6-4fcf-9943-f5c843ab88b8
 slug: task-119
-status: in-progress
+status: done
 title: 'ticketry commits: detect and mention git worktree checkout status for branches shown in output (or note absence of worktree)'
 assignee: Grok
 created_at: 2026-06-16T23:05:26.781828870Z
