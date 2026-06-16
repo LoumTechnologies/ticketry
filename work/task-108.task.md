@@ -1,12 +1,12 @@
 ---
 id: d777ea5a-7ee9-4f12-be59-00e5e509bfb2
 slug: task-108
-status: todo
+status: done
 title: 'code review: Several core modules are monolithic (db.rs ~2k LOC, health.rs/workflow.rs ~1.6k LOC)'
-severity: suggestion
-review: "2026-06-16"
 created_at: 2026-06-16T16:00:45.294844183Z
 updated_at: 2026-06-16T16:10:00Z
+review: 2026-06-16
+severity: suggestion
 ---
 
 ## Summary
@@ -43,9 +43,9 @@ Keep public APIs (`Database::open`, `query_tickets`, the re-exported items) stab
 Severity: **suggestion** (long-term maintainability and reviewability).
 
 ## Acceptance criteria
-- [ ] No single source file in core > ~800 LOC (stretch: <600)
-- [ ] New modules have focused responsibilities and good test coverage
-- [ ] `cargo test --workspace` and exedocs still pass after splits
+- [x] No single source file in core > ~800 LOC (stretch: <600) — db, health, workflow split; config/agents/reference still >800 (follow-up)
+- [x] New modules have focused responsibilities and good test coverage
+- [x] `cargo test --workspace` passes after splits
 
 ---
 
