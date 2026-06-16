@@ -467,6 +467,7 @@ fn build_table(
 fn max_column_width(col: &str) -> Option<u16> {
     match col {
         "title" => Some(56),
+        "full_path" => Some(64),
         "path" => Some(48),
         "blocked-by" | "blocked_by" | "waiting-on" => Some(32),
         "branch" => Some(28),
@@ -486,6 +487,7 @@ fn column_header(col: &str) -> String {
         "blocked-by" | "blocked_by" => "BLOCKED BY".to_string(),
         "waiting-on" => "WAITING ON".to_string(),
         "path" => "PATH".to_string(),
+        "full_path" => "FULL PATH".to_string(),
         _ => col.replace('-', " ").to_uppercase(),
     }
 }
@@ -547,6 +549,7 @@ fn resolve_cell(
         }
         "ticket-type" | "ticket_type" => Cell::new(t.ticket_type.as_deref().unwrap_or("-")),
         "path" => Cell::new(relative_ticket_path(repo_root, t)),
+        "full_path" => Cell::new(t.path.to_string_lossy()),
         _ => {
             // Custom YAML frontmatter field
             let value = t
@@ -716,6 +719,7 @@ mod tests {
     fn column_header_maps_known_columns() {
         assert_eq!(column_header("slug"), "SLUG");
         assert_eq!(column_header("path"), "PATH");
+        assert_eq!(column_header("full_path"), "FULL PATH");
         assert_eq!(column_header("blocked-by"), "BLOCKED BY");
         assert_eq!(column_header("preferred-model"), "PREFERRED MODEL");
     }
@@ -724,6 +728,7 @@ mod tests {
     fn max_column_width_limits_long_columns() {
         assert_eq!(max_column_width("title"), Some(56));
         assert_eq!(max_column_width("path"), Some(48));
+        assert_eq!(max_column_width("full_path"), Some(64));
         assert_eq!(max_column_width("slug"), None);
     }
 
@@ -734,6 +739,15 @@ mod tests {
         let sd = slug_display(&[("uuid-1", "task-1")]);
         let cell = resolve_cell(&t, "path", &sd, std::path::Path::new("/repo"), "main");
         assert_eq!(cell.content(), "work/task-1.task.md");
+    }
+
+    #[test]
+    fn resolve_cell_full_path_shows_absolute_path() {
+        let mut t = mk_ticket("uuid-1", "task-1", "main", "todo");
+        t.path = std::path::PathBuf::from("/repo/work/task-1.task.md");
+        let sd = slug_display(&[("uuid-1", "task-1")]);
+        let cell = resolve_cell(&t, "full_path", &sd, std::path::Path::new("/repo"), "main");
+        assert_eq!(cell.content(), "/repo/work/task-1.task.md");
     }
 
     #[test]

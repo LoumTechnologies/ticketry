@@ -122,7 +122,7 @@ ticketry list -q "authentication"
 ticketry list -f "priority=high"
 ticketry list -f "effort<=3" -f "assignee=nate"
 ticketry list -S -priority              # sort descending
-ticketry list -c path,slug,title,effort  # path shows file location; fewer columns for agents
+ticketry list -c full_path,path,slug,title,effort  # full_path is absolute; path is repo-relative
 ```
 
 **Dependencies:**
