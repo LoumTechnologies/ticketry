@@ -1,6 +1,6 @@
 /target/
-.ticketry/
 .DS_Store
 **/.exedocs.lock
 **/*.t
 .claude/
+/.ticketry/index.db
