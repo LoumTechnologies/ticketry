@@ -23,12 +23,16 @@ pub(crate) fn handle_thread_show(server: &Server, args: &Value, branch: &str) ->
     let utterances = ticketry_core::build_thread_view(&ticket.description, &spans, &caller);
     let is_assignee = ticketry_core::caller_is_assignee(&caller, ticket.assignee.as_deref());
     let authors = ticketry_core::list_thread_authors(&server.repo_root, file_path)?;
+    let full_path = ticketry_core::absolute(&ticket.path);
+    let path = ticketry_core::relative(&server.repo_root, &ticket.path);
 
     Ok(json!({
         "ticket_id": ticket.id,
         "ticket_slug": ticket.slug,
         "ticket_title": ticket.title,
-        "file_path": ticket.path.display().to_string(),
+        "path": path,
+        "full_path": full_path,
+        "file_path": full_path,
         "assignee": ticket.assignee,
         "caller": caller,
         "caller_is_assignee": is_assignee,

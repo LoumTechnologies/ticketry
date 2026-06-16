@@ -579,3 +579,71 @@ fn list_milestones_returns_milestones_only() {
             .into_owned()
     );
 }
+
+#[test]
+fn thread_show_includes_path_and_full_path() {
+    use std::fs;
+    use std::process::Command;
+
+    let mut ts = TestServer::new();
+    let root = ts.server.repo_root.clone();
+
+    Command::new("git")
+        .args(["init", "-q", "-b", "main"])
+        .current_dir(&root)
+        .output()
+        .expect("git init");
+    Command::new("git")
+        .args(["config", "user.name", "Test"])
+        .current_dir(&root)
+        .output()
+        .expect("git config name");
+    Command::new("git")
+        .args(["config", "user.email", "test@example.com"])
+        .current_dir(&root)
+        .output()
+        .expect("git config email");
+
+    fs::create_dir_all(root.join("work")).expect("work dir");
+    let ticket_path = root.join("work/task-1.task.md");
+    fs::write(
+        &ticket_path,
+        "---\nid: uuid-1\nslug: task-1\nstatus: todo\ntitle: Thread ticket\n\
+         created_at: '2026-06-12T00:00:00Z'\nupdated_at: '2026-06-12T00:00:00Z'\n---\n\n",
+    )
+    .expect("write ticket");
+    Command::new("git")
+        .args(["add", "work/task-1.task.md"])
+        .current_dir(&root)
+        .output()
+        .expect("git add");
+    Command::new("git")
+        .args(["commit", "-q", "-m", "task-1: create ticket"])
+        .current_dir(&root)
+        .output()
+        .expect("git commit");
+
+    ts.insert_ticket(mk_ticket(
+        "uuid-1",
+        "task-1",
+        &ts.branch,
+        "todo",
+        ticket_path,
+    ));
+
+    let result = dispatch_tool(
+        &ts.server,
+        "thread_show",
+        &json!({ "id": "uuid-1" }),
+        &ts.branch,
+    )
+    .expect("thread_show");
+
+    let expected_full = root
+        .join("work/task-1.task.md")
+        .to_string_lossy()
+        .into_owned();
+    assert_eq!(result["path"], "work/task-1.task.md");
+    assert_eq!(result["full_path"], expected_full);
+    assert_eq!(result["file_path"], expected_full);
+}

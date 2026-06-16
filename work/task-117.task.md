@@ -1,7 +1,7 @@
 ---
 id: addce55c-c24a-4251-b41d-840c9781b8c9
 slug: task-117
-status: todo
+status: done
 title: Normalize path field names in thread show (CLI and MCP)
 depends_on:
 - b4e9a60e-b0ac-40b3-a947-2994541e90c5
@@ -39,7 +39,7 @@ Update `docs/thread.md` exedocs regex if output format changes.
 
 ## Acceptance criteria
 
-- [ ] CLI `thread show` exposes both relative and absolute paths
-- [ ] MCP `thread_show` includes `path` and `full_path`
-- [ ] `file_path` retained in MCP response (no breaking change)
-- [ ] `docs/thread.md` updated if cram output changes
+- [x] CLI `thread show` exposes both relative and absolute paths
+- [x] MCP `thread_show` includes `path` and `full_path`
+- [x] `file_path` retained in MCP response (no breaking change)
+- [x] `docs/thread.md` updated if cram output changes

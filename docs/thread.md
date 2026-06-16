@@ -59,6 +59,7 @@ utterance: author=you commit=\S+ ts=\S+ (re)
   text: **Nate:** Confirmed. v1 scope: SendGrid + async `Mailer` trait + in-process queue.
   text: @Sonnet take this in sprint 4, target done by Friday.
   text: 
+path: work/task-2.task.md
 file: \S+ (re)
 edit this file to contribute to the conversation
 ```

@@ -54,10 +54,19 @@ pub fn run(args: ThreadArgs) -> Result<()> {
             }
 
             if args.plain {
+                println!(
+                    "path: {}",
+                    ticketry_core::relative(&repo_root, &ticket.path)
+                );
                 println!("file: {}", ticket.path.display());
                 println!("edit this file to contribute to the conversation");
             } else {
                 println!();
+                println!(
+                    "{} {}",
+                    "Path:".dimmed(),
+                    ticketry_core::relative(&repo_root, &ticket.path).dimmed()
+                );
                 println!(
                     "{} {}",
                     "File:".dimmed(),
