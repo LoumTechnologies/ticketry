@@ -27,6 +27,9 @@ pub struct TicketConfig {
     pub id_prefix: String,
     #[serde(default = "default_milestone_prefix")]
     pub milestone_prefix: String,
+    /// Slug prefix for documentation entities (`doc-1`, `doc-2`, …).
+    #[serde(default = "default_doc_prefix")]
+    pub doc_prefix: String,
     /// Where new tickets are written by default (relative to repo root).
     #[serde(default = "default_location")]
     pub default_location: String,
@@ -49,6 +52,9 @@ fn default_id_prefix() -> String {
 fn default_milestone_prefix() -> String {
     "milestone".to_string()
 }
+fn default_doc_prefix() -> String {
+    "doc".to_string()
+}
 fn default_location() -> String {
     "work".to_string()
 }
@@ -58,6 +64,7 @@ impl Default for TicketConfig {
         Self {
             id_prefix: default_id_prefix(),
             milestone_prefix: default_milestone_prefix(),
+            doc_prefix: default_doc_prefix(),
             default_location: default_location(),
             definition_of_done: vec![],
             min_body: None,
@@ -519,6 +526,7 @@ default = "todo"
         // No [[ticket_types]] → parses fine and yields an empty list.
         let cfg: Config = toml::from_str(MINIMAL).expect("minimal config should parse");
         assert!(cfg.ticket_types.is_empty());
+        assert_eq!(cfg.ticket.doc_prefix, "doc");
     }
 
     #[test]

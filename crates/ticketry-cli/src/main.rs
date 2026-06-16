@@ -20,6 +20,7 @@ fn main() -> Result<()> {
         Command::Move(args) => commands::move_::run(args),
         Command::Delete(args) => commands::delete::run(args),
         Command::Milestone(args) => commands::milestone::run(args),
+        Command::Doc(args) => commands::doc::run(args),
         Command::Index(args) => commands::sync::run(args),
         Command::Ac(args) => commands::ac::run(args),
         Command::Note(args) => commands::note::run(args),

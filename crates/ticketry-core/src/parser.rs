@@ -177,7 +177,10 @@ pub fn scan_repo(repo_root: &Path) -> Result<Vec<PathBuf>> {
             Ok(e) if e.file_type().map(|ft| ft.is_file()).unwrap_or(false) => {
                 let path = e.into_path();
                 let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if name.ends_with(".task.md") || name.ends_with(".milestone.md") {
+                if name.ends_with(".task.md")
+                    || name.ends_with(".milestone.md")
+                    || name.ends_with(".doc.md")
+                {
                     paths.push(path);
                 }
             }

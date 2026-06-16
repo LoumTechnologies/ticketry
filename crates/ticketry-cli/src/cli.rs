@@ -34,6 +34,8 @@ pub enum Command {
     Delete(super::commands::delete::DeleteArgs),
     /// Milestone subcommands
     Milestone(super::commands::milestone::MilestoneArgs),
+    /// Documentation entity subcommands
+    Doc(super::commands::doc::DocArgs),
     /// Re-index all branches and worktrees into the database
     Index(super::commands::sync::IndexArgs),
     /// Manage acceptance-criteria items

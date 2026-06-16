@@ -3,11 +3,15 @@ use std::path::Path;
 use crate::error::{Error, Result};
 use crate::meta::TicketMeta;
 
-/// Returns true when `path` ends with `.task.md` or `.milestone.md`.
+/// Returns true when `path` ends with `.task.md`, `.milestone.md`, or `.doc.md`.
 pub fn is_ticket_path(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|name| name.ends_with(".task.md") || name.ends_with(".milestone.md"))
+        .is_some_and(|name| {
+            name.ends_with(".task.md")
+                || name.ends_with(".milestone.md")
+                || name.ends_with(".doc.md")
+        })
 }
 
 /// Read and parse ticket metadata from a `.task.md` or `.milestone.md` file.
@@ -18,7 +22,7 @@ pub fn read_meta(path: &Path) -> Result<TicketMeta> {
             .and_then(|n| n.to_str())
             .unwrap_or("<unknown>");
         return Err(Error::Parse(format!(
-            "Not a ticket file (expected *.task.md or *.milestone.md): {name}"
+            "Not a ticket file (expected *.task.md, *.milestone.md, or *.doc.md): {name}"
         )));
     }
     let content = std::fs::read_to_string(path)?;

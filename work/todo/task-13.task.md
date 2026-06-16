@@ -1,7 +1,7 @@
 ---
 id: 691984f3-0fbe-46af-86ad-cefb722e9041
 slug: task-13
-status: todo
+status: done
 title: Add doc entity type with create/list/view/update commands
 milestones:
 - 882bf746-2a99-44a6-8131-c3fd90cfa41c
