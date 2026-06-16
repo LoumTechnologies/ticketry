@@ -1,0 +1,17 @@
+[package]
+name = "ticketry-meta"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description = "Lightweight library for reading ticket metadata from .task.md / .milestone.md files"
+license = "MIT"
+
+[dependencies]
+serde.workspace = true
+serde_yaml.workspace = true
+chrono.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3"

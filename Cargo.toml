@@ -3,6 +3,7 @@ members = [
     "crates/ticketry-core",
     "crates/ticketry-cli",
     "crates/ticketry-mcp",
+    "crates/ticketry-meta",
     "crates/ticketry-tui",
     "crates/ticketry-web",
 ]
@@ -15,6 +16,7 @@ authors = ["Nate Loum <nate@loumtechnologies.com>"]
 
 [workspace.dependencies]
 ticketry-core = { path = "crates/ticketry-core" }
+ticketry-meta = { path = "crates/ticketry-meta" }
 ticketry-tui = { path = "crates/ticketry-tui" }
 ticketry-web = { path = "crates/ticketry-web" }
 anyhow = "1"

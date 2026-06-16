@@ -1818,6 +1818,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ticketry-meta"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "serde_yaml",
+ "tempfile",
+ "thiserror",
+]
+
+[[package]]
 name = "ticketry-tui"
 version = "0.1.0"
 dependencies = [
