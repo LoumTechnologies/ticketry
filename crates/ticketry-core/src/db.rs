@@ -1334,7 +1334,7 @@ impl Database {
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    t.plan, t.final_summary, t.extra_json,
+                    t.plan, t.final_summary, t.extra_json, t.ticket_type,
                     GROUP_CONCAT(DISTINCT tl.label)         AS labels,
                     GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td2.depends_on_id) AS dep_ids
@@ -1392,7 +1392,7 @@ impl Database {
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                     t.title, t.description, t.assignee, t.priority,
                     t.created_at, t.updated_at, t.path,
-                    t.plan, t.final_summary, t.extra_json,
+                    t.plan, t.final_summary, t.extra_json, t.ticket_type,
                     GROUP_CONCAT(DISTINCT tl.label)         AS labels,
                     GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
                     GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
@@ -1942,5 +1942,25 @@ mod tests {
             )
             .unwrap();
         assert_eq!(n, 1);
+    }
+
+    #[test]
+    fn query_unblocked_and_blocked_match_query_tickets_column_layout() {
+        // Regression: both dependency queries must SELECT t.ticket_type so
+        // query_tickets_raw column indices align with query_tickets.
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut t = mk_ticket("task-next", branch);
+        t.ticket_type = Some("task".to_string());
+        db.upsert_ticket(&t).unwrap();
+
+        let unblocked = db.query_unblocked(None, &[], None).unwrap();
+        assert_eq!(unblocked.len(), 1);
+        assert_eq!(unblocked[0].ticket_type.as_deref(), Some("task"));
+
+        let blocked = db.query_blocked(None, &[], None).unwrap();
+        assert!(blocked.is_empty());
     }
 }
