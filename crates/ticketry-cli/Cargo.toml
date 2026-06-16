@@ -13,6 +13,7 @@ ticketry-core.workspace = true
 ticketry-tui.workspace = true
 anyhow.workspace = true
 clap.workspace = true
+clap_complete.workspace = true
 comfy-table.workspace = true
 colored.workspace = true
 chrono.workspace = true

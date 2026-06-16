@@ -1,7 +1,7 @@
 ---
 id: 5d2a8021-aa83-472f-a161-0c1ff4924545
 slug: task-15
-status: todo
+status: done
 title: Add shell tab completion for bash, zsh, and fish
 milestones:
 - f6f9f4ef-a923-4640-a78f-bf0340865028

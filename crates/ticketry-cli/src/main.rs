@@ -1,81 +1,10 @@
+mod cli;
 mod commands;
 
 use anyhow::Result;
-use clap::{Args, Parser, Subcommand};
+use clap::Parser;
 
-#[derive(Parser)]
-#[command(name = "ticketry", about = "Git-native ticket tracker", version)]
-struct Cli {
-    /// Increase log verbosity
-    #[arg(short, long, global = true)]
-    verbose: bool,
-
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Initialize ticketry in the current git repository
-    Init,
-    /// List tickets.  Any status name works as a shortcut subcommand:
-    /// `ticketry list done`, `ticketry list todo`, `ticketry list in-progress`, etc.
-    /// Also supports `next` and `blocked` subcommands.
-    List(commands::list::ListArgs),
-    /// Show a ticket
-    Show(commands::show::ShowArgs),
-    /// Show or change the status of a ticket
-    Status(commands::status::StatusArgs),
-    /// Create a new ticket
-    New(commands::new::NewArgs),
-    /// Open a ticket in $EDITOR
-    Edit(commands::edit::EditArgs),
-    /// Move a ticket to a different status (deprecated: use `status`)
-    #[command(hide = true)]
-    Move(commands::move_::MoveArgs),
-    /// Delete a ticket
-    Delete(commands::delete::DeleteArgs),
-    /// Milestone subcommands
-    Milestone(commands::milestone::MilestoneArgs),
-    /// Re-index all branches and worktrees into the database
-    Index(commands::sync::IndexArgs),
-    /// Manage acceptance-criteria items
-    Ac(commands::ac::AcArgs),
-    /// Append a note to a ticket
-    Note(commands::note::NoteArgs),
-    /// Manage references on a ticket
-    Ref(commands::refs::RefArgs),
-    /// Set plan or final-summary on a ticket
-    Set(commands::set::SetArgs),
-    /// Archive completed tickets
-    Archive(commands::archive::ArchiveArgs),
-    /// Show kanban board
-    Board(commands::board::BoardArgs),
-    /// Launch the terminal UI (also starts web UI on http://127.0.0.1:7890)
-    Ui,
-    /// Configure the ticketry MCP server for AI coding agents
-    McpSetup(commands::mcp_setup::McpSetupArgs),
-    /// Run automatic fixes for detected issues
-    Fix(commands::fix::FixArgs),
-    /// Migrate tickets from old work/<status>/task-N.md format to new .task.md format
-    Migrate,
-    /// Find commits related to a ticket
-    Commits(commands::commits::CommitsArgs),
-    /// Thread Mode: agent-to-agent conversation via git blame
-    Thread(commands::thread::ThreadArgs),
-    /// Resolve depends_on slugs to UUIDs in ticket files
-    FixDepends(FixDependsArgs),
-    /// Enable, disable, or inspect automatic background indexing on git events
-    Autoindex(commands::autoindex::AutoindexArgs),
-    /// Print a Markdown section describing configured ticket types and field schemas
-    Agents(commands::agents::AgentsArgs),
-}
-
-#[derive(Args)]
-struct FixDependsArgs {
-    /// Ticket files to fix (paths relative to repo root)
-    pub files: Vec<String>,
-}
+use cli::{Cli, Command};
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
@@ -106,6 +35,7 @@ fn main() -> Result<()> {
         Command::Thread(args) => commands::thread::run(args),
         Command::Autoindex(args) => commands::autoindex::run(args),
         Command::Agents(args) => commands::agents::run(args),
+        Command::Completions(args) => commands::completions::run(args),
         Command::FixDepends(args) => {
             let (repo_root, _config, db, branch) = commands::open_db_quiet()?;
             for file in &args.files {
