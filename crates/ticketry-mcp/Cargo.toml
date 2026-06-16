@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
+[lib]
+name = "ticketry_mcp"
+path = "src/lib.rs"
+
 [[bin]]
 name = "ticketry-mcp"
 path = "src/main.rs"
@@ -18,3 +22,6 @@ chrono.workspace = true
 
 [dependencies.serde_json]
 version = "1"
+
+[dev-dependencies]
+tempfile = "3"
