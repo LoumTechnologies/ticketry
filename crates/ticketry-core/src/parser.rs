@@ -24,19 +24,28 @@ pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<
         frontmatter.slug
     };
 
+    let mut milestones = frontmatter.milestones;
+    let relations = frontmatter.relations;
+    let is_milestone = crate::milestone_migration::normalize_milestone_fields(
+        frontmatter.is_milestone,
+        &frontmatter.ticket_type,
+        &mut milestones,
+        &relations,
+    );
+
     Ok(Ticket {
         id: frontmatter.id,
         slug,
         status: frontmatter.status,
         parent_id: frontmatter.parent_id,
-        is_milestone: frontmatter.is_milestone,
+        is_milestone,
         path: path.to_path_buf(),
         branch: branch.to_string(),
         title: frontmatter.title,
         assignee: frontmatter.assignee,
         labels: frontmatter.labels,
-        milestones: frontmatter.milestones,
-        relations: frontmatter.relations,
+        milestones,
+        relations,
         depends_on: frontmatter.depends_on,
         priority: frontmatter.priority,
         acceptance_criteria: frontmatter.acceptance_criteria,

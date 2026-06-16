@@ -6,6 +6,7 @@ pub mod git;
 pub mod health;
 pub mod log;
 pub mod markdown;
+pub mod milestone_migration;
 pub mod parser;
 pub mod templates;
 pub mod reference;
@@ -24,6 +25,7 @@ pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilte
 pub use error::{Error, Result};
 pub use git::{CommitInfo, CommitMatch};
 pub use markdown::body_rule_violations;
+pub use milestone_migration::{find_legacy_files, migrate_all, migrate_file};
 pub use reference::{NormalizeResult, TicketIndex};
 pub use thread::{
     build_thread_lines, build_thread_view, caller_is_assignee, list_thread_authors,

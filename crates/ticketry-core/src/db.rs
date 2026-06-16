@@ -392,7 +392,16 @@ impl Database {
             "DELETE FROM ticket_milestones WHERE ticket_id=?1 AND branch=?2",
             params![ticket.id, ticket.branch],
         )?;
-        for ms in &ticket.milestones {
+        let milestone_ids: Vec<&String> = if !ticket.milestones.is_empty() {
+            ticket.milestones.iter().collect()
+        } else {
+            ticket
+                .relations
+                .get("contains")
+                .map(|v| v.iter().collect())
+                .unwrap_or_default()
+        };
+        for ms in milestone_ids {
             self.conn.execute(
                 "INSERT INTO ticket_milestones (ticket_id, branch, milestone_id) VALUES (?1,?2,?3)",
                 params![ticket.id, ticket.branch, ms],
@@ -630,13 +639,20 @@ impl Database {
             params.push(Value::Text(p.clone()));
         }
         if let Some(is_ms) = filter.is_milestone {
-            wheres.push(format!("t.is_milestone = ?{}", params.len() + 1));
-            params.push(Value::Integer(is_ms as i64));
+            if is_ms {
+                wheres.push("(t.is_milestone = 1 OR t.ticket_type = 'milestone')".to_string());
+            } else {
+                wheres.push(
+                    "(t.is_milestone = 0 AND (t.ticket_type IS NULL OR t.ticket_type != 'milestone'))"
+                        .to_string(),
+                );
+            }
         }
         if let Some(ref ms) = filter.milestone_id {
+            let pos = params.len() + 1;
             wheres.push(format!(
-                "EXISTS (SELECT 1 FROM ticket_milestones tm WHERE tm.ticket_id=t.id AND tm.branch=t.branch AND tm.milestone_id=?{})",
-                params.len() + 1
+                "(EXISTS (SELECT 1 FROM ticket_milestones tm WHERE tm.ticket_id=t.id AND tm.branch=t.branch AND tm.milestone_id=?{pos}) \
+                 OR EXISTS (SELECT 1 FROM ticket_relations tr WHERE tr.target_id=t.id AND tr.branch=t.branch AND tr.relation_name='contains' AND tr.source_id=?{pos}))"
             ));
             params.push(Value::Text(ms.clone()));
         }
@@ -1480,7 +1496,9 @@ impl Database {
     pub fn resolve_milestone_slug(&self, branch: &str, slug: &str) -> Result<Option<String>> {
         let mut stmt = self
             .conn
-            .prepare("SELECT id FROM tickets WHERE branch=?1 AND slug=?2 AND is_milestone=1")?;
+            .prepare(
+                "SELECT id FROM tickets WHERE branch=?1 AND slug=?2 AND (is_milestone=1 OR ticket_type='milestone')",
+            )?;
         let mut rows = stmt.query_map(params![branch, slug], |row| row.get::<_, String>(0))?;
         Ok(rows.find_map(|r| r.ok()))
     }
@@ -1498,7 +1516,7 @@ impl Database {
                  SELECT 1 FROM tickets t
                  WHERE t.id = tm.milestone_id
                    AND t.branch = tm.branch
-                   AND t.is_milestone = 1
+                   AND (t.is_milestone = 1 OR t.ticket_type = 'milestone')
                )",
         )?;
         let rows = stmt.query_map(params![branch], |row| {
@@ -1852,6 +1870,31 @@ mod tests {
             .get_relations("c1", "contains", branch)
             .unwrap()
             .is_empty());
+    }
+
+    #[test]
+    fn relations_contains_populates_ticket_milestones_when_milestones_empty() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut t = mk_ticket("task-2", branch);
+        t.relations
+            .insert("contains".to_string(), vec!["ms-2".to_string()]);
+        db.upsert_ticket(&t).unwrap();
+
+        let fetched = db.get_ticket("task-2", branch).unwrap();
+        assert_eq!(fetched.milestones, vec!["ms-2".to_string()]);
+
+        let filter = TicketFilter {
+            branch: Some(branch.to_string()),
+            milestone_id: Some("ms-2".to_string()),
+            is_milestone: Some(false),
+            ..Default::default()
+        };
+        let members = db.query_tickets(&filter).unwrap();
+        assert_eq!(members.len(), 1);
+        assert_eq!(members[0].id, "task-2");
     }
 
     #[test]

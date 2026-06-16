@@ -501,10 +501,12 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
 
             let dir = config.default_ticket_dir(&server.repo_root);
             std::fs::create_dir_all(&dir)?;
-            let path = dir.join(format!("{slug}.milestone.md"));
+            let path = dir.join(format!("{slug}.task.md"));
             std::fs::write(
                 &path,
-                parser::new_ticket_content(&slug, &status, None, true, title, &[], &[], &[], None, None),
+                parser::new_ticket_content(
+                    &slug, &status, None, false, title, &[], &[], &[], Some("milestone"), None,
+                ),
             )?;
 
             let ticket = parser::parse_ticket_file(&path, branch)?;

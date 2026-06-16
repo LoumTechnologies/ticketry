@@ -1,0 +1,158 @@
+//! Integration tests for milestone format migration (task-95).
+
+use std::fs;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+fn init_repo(dir: &TempDir) {
+    Command::new("git")
+        .args(["init", "-b", "main"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    fs::write(
+        dir.path().join(".ticketry.toml"),
+        r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[ticket]
+id_prefix = "task"
+milestone_prefix = "milestone"
+default_location = "work"
+"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("work")).unwrap();
+    Command::new("git")
+        .args(["add", "."])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    Command::new("git")
+        .args(["commit", "-m", "init", "--allow-empty"])
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+}
+
+fn ticketry(dir: &TempDir, args: &[&str]) -> std::process::Output {
+    let bin = env!("CARGO_BIN_EXE_ticketry");
+    Command::new(bin)
+        .args(args)
+        .current_dir(dir.path())
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn fix_migrates_legacy_milestone_and_membership() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+
+    fs::write(
+        dir.path().join("work/milestone-1.milestone.md"),
+        "---\n\
+id: 11111111-1111-1111-1111-111111111111\n\
+slug: milestone-1\n\
+status: todo\n\
+is_milestone: true\n\
+title: Release\n\
+created_at: '2024-01-01T00:00:00Z'\n\
+updated_at: '2024-01-01T00:00:00Z'\n\
+---\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.path().join("work/task-1.task.md"),
+        "---\n\
+id: 22222222-2222-2222-2222-222222222222\n\
+slug: task-1\n\
+status: todo\n\
+title: Work item\n\
+milestones:\n\
+- 11111111-1111-1111-1111-111111111111\n\
+created_at: '2024-01-01T00:00:00Z'\n\
+updated_at: '2024-01-01T00:00:00Z'\n\
+---\n",
+    )
+    .unwrap();
+
+    ticketry(&dir, &["index", "--full"]);
+
+    let fix = ticketry(&dir, &["fix"]);
+    assert!(
+        fix.status.success(),
+        "fix failed: {}",
+        String::from_utf8_lossy(&fix.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&fix.stdout);
+    assert!(stdout.contains("MILESTONE_MIGRATION"));
+    assert!(stdout.contains("Migrated 2 ticket file(s)"));
+
+    let ms_path = dir.path().join("work/milestone-1.task.md");
+    assert!(ms_path.exists());
+    assert!(!dir.path().join("work/milestone-1.milestone.md").exists());
+    let ms_content = fs::read_to_string(&ms_path).unwrap();
+    assert!(ms_content.contains("ticket_type: milestone"));
+    assert!(!ms_content.contains("is_milestone"));
+
+    let task_content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(task_content.contains("relations:"));
+    assert!(task_content.contains("contains:"));
+    assert!(!task_content.contains("milestones:"));
+
+    let fix_again = ticketry(&dir, &["fix"]);
+    assert!(fix_again.status.success());
+    let stdout2 = String::from_utf8_lossy(&fix_again.stdout);
+    assert!(stdout2.contains("No issues found"));
+
+    ticketry(&dir, &["index", "--full"]);
+    let list = ticketry(&dir, &["milestone", "list"]);
+    assert!(list.status.success());
+    let list_out = String::from_utf8_lossy(&list.stdout);
+    assert!(list_out.contains("Release"));
+
+    let show = ticketry(
+        &dir,
+        &[
+            "milestone",
+            "show",
+            "11111111-1111-1111-1111-111111111111",
+        ],
+    );
+    assert!(show.status.success());
+    let show_out = String::from_utf8_lossy(&show.stdout);
+    assert!(show_out.contains("Work item"));
+}
+
+#[test]
+fn milestone_new_uses_migrated_format() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+
+    let out = ticketry(&dir, &["milestone", "new", "Sprint"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+
+    let work: Vec<_> = fs::read_dir(dir.path().join("work"))
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(work.iter().any(|n| n.ends_with(".task.md") && n.starts_with("milestone-")));
+    assert!(!work.iter().any(|n| n.ends_with(".milestone.md")));
+
+    let path = work
+        .iter()
+        .find(|n| n.starts_with("milestone-") && n.ends_with(".task.md"))
+        .map(|n| dir.path().join("work").join(n))
+        .unwrap();
+    let content = fs::read_to_string(path).unwrap();
+    assert!(content.contains("ticket_type: milestone"));
+}

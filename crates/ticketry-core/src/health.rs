@@ -94,6 +94,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_field_schema(&mut issues, db, repo_root, branch);
     check_hierarchy_rules(&mut issues, db, repo_root, branch);
     check_body_rules(&mut issues, db, repo_root, branch);
+    check_milestone_migration(&mut issues, repo_root);
     issues
 }
 
@@ -871,6 +872,41 @@ fn check_body_rules(issues: &mut Vec<HealthIssue>, db: &Database, repo_root: &Pa
     }
 }
 
+/// Detect ticket files still using the legacy milestone format.
+fn check_milestone_migration(issues: &mut Vec<HealthIssue>, repo_root: &Path) {
+    let legacy = match crate::milestone_migration::find_legacy_files(repo_root) {
+        Ok(f) => f,
+        Err(_) => return,
+    };
+    if legacy.is_empty() {
+        return;
+    }
+
+    let mut detail = String::from(
+        "Some ticket files use the legacy milestone format. \
+         Run `ticketry fix` to migrate them to `ticket_type: milestone` and \
+         `relations.contains`.\n",
+    );
+    for item in &legacy {
+        let rel = item
+            .path
+            .strip_prefix(repo_root)
+            .unwrap_or(&item.path)
+            .display();
+        detail.push_str(&format!("\n  {rel}: {}", item.reasons.join(", ")));
+    }
+
+    issues.push(HealthIssue::warn(
+        "MILESTONE_MIGRATION",
+        format!(
+            "{} ticket file(s) use legacy milestone format",
+            legacy.len()
+        ),
+        detail,
+        true,
+    ));
+}
+
 // ── Fixes ────────────────────────────────────────────────────────────────────
 
 /// Run auto-fixes for all fixable issues found by health checks.
@@ -916,6 +952,15 @@ pub fn run_fixes(db: &Database, repo_root: &Path, branch: &str) -> Result<Vec<St
                             "Fixed ticket references in {} file(s): {}",
                             files,
                             parts.join(", ")
+                        ));
+                    }
+                }
+            }
+            "MILESTONE_MIGRATION" => {
+                if let Ok(count) = crate::milestone_migration::migrate_all(db, repo_root, branch) {
+                    if count > 0 {
+                        fixed.push(format!(
+                            "Migrated {count} ticket file(s) to milestone type + relations format"
                         ));
                     }
                 }
@@ -1517,6 +1562,32 @@ prefix = "task"
             1,
             "heading inside fenced code must not satisfy the rule"
         );
+    }
+
+    #[test]
+    fn check_milestone_migration_surfaces_legacy_files() {
+        let dir = TempDir::new().unwrap();
+        let work = dir.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(
+            work.join("milestone-1.milestone.md"),
+            "---\n\
+id: ms-1\n\
+slug: milestone-1\n\
+status: todo\n\
+is_milestone: true\n\
+title: M\n\
+created_at: '2024-01-01T00:00:00Z'\n\
+updated_at: '2024-01-01T00:00:00Z'\n\
+---\n",
+        )
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_milestone_migration(&mut issues, dir.path());
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "MILESTONE_MIGRATION");
+        assert!(issues[0].fixable);
     }
 
     #[test]

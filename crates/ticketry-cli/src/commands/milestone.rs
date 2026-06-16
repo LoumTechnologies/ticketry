@@ -70,10 +70,20 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
     let slug = config.next_slug(&db, &branch, true, None)?;
     let dir = config.default_ticket_dir(&repo_root);
     std::fs::create_dir_all(&dir)?;
-    let file_path = dir.join(format!("{slug}.milestone.md"));
+    let file_path = dir.join(format!("{slug}.task.md"));
 
-    let content =
-        parser::new_ticket_content(&slug, &status, None, true, &args.title, &[], &[], &[], None, None);
+    let content = parser::new_ticket_content(
+        &slug,
+        &status,
+        None,
+        false,
+        &args.title,
+        &[],
+        &[],
+        &[],
+        Some("milestone"),
+        None,
+    );
     std::fs::write(&file_path, &content)?;
 
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
