@@ -5,10 +5,13 @@
 //! types are sorted by name, fields by name, relations by name.
 //! No timestamps or runtime nondeterminism is included.
 
+use std::path::Path;
+
 use crate::config::{
-    Action, Automation, Config, FieldType, RelationDirection, Severity, TicketTypeConfig, Trigger,
-    WorkflowRule,
+    Action, Automation, BodyRule, Config, FieldType, RelationDirection, Severity,
+    TicketTypeConfig, Trigger, WorkflowRule,
 };
+use crate::templates;
 
 /// Sentinel markers used to delimit the generated section in a file.
 pub const SECTION_START: &str = "<!-- ticketry:agents:start -->";
@@ -21,7 +24,7 @@ pub const SECTION_END: &str = "<!-- ticketry:agents:end -->";
 /// per configured type, sorted alphabetically by name.
 ///
 /// Also includes sections for workflow rules and automations (sorted by code).
-pub fn render_agents_section(config: &Config) -> String {
+pub fn render_agents_section(config: &Config, repo_root: Option<&Path>) -> String {
     let mut out = String::new();
 
     out.push_str("## Ticket Types\n\n");
@@ -44,7 +47,7 @@ pub fn render_agents_section(config: &Config) -> String {
         types.sort_by(|a, b| a.name.cmp(&b.name));
 
         for tt in types {
-            render_type(&mut out, tt);
+            render_type(&mut out, tt, repo_root);
         }
     }
 
@@ -76,7 +79,7 @@ pub fn render_agents_section(config: &Config) -> String {
 }
 
 /// Append the Markdown subsection for one ticket type to `out`.
-fn render_type(out: &mut String, tt: &TicketTypeConfig) {
+fn render_type(out: &mut String, tt: &TicketTypeConfig, repo_root: Option<&Path>) {
     // Heading: ### Epic (`epic-N`)
     let title = capitalise(&tt.name);
     out.push_str(&format!("### {} (`{}-N`)\n", title, tt.prefix));
@@ -148,7 +151,33 @@ fn render_type(out: &mut String, tt: &TicketTypeConfig) {
         out.push_str(&format!("**Relations:** {}\n", descs.join("; ")));
     }
 
+    if !tt.body_rules.is_empty() {
+        let mut rules = tt.body_rules.clone();
+        rules.sort_by(|a, b| a.heading.cmp(&b.heading));
+        let descs: Vec<String> = rules.iter().map(describe_body_rule).collect();
+        out.push_str(&format!("**Required body sections:** {}\n", descs.join(", ")));
+    }
+
+    if let Some(root) = repo_root {
+        if let Some(template) = templates::load_body_template(root, Some(&tt.name)) {
+            out.push_str("**Body template:**\n```markdown\n");
+            out.push_str(template.trim_end());
+            out.push_str("\n```\n");
+        }
+    }
+
     out.push('\n');
+}
+
+/// Produce a human-readable description of a body heading rule.
+///
+/// Example: `Goals (h2, error)`
+fn describe_body_rule(rule: &BodyRule) -> String {
+    let severity = match rule.severity {
+        Severity::Error => "error",
+        Severity::Warn => "warning",
+    };
+    format!("{} (h{}, {})", rule.heading, rule.level, severity)
 }
 
 /// Append the Markdown list item for one workflow rule to `out`.
@@ -345,9 +374,9 @@ pub fn upsert_section(existing_file_content: &str, section_body: &str) -> String
 mod tests {
     use super::*;
     use crate::config::{
-        Action, Automation, Condition, Config, FieldConfig, FieldType, RelationConfig,
-        RelationDirection, Severity, StatusConfig, Target, TicketConfig, TicketTypeConfig, Trigger,
-        WorkflowConfig, WorkflowRule,
+        Action, Automation, BodyRule, BodyRuleType, Condition, Config, FieldConfig, FieldType,
+        RelationConfig, RelationDirection, Severity, StatusConfig, Target, TicketConfig,
+        TicketTypeConfig, Trigger, WorkflowConfig, WorkflowRule,
     };
 
     fn minimal_config() -> Config {
@@ -365,7 +394,7 @@ mod tests {
     #[test]
     fn empty_config_produces_default_note() {
         let cfg = minimal_config();
-        let output = render_agents_section(&cfg);
+        let output = render_agents_section(&cfg, None);
         assert!(output.contains("No `[[ticket_types]]`"));
         assert!(output.contains("task")); // id_prefix default
                                           // No subsections
@@ -402,7 +431,7 @@ mod tests {
             body_rules: vec![],
         }];
 
-        let output = render_agents_section(&cfg);
+        let output = render_agents_section(&cfg, None);
         assert!(output.contains("### Task (`task-N`)"));
         assert!(output.contains("**Required fields:** owner (string)"));
         assert!(output.contains("**Optional fields:** estimate"));
@@ -461,7 +490,7 @@ mod tests {
             },
         ];
 
-        let output = render_agents_section(&cfg);
+        let output = render_agents_section(&cfg, None);
 
         // Types sorted alphabetically: epic before task.
         let epic_pos = output.find("### Epic").expect("epic section missing");
@@ -503,8 +532,8 @@ mod tests {
             body_rules: vec![],
         }];
 
-        let first = render_agents_section(&cfg);
-        let second = render_agents_section(&cfg);
+        let first = render_agents_section(&cfg, None);
+        let second = render_agents_section(&cfg, None);
         assert_eq!(first, second, "output must be byte-for-byte identical");
     }
 
@@ -541,7 +570,7 @@ mod tests {
     #[test]
     fn workflow_rules_and_automations_render_when_empty() {
         let cfg = minimal_config();
-        let output = render_agents_section(&cfg);
+        let output = render_agents_section(&cfg, None);
 
         assert!(output.contains("## Workflow Rules"));
         assert!(output.contains("No workflow rules are configured."));
@@ -583,7 +612,7 @@ mod tests {
             automations: vec![],
         };
 
-        let output = render_agents_section(&cfg);
+        let output = render_agents_section(&cfg, None);
 
         // Rules section should exist and contain both rules
         assert!(output.contains("## Workflow Rules"));
@@ -629,7 +658,7 @@ mod tests {
             ],
         };
 
-        let output = render_agents_section(&cfg);
+        let output = render_agents_section(&cfg, None);
 
         // Automations section should exist
         assert!(output.contains("## Automations"));
@@ -646,6 +675,138 @@ mod tests {
             close_pos < unblock_pos,
             "automations should be sorted by code"
         );
+    }
+
+    #[test]
+    fn body_rules_render_required_sections() {
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "epic".into(),
+            prefix: "epic".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![],
+            body_rules: vec![
+                BodyRule {
+                    rule_type: BodyRuleType::RequiredHeading,
+                    heading: "Success Criteria".into(),
+                    level: 2,
+                    severity: Severity::Error,
+                },
+                BodyRule {
+                    rule_type: BodyRuleType::RequiredHeading,
+                    heading: "Goals".into(),
+                    level: 2,
+                    severity: Severity::Warn,
+                },
+            ],
+        }];
+
+        let output = render_agents_section(&cfg, None);
+        assert!(output.contains("**Required body sections:** Goals (h2, warning), Success Criteria (h2, error)"));
+    }
+
+    #[test]
+    fn body_rules_omitted_when_empty() {
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "task".into(),
+            prefix: "task".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![],
+            body_rules: vec![],
+        }];
+
+        let output = render_agents_section(&cfg, None);
+        assert!(!output.contains("**Required body sections:**"));
+    }
+
+    #[test]
+    fn body_template_renders_verbatim_in_fenced_block() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-agents-template-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let templates = dir.join(".ticketry/templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(
+            templates.join("epic.md"),
+            "## Goals\n\n## Non-Goals\n\n## Success Criteria\n",
+        )
+        .unwrap();
+
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "epic".into(),
+            prefix: "epic".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![],
+            body_rules: vec![],
+        }];
+
+        let output = render_agents_section(&cfg, Some(&dir));
+        assert!(output.contains("**Body template:**\n```markdown\n## Goals\n\n## Non-Goals\n\n## Success Criteria\n```"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn body_template_omitted_when_file_missing() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-agents-template-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "epic".into(),
+            prefix: "epic".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![],
+            body_rules: vec![],
+        }];
+
+        let output = render_agents_section(&cfg, Some(&dir));
+        assert!(!output.contains("**Body template:**"));
+
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn body_template_shows_placeholders_verbatim() {
+        let dir = std::env::temp_dir().join(format!(
+            "ticketry-agents-template-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let templates = dir.join(".ticketry/templates");
+        std::fs::create_dir_all(&templates).unwrap();
+        std::fs::write(templates.join("task.md"), "## {{title}}\n\nOwner: {{assignee}}\n").unwrap();
+
+        let mut cfg = minimal_config();
+        cfg.ticket_types = vec![TicketTypeConfig {
+            name: "task".into(),
+            prefix: "task".into(),
+            allowed_children: vec![],
+            allowed_parents: vec![],
+            relations: vec![],
+            fields: vec![],
+            body_rules: vec![],
+        }];
+
+        let output = render_agents_section(&cfg, Some(&dir));
+        assert!(output.contains("## {{title}}"));
+        assert!(output.contains("Owner: {{assignee}}"));
+        assert!(!output.contains("## My Title"));
+
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -679,8 +840,8 @@ mod tests {
             }],
         };
 
-        let first = render_agents_section(&cfg);
-        let second = render_agents_section(&cfg);
+        let first = render_agents_section(&cfg, None);
+        let second = render_agents_section(&cfg, None);
         assert_eq!(first, second, "output must be byte-for-byte identical");
     }
 }

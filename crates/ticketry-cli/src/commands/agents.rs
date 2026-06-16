@@ -18,7 +18,7 @@ pub fn run(args: AgentsArgs) -> Result<()> {
     let repo_root = ticketry_core::git::find_repo_root(&std::env::current_dir()?)?;
     let config = ticketry_core::Config::load(&repo_root)?;
 
-    let section = render_agents_section(&config);
+    let section = render_agents_section(&config, Some(&repo_root));
 
     match args.output {
         None => {
