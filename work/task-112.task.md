@@ -1,7 +1,7 @@
 ---
 id: ce37a60e-4970-490f-8c8f-1ecc76679b93
 slug: task-112
-status: todo
+status: done
 title: Add full_path column to ticketry list (-c full_path)
 created_at: 2026-06-16T22:21:53.375395603Z
 updated_at: 2026-06-16T22:21:53.375395603Z
