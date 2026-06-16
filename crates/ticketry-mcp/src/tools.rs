@@ -94,7 +94,7 @@ pub(crate) fn tools_manifest() -> Value {
     json!([
         {
             "name": "list_tickets",
-            "description": "List tickets. Use mode='next' for unblocked, mode='blocked' for blocked, or pass a query for text search.",
+            "description": "List tickets. Use mode='next' for unblocked, mode='blocked' for blocked, or pass a query for text search. Each ticket includes path (repo-relative) and full_path (absolute filesystem path).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -109,7 +109,7 @@ pub(crate) fn tools_manifest() -> Value {
         },
         {
             "name": "get_ticket",
-            "description": "Get a single ticket by ID.",
+            "description": "Get a single ticket by ID. Response includes path (repo-relative) and full_path (absolute filesystem path).",
             "inputSchema": {
                 "type": "object",
                 "required": ["id"],
@@ -199,7 +199,7 @@ pub(crate) fn tools_manifest() -> Value {
         },
         {
             "name": "board",
-            "description": "Show kanban board grouped by status.",
+            "description": "Show kanban board grouped by status. Each ticket includes path (repo-relative) and full_path (absolute filesystem path).",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -222,7 +222,7 @@ pub(crate) fn tools_manifest() -> Value {
         },
         {
             "name": "thread_show",
-            "description": "Show the conversation thread for a ticket with word-level git-blame attribution. No signatures or formatting voices — git blame IS the attribution layer. Use agent parameter to set perspective (utterances from the calling agent are marked as [you]). Agent identity falls back to GIT_AUTHOR_NAME env var or git config.",
+            "description": "Show the conversation thread for a ticket with word-level git-blame attribution. No signatures or formatting voices — git blame IS the attribution layer. Use agent parameter to set perspective (utterances from the calling agent are marked as [you]). Agent identity falls back to GIT_AUTHOR_NAME env var or git config. Response includes path (repo-relative), full_path (absolute), and file_path (legacy alias for full_path).",
             "inputSchema": {
                 "type": "object",
                 "required": ["id"],

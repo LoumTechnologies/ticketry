@@ -125,6 +125,18 @@ ticketry list -S -priority              # sort descending
 ticketry list -c full_path,path,slug,title,effort  # full_path is absolute; path is repo-relative
 ```
 
+**Path fields** — ticket file locations use consistent names across CLI and MCP:
+
+| Field | Meaning | Example |
+|-------|---------|---------|
+| `path` | Repo-relative file location | `work/task-49.task.md` |
+| `full_path` | Absolute filesystem path | `/home/user/src/ticketry/work/task-49.task.md` |
+| `file` | Legacy alias for absolute (`show --plain`, colored `File:`) | same as `full_path` |
+
+`ticketry list -c path,full_path` and `ticketry show <id> --plain` expose both standard
+fields. MCP `list_tickets`, `get_ticket`, `board`, and `thread_show` return `path` and
+`full_path`; `thread_show` also includes `file_path` (legacy alias for `full_path`).
+
 **Dependencies:**
 
 ```sh test

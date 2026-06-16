@@ -55,6 +55,9 @@ helper to inspect parameters.
 - **Custom fields**: any YAML frontmatter fields survive round-trips.
   Filter with `-f key=value`, sort with `-S key`.
   Limit output columns with `-c slug,title,preferred-model` to reduce context.
+- **Path fields**: `path` is repo-relative; `full_path` is absolute (`list -c`, `show --plain`,
+  MCP `list_tickets`/`get_ticket`/`thread_show`). CLI `file:` / colored `File:` and MCP
+  `file_path` are legacy aliases for the absolute path.
 - **Manual edits**: if you edit a ticket file directly, run `ticketry index`.
   Indexing is incremental — branches whose tip hasn't moved are skipped
   (`ticketry index --full` forces a complete rebuild).

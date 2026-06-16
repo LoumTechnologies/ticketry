@@ -1,7 +1,7 @@
 ---
 id: f4646ad5-3cb3-4ed8-8f13-a93e92f296c9
 slug: task-118
-status: todo
+status: done
 title: Document path vs full_path semantics across CLI and MCP
 depends_on:
 - 1640fabe-b0a5-489f-98b6-9ed905ee1d62
@@ -39,6 +39,6 @@ Update docs:
 
 ## Acceptance criteria
 
-- [ ] `path` vs `full_path` semantics documented in getting-started
-- [ ] AGENTS.md mentions both fields and where they appear
-- [ ] Legacy `file` / `file_path` aliases called out where they still exist
+- [x] `path` vs `full_path` semantics documented in getting-started
+- [x] AGENTS.md mentions both fields and where they appear
+- [x] Legacy `file` / `file_path` aliases called out where they still exist
