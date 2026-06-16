@@ -50,6 +50,8 @@ pub(crate) fn handle_get_ticket(server: &Server, args: &Value, branch: &str) -> 
     let warning = cycle_warning(&t.id, &cycle_ids);
     let states = server.db.get_ticket_branch_states(query)?;
     let mut val = serde_json::to_value(&t)?;
+    val["full_path"] = json!(ticketry_core::absolute(&t.path));
+    val["path"] = json!(ticketry_core::relative(&server.repo_root, &t.path));
     if states.len() > 1 {
         val["branch_states"] = json!(states
             .iter()

@@ -1,7 +1,7 @@
 ---
 id: f728e34f-f65a-43bc-9729-2bc61fe7096d
 slug: task-116
-status: todo
+status: in-progress
 title: Add path and full_path fields to MCP get_ticket response
 depends_on:
 - b4e9a60e-b0ac-40b3-a947-2994541e90c5

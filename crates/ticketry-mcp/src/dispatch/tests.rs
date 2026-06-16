@@ -198,6 +198,15 @@ fn get_ticket_by_uuid_returns_full_ticket() {
 
     assert_eq!(result["id"], "uuid-abc");
     assert_eq!(result["status"], "in-progress");
+    assert_eq!(result["path"], "work/task-abc.task.md");
+    assert_eq!(
+        result["full_path"],
+        ts.server
+            .repo_root
+            .join("work/task-abc.task.md")
+            .to_string_lossy()
+            .into_owned()
+    );
 }
 
 #[test]
