@@ -10,6 +10,7 @@ pub mod parser;
 pub mod templates;
 pub mod reference;
 pub mod thread;
+pub mod transclusion;
 pub mod ticket;
 pub mod validation;
 pub mod workflow;
@@ -29,6 +30,7 @@ pub use thread::{
     resolve_agent_identity, thread_history, word_level_blame, LineAnnotation, TextSpan, ThreadLine,
     ThreadSnapshot, Utterance,
 };
+pub use transclusion::resolve_transclusions;
 pub use ticket::{Frontmatter, Priority, Ticket};
 pub use validation::{
     find_type_config, validate_ticket_fields, validate_ticket_fields_with_lookup, FieldViolation,

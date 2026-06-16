@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Args;
 use colored::Colorize;
-use ticketry_core::TicketFilter;
+use ticketry_core::{resolve_transclusions, TicketFilter};
 
 #[derive(Args)]
 pub struct ShowArgs {
@@ -108,8 +108,9 @@ pub fn run(args: ShowArgs) -> Result<()> {
             }
         }
         if !ticket.description.is_empty() {
+            let description = resolve_transclusions(&ticket.description, &repo_root);
             println!("description:");
-            for line in ticket.description.lines() {
+            for line in description.lines() {
                 println!("  {line}");
             }
         }
@@ -230,7 +231,7 @@ pub fn run(args: ShowArgs) -> Result<()> {
 
     if !ticket.description.is_empty() {
         println!("{}", sep.dimmed());
-        println!("{}", ticket.description);
+        println!("{}", resolve_transclusions(&ticket.description, &repo_root));
     }
     println!("{}", sep.dimmed());
 
