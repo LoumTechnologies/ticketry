@@ -38,6 +38,7 @@ fn is_ticket_path_recognizes_extensions() {
     assert!(is_ticket_path(Path::new("work/task-1.task.md")));
     assert!(is_ticket_path(Path::new("work/milestone-1.milestone.md")));
     assert!(is_ticket_path(Path::new("work/doc-1.doc.md")));
+    assert!(is_ticket_path(Path::new("work/decision-1.decision.md")));
     assert!(!is_ticket_path(Path::new("README.md")));
     assert!(!is_ticket_path(Path::new("work/task-1.md")));
 }

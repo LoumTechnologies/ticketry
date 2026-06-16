@@ -96,7 +96,10 @@ fn extract_includable_body(path: &Path, raw: &str) -> String {
         .file_name()
         .and_then(|n| n.to_str())
         .is_some_and(|n| {
-            n.ends_with(".task.md") || n.ends_with(".milestone.md") || n.ends_with(".doc.md")
+            n.ends_with(".task.md")
+                || n.ends_with(".milestone.md")
+                || n.ends_with(".doc.md")
+                || n.ends_with(".decision.md")
         });
 
     if is_ticket_file || raw.starts_with("---\n") {

@@ -30,6 +30,9 @@ pub struct TicketConfig {
     /// Slug prefix for documentation entities (`doc-1`, `doc-2`, …).
     #[serde(default = "default_doc_prefix")]
     pub doc_prefix: String,
+    /// Slug prefix for decision entities (`decision-1`, `decision-2`, …).
+    #[serde(default = "default_decision_prefix")]
+    pub decision_prefix: String,
     /// Where new tickets are written by default (relative to repo root).
     #[serde(default = "default_location")]
     pub default_location: String,
@@ -55,6 +58,9 @@ fn default_milestone_prefix() -> String {
 fn default_doc_prefix() -> String {
     "doc".to_string()
 }
+fn default_decision_prefix() -> String {
+    "decision".to_string()
+}
 fn default_location() -> String {
     "work".to_string()
 }
@@ -65,6 +71,7 @@ impl Default for TicketConfig {
             id_prefix: default_id_prefix(),
             milestone_prefix: default_milestone_prefix(),
             doc_prefix: default_doc_prefix(),
+            decision_prefix: default_decision_prefix(),
             default_location: default_location(),
             definition_of_done: vec![],
             min_body: None,
@@ -527,6 +534,7 @@ default = "todo"
         let cfg: Config = toml::from_str(MINIMAL).expect("minimal config should parse");
         assert!(cfg.ticket_types.is_empty());
         assert_eq!(cfg.ticket.doc_prefix, "doc");
+        assert_eq!(cfg.ticket.decision_prefix, "decision");
     }
 
     #[test]

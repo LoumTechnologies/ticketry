@@ -180,6 +180,7 @@ pub fn scan_repo(repo_root: &Path) -> Result<Vec<PathBuf>> {
                 if name.ends_with(".task.md")
                     || name.ends_with(".milestone.md")
                     || name.ends_with(".doc.md")
+                    || name.ends_with(".decision.md")
                 {
                     paths.push(path);
                 }

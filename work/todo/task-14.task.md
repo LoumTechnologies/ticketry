@@ -1,7 +1,7 @@
 ---
 id: 898d0cf1-9a07-4815-bcfb-558470913e9b
 slug: task-14
-status: todo
+status: done
 title: Add decision entity type for recording architectural decisions
 milestones:
 - 882bf746-2a99-44a6-8131-c3fd90cfa41c

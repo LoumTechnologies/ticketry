@@ -21,6 +21,7 @@ fn main() -> Result<()> {
         Command::Delete(args) => commands::delete::run(args),
         Command::Milestone(args) => commands::milestone::run(args),
         Command::Doc(args) => commands::doc::run(args),
+        Command::Decision(args) => commands::decision::run(args),
         Command::Index(args) => commands::sync::run(args),
         Command::Ac(args) => commands::ac::run(args),
         Command::Note(args) => commands::note::run(args),

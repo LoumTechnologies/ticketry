@@ -3,7 +3,7 @@ use std::path::Path;
 use crate::error::{Error, Result};
 use crate::meta::TicketMeta;
 
-/// Returns true when `path` ends with `.task.md`, `.milestone.md`, or `.doc.md`.
+/// Returns true when `path` ends with a known ticket entity extension.
 pub fn is_ticket_path(path: &Path) -> bool {
     path.file_name()
         .and_then(|n| n.to_str())
@@ -11,6 +11,7 @@ pub fn is_ticket_path(path: &Path) -> bool {
             name.ends_with(".task.md")
                 || name.ends_with(".milestone.md")
                 || name.ends_with(".doc.md")
+                || name.ends_with(".decision.md")
         })
 }
 
@@ -22,7 +23,7 @@ pub fn read_meta(path: &Path) -> Result<TicketMeta> {
             .and_then(|n| n.to_str())
             .unwrap_or("<unknown>");
         return Err(Error::Parse(format!(
-            "Not a ticket file (expected *.task.md, *.milestone.md, or *.doc.md): {name}"
+            "Not a ticket file (expected *.task.md, *.milestone.md, *.doc.md, or *.decision.md): {name}"
         )));
     }
     let content = std::fs::read_to_string(path)?;

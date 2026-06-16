@@ -36,6 +36,8 @@ pub enum Command {
     Milestone(super::commands::milestone::MilestoneArgs),
     /// Documentation entity subcommands
     Doc(super::commands::doc::DocArgs),
+    /// Architectural decision record subcommands
+    Decision(super::commands::decision::DecisionArgs),
     /// Re-index all branches and worktrees into the database
     Index(super::commands::sync::IndexArgs),
     /// Manage acceptance-criteria items

@@ -6,6 +6,7 @@ pub mod board;
 pub mod commits;
 pub mod completions;
 pub mod delete;
+pub mod decision;
 pub mod doc;
 pub mod edit;
 pub mod fix;

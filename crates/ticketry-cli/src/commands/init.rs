@@ -27,6 +27,7 @@ default = "todo"
 id_prefix = "task"
 milestone_prefix = "milestone"
 doc_prefix = "doc"
+decision_prefix = "decision"
 default_location = "work"
 "#;
         fs::write(&config_path, config_toml)?;

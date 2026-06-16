@@ -589,7 +589,11 @@ pub fn read_ticket_files_from_branch(
             return git2::TreeWalkResult::Skip;
         }
 
-        if !name.ends_with(".task.md") && !name.ends_with(".milestone.md") {
+        if !name.ends_with(".task.md")
+            && !name.ends_with(".milestone.md")
+            && !name.ends_with(".doc.md")
+            && !name.ends_with(".decision.md")
+        {
             return git2::TreeWalkResult::Ok;
         }
 
