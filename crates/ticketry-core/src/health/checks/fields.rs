@@ -4,7 +4,6 @@ use crate::Database;
 
 use super::super::{HealthIssue, Severity};
 
-
 /// YAML frontmatter field names that are inferred by ticketry (e.g. branch
 /// comes from git, author from commit history). Putting these in YAML is
 /// misleading since the value will be ignored in favor of the inferred one.
@@ -14,7 +13,11 @@ const RESERVED_EXTRA_FIELDS: &[&str] = &["branch", "author"];
 /// values that ticketry infers from context (git branch, commit author, etc.).
 /// These fields end up in `extra` but are never used — ticketry always uses
 /// the inferred value instead.
-pub(crate) fn check_reserved_extra_fields(issues: &mut Vec<HealthIssue>, db: &Database, branch: &str) {
+pub(crate) fn check_reserved_extra_fields(
+    issues: &mut Vec<HealthIssue>,
+    db: &Database,
+    branch: &str,
+) {
     let tickets = match db.query_tickets(&crate::TicketFilter {
         branch: Some(branch.to_string()),
         ..Default::default()

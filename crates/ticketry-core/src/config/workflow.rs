@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-
 /// The `[workflow]` table. Holds declarative workflow rules (task-79) and
 /// reactive automations (task-84).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]

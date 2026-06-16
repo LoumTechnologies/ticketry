@@ -1,29 +1,29 @@
 use super::*;
 use crate::error::{Error, Result};
 
-    const MINIMAL: &str = r#"
+const MINIMAL: &str = r#"
 [statuses]
 list = ["todo", "done"]
 default = "todo"
 "#;
 
-    fn with_types(types: &str) -> String {
-        format!("{MINIMAL}{types}")
-    }
+fn with_types(types: &str) -> String {
+    format!("{MINIMAL}{types}")
+}
 
-    #[test]
-    fn empty_config_is_backward_compatible() {
-        // No [[ticket_types]] → parses fine and yields an empty list.
-        let cfg: Config = toml::from_str(MINIMAL).expect("minimal config should parse");
-        assert!(cfg.ticket_types.is_empty());
-        assert_eq!(cfg.ticket.doc_prefix, "doc");
-        assert_eq!(cfg.ticket.decision_prefix, "decision");
-    }
+#[test]
+fn empty_config_is_backward_compatible() {
+    // No [[ticket_types]] → parses fine and yields an empty list.
+    let cfg: Config = toml::from_str(MINIMAL).expect("minimal config should parse");
+    assert!(cfg.ticket_types.is_empty());
+    assert_eq!(cfg.ticket.doc_prefix, "doc");
+    assert_eq!(cfg.ticket.decision_prefix, "decision");
+}
 
-    #[test]
-    fn sample_config_parses_into_ticket_types() {
-        let toml_src = with_types(
-            r#"
+#[test]
+fn sample_config_parses_into_ticket_types() {
+    let toml_src = with_types(
+        r#"
 [[ticket_types]]
 name = "epic"
 prefix = "epic"
@@ -52,33 +52,33 @@ prefix = "task"
   type = "string"
   pattern = "^[A-Z]+-[0-9]+$"
 "#,
-        );
+    );
 
-        let cfg: Config = toml::from_str(&toml_src).expect("sample config should parse");
-        assert_eq!(cfg.ticket_types.len(), 2);
+    let cfg: Config = toml::from_str(&toml_src).expect("sample config should parse");
+    assert_eq!(cfg.ticket_types.len(), 2);
 
-        let epic = &cfg.ticket_types[0];
-        assert_eq!(epic.name, "epic");
-        assert_eq!(epic.prefix, "epic");
-        assert_eq!(epic.allowed_children, ["task", "bug"]);
-        assert_eq!(epic.relations.len(), 1);
-        assert_eq!(epic.relations[0].name, "contains");
-        assert_eq!(epic.relations[0].direction, RelationDirection::ManyToMany);
-        assert_eq!(epic.fields[0].field_type, FieldType::Enum);
-        assert!(epic.fields[0].required);
-        assert_eq!(epic.fields[0].allowed_values, ["low", "high"]);
+    let epic = &cfg.ticket_types[0];
+    assert_eq!(epic.name, "epic");
+    assert_eq!(epic.prefix, "epic");
+    assert_eq!(epic.allowed_children, ["task", "bug"]);
+    assert_eq!(epic.relations.len(), 1);
+    assert_eq!(epic.relations[0].name, "contains");
+    assert_eq!(epic.relations[0].direction, RelationDirection::ManyToMany);
+    assert_eq!(epic.fields[0].field_type, FieldType::Enum);
+    assert!(epic.fields[0].required);
+    assert_eq!(epic.fields[0].allowed_values, ["low", "high"]);
 
-        let task = &cfg.ticket_types[1];
-        assert!(task.allowed_children.is_empty());
-        assert!(task.relations.is_empty());
-        assert_eq!(task.fields[0].field_type, FieldType::Integer);
-        assert_eq!(task.fields[1].pattern.as_deref(), Some("^[A-Z]+-[0-9]+$"));
-    }
+    let task = &cfg.ticket_types[1];
+    assert!(task.allowed_children.is_empty());
+    assert!(task.relations.is_empty());
+    assert_eq!(task.fields[0].field_type, FieldType::Integer);
+    assert_eq!(task.fields[1].pattern.as_deref(), Some("^[A-Z]+-[0-9]+$"));
+}
 
-    #[test]
-    fn body_rules_parse_warning_alias_and_default_error() {
-        let toml_src = with_types(
-            r#"
+#[test]
+fn body_rules_parse_warning_alias_and_default_error() {
+    let toml_src = with_types(
+        r#"
 [[ticket_types]]
 name = "task"
 prefix = "task"
@@ -94,25 +94,25 @@ prefix = "task"
   level = 3
   severity = "warning"
 "#,
-        );
+    );
 
-        let cfg: Config = toml::from_str(&toml_src).expect("body rules should parse");
-        let rules = &cfg.ticket_types[0].body_rules;
+    let cfg: Config = toml::from_str(&toml_src).expect("body rules should parse");
+    let rules = &cfg.ticket_types[0].body_rules;
 
-        assert_eq!(rules.len(), 2);
-        assert_eq!(rules[0].rule_type, BodyRuleType::RequiredHeading);
-        assert_eq!(rules[0].heading, "Goals");
-        assert_eq!(rules[0].level, 2);
-        assert_eq!(rules[0].severity, Severity::Error);
-        assert_eq!(rules[1].heading, "Risks");
-        assert_eq!(rules[1].level, 3);
-        assert_eq!(rules[1].severity, Severity::Warn);
-    }
+    assert_eq!(rules.len(), 2);
+    assert_eq!(rules[0].rule_type, BodyRuleType::RequiredHeading);
+    assert_eq!(rules[0].heading, "Goals");
+    assert_eq!(rules[0].level, 2);
+    assert_eq!(rules[0].severity, Severity::Error);
+    assert_eq!(rules[1].heading, "Risks");
+    assert_eq!(rules[1].level, 3);
+    assert_eq!(rules[1].severity, Severity::Warn);
+}
 
-    #[test]
-    fn unknown_field_type_errors_at_load_time() {
-        let toml_src = with_types(
-            r#"
+#[test]
+fn unknown_field_type_errors_at_load_time() {
+    let toml_src = with_types(
+        r#"
 [[ticket_types]]
 name = "task"
 prefix = "task"
@@ -121,48 +121,48 @@ prefix = "task"
   name = "weird"
   type = "float"
 "#,
-        );
-        let result: std::result::Result<Config, _> = toml::from_str(&toml_src);
-        assert!(
-            result.is_err(),
-            "unknown field type `float` must be rejected"
-        );
-    }
+    );
+    let result: std::result::Result<Config, _> = toml::from_str(&toml_src);
+    assert!(
+        result.is_err(),
+        "unknown field type `float` must be rejected"
+    );
+}
 
-    #[test]
-    fn unknown_key_errors_at_load_time() {
-        // deny_unknown_fields guards against typos / stale schema keys.
-        let toml_src = with_types(
-            r#"
+#[test]
+fn unknown_key_errors_at_load_time() {
+    // deny_unknown_fields guards against typos / stale schema keys.
+    let toml_src = with_types(
+        r#"
 [[ticket_types]]
 name = "task"
 prefix = "task"
 allowd_children = ["bug"]
 "#,
-        );
-        let result: std::result::Result<Config, _> = toml::from_str(&toml_src);
-        assert!(result.is_err(), "unknown key `allowd_children` must error");
-    }
+    );
+    let result: std::result::Result<Config, _> = toml::from_str(&toml_src);
+    assert!(result.is_err(), "unknown key `allowd_children` must error");
+}
 
-    /// Parse a full config from a TOML string and run load-time validation,
-    /// mirroring what `Config::load` does after reading the file.
-    fn parse(toml_src: &str) -> Result<Config> {
-        let config: Config = toml::from_str(toml_src)?;
-        config.validate()?;
-        Ok(config)
-    }
+/// Parse a full config from a TOML string and run load-time validation,
+/// mirroring what `Config::load` does after reading the file.
+fn parse(toml_src: &str) -> Result<Config> {
+    let config: Config = toml::from_str(toml_src)?;
+    config.validate()?;
+    Ok(config)
+}
 
-    const BASE: &str = r#"
+const BASE: &str = r#"
 [statuses]
 list = ["todo", "in-progress", "done", "cancelled"]
 default = "todo"
 "#;
 
-    #[test]
-    fn parses_all_three_rule_shapes() {
-        let toml_src = format!(
-            "{BASE}{}",
-            r#"
+#[test]
+fn parses_all_three_rule_shapes() {
+    let toml_src = format!(
+        "{BASE}{}",
+        r#"
 # 1. Transition guard
 [[workflow.rules]]
 code = "reviewer-required"
@@ -188,27 +188,27 @@ severity = "error"
 message = "Merged work cannot be cancelled."
 forbid_if = { field = "merged_at", present = true }
 "#
-        );
+    );
 
-        let config = parse(&toml_src).expect("valid config should parse");
-        let rules = &config.workflow.rules;
-        assert_eq!(rules.len(), 3);
+    let config = parse(&toml_src).expect("valid config should parse");
+    let rules = &config.workflow.rules;
+    assert_eq!(rules.len(), 3);
 
-        assert_eq!(rules[0].code, "reviewer-required");
-        assert!(rules[0].require.is_some());
-        assert_eq!(rules[0].severity, Severity::Error);
+    assert_eq!(rules[0].code, "reviewer-required");
+    assert!(rules[0].require.is_some());
+    assert_eq!(rules[0].severity, Severity::Error);
 
-        assert_eq!(rules[1].require_all.as_ref().unwrap().len(), 2);
+    assert_eq!(rules[1].require_all.as_ref().unwrap().len(), 2);
 
-        assert!(rules[2].forbid_if.is_some());
-        assert_eq!(rules[2].severity, Severity::Error);
-    }
+    assert!(rules[2].forbid_if.is_some());
+    assert_eq!(rules[2].severity, Severity::Error);
+}
 
-    #[test]
-    fn rejects_multiple_condition_slots() {
-        let toml_src = format!(
-            "{BASE}{}",
-            r#"
+#[test]
+fn rejects_multiple_condition_slots() {
+    let toml_src = format!(
+        "{BASE}{}",
+        r#"
 [[workflow.rules]]
 code = "conflicting"
 on_transition_to = "done"
@@ -216,33 +216,33 @@ message = "boom"
 require = { field = "tested", eq = true }
 forbid_if = { field = "merged_at", present = true }
 "#
-        );
+    );
 
-        let err = parse(&toml_src).expect_err("conflicting condition slots must error");
-        assert!(matches!(err, Error::Config(_)), "got: {err:?}");
-    }
+    let err = parse(&toml_src).expect_err("conflicting condition slots must error");
+    assert!(matches!(err, Error::Config(_)), "got: {err:?}");
+}
 
-    #[test]
-    fn rejects_missing_condition_slot() {
-        let toml_src = format!(
-            "{BASE}{}",
-            r#"
+#[test]
+fn rejects_missing_condition_slot() {
+    let toml_src = format!(
+        "{BASE}{}",
+        r#"
 [[workflow.rules]]
 code = "empty"
 on_transition_to = "done"
 message = "no condition set"
 "#
-        );
+    );
 
-        let err = parse(&toml_src).expect_err("rule with no condition must error");
-        assert!(matches!(err, Error::Config(_)), "got: {err:?}");
-    }
+    let err = parse(&toml_src).expect_err("rule with no condition must error");
+    assert!(matches!(err, Error::Config(_)), "got: {err:?}");
+}
 
-    #[test]
-    fn rejects_unknown_field_in_rule() {
-        let toml_src = format!(
-            "{BASE}{}",
-            r#"
+#[test]
+fn rejects_unknown_field_in_rule() {
+    let toml_src = format!(
+        "{BASE}{}",
+        r#"
 [[workflow.rules]]
 code = "typo"
 on_transition_to = "done"
@@ -250,17 +250,17 @@ message = "has a typo'd key"
 require = { field = "tested", eq = true }
 requrie_all = []
 "#
-        );
+    );
 
-        let err = parse(&toml_src).expect_err("unknown field must error");
-        assert!(matches!(err, Error::Toml(_)), "got: {err:?}");
-    }
+    let err = parse(&toml_src).expect_err("unknown field must error");
+    assert!(matches!(err, Error::Toml(_)), "got: {err:?}");
+}
 
-    #[test]
-    fn workflow_table_is_optional() {
-        let config = parse(BASE).expect("config without [workflow] should parse");
-        assert!(config.workflow.rules.is_empty());
-    }
+#[test]
+fn workflow_table_is_optional() {
+    let config = parse(BASE).expect("config without [workflow] should parse");
+    assert!(config.workflow.rules.is_empty());
+}
 
 mod workflow_tests {
     use super::*;

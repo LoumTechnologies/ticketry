@@ -1,8 +1,8 @@
 use std::path::Path;
 
 use crate::config::{
-    Action, Automation, BodyRule, FieldType, RelationDirection, Severity,
-    TicketTypeConfig, Trigger, WorkflowRule,
+    Action, Automation, BodyRule, FieldType, RelationDirection, Severity, TicketTypeConfig,
+    Trigger, WorkflowRule,
 };
 use crate::templates;
 

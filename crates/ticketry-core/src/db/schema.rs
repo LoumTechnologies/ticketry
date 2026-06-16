@@ -4,7 +4,7 @@ use super::Database;
 
 impl Database {
     pub(crate) fn init_schema(&self) -> Result<()> {
-    self.conn.execute_batch(
+        self.conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS tickets (
             id           TEXT NOT NULL,
@@ -86,31 +86,31 @@ impl Database {
         );
         ",
     )?;
-    // Migrate existing databases that predate the plan/final_summary columns.
-    self.add_column_if_missing("tickets", "plan", "TEXT")?;
-    self.add_column_if_missing("tickets", "final_summary", "TEXT")?;
-    // Migrate for slug column (added for UUID/slug scheme).
-    self.add_column_if_missing("tickets", "slug", "TEXT")?;
-    // Migrate for extra_json column (arbitrary YAML frontmatter fields).
-    self.add_column_if_missing("tickets", "extra_json", "TEXT")?;
-    // Migrate for ticket_type column (ticket categorization).
-    self.add_column_if_missing("tickets", "ticket_type", "TEXT")?;
-    Ok(())
-}
-
-fn add_column_if_missing(&self, table: &str, column: &str, col_type: &str) -> Result<()> {
-    let result = self.conn.execute(
-        &format!("ALTER TABLE {table} ADD COLUMN {column} {col_type}"),
-        [],
-    );
-    match result {
-        Ok(_) => Ok(()),
-        Err(rusqlite::Error::SqliteFailure(_, Some(ref msg)))
-            if msg.contains("duplicate column name") =>
-        {
-            Ok(())
-        }
-        Err(e) => Err(e.into()),
+        // Migrate existing databases that predate the plan/final_summary columns.
+        self.add_column_if_missing("tickets", "plan", "TEXT")?;
+        self.add_column_if_missing("tickets", "final_summary", "TEXT")?;
+        // Migrate for slug column (added for UUID/slug scheme).
+        self.add_column_if_missing("tickets", "slug", "TEXT")?;
+        // Migrate for extra_json column (arbitrary YAML frontmatter fields).
+        self.add_column_if_missing("tickets", "extra_json", "TEXT")?;
+        // Migrate for ticket_type column (ticket categorization).
+        self.add_column_if_missing("tickets", "ticket_type", "TEXT")?;
+        Ok(())
     }
-}
+
+    fn add_column_if_missing(&self, table: &str, column: &str, col_type: &str) -> Result<()> {
+        let result = self.conn.execute(
+            &format!("ALTER TABLE {table} ADD COLUMN {column} {col_type}"),
+            [],
+        );
+        match result {
+            Ok(_) => Ok(()),
+            Err(rusqlite::Error::SqliteFailure(_, Some(ref msg)))
+                if msg.contains("duplicate column name") =>
+            {
+                Ok(())
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
 }

@@ -2,9 +2,7 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use ratatui::widgets::ListState;
-use ticketry_core::{
-    git, Config, Database, Ticket, TicketFilter,
-};
+use ticketry_core::{git, Config, Database, Ticket, TicketFilter};
 
 use crate::theme::{load_theme, Theme};
 

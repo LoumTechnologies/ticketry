@@ -1,6 +1,5 @@
 use std::path::Path;
 
-
 use super::super::HealthIssue;
 
 /// Detect ticket files still using the legacy milestone format.

@@ -1,5 +1,3 @@
-
-
 use crate::config::{Action, Automation, Condition, Target, Trigger};
 use crate::db::Database;
 use crate::error::Result;

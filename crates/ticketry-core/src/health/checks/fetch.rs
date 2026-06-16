@@ -1,6 +1,5 @@
 use std::path::Path;
 
-
 use super::super::HealthIssue;
 
 /// Duration after which the last fetch/pull is considered stale.

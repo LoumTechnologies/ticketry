@@ -1,5 +1,4 @@
 edition = "2021"
 max_width = 100
 use_small_heuristics = "Default"
-imports_granularity = "Crate"
-group_imports = "StdExternalCrate"
+# imports_granularity / group_imports require nightly rustfmt; see rustfmt-nightly.toml

@@ -1,4 +1,3 @@
-
 use crate::Database;
 
 use super::super::HealthIssue;

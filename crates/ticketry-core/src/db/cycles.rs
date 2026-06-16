@@ -7,45 +7,44 @@ use crate::error::Result;
 use super::Database;
 
 impl Database {
-/// Returns the set of ticket IDs that are either directly involved in a
-/// cycle or are hierarchical descendants of a ticket in a cycle.
-pub fn find_cycle_ids_and_affected(&self, branch: &str) -> Result<HashSet<String>> {
-    let all_deps = self.load_all_deps(branch)?;
-    let mut direct: HashSet<String> = HashSet::new();
-    for node in all_deps.keys() {
-        let mut seen = HashSet::new();
-        seen.insert(node.clone());
-        if can_reach(&all_deps, node, node, &mut seen) {
-            direct.insert(node.clone());
-        }
-    }
-    if direct.is_empty() {
-        return Ok(direct);
-    }
-    // Pull all ticket IDs for the branch to find hierarchical descendants.
-    let mut stmt = self
-        .conn
-        .prepare("SELECT id FROM tickets WHERE branch=?1")?;
-    let ids: Vec<String> = stmt
-        .query_map(params![branch], |row| row.get(0))?
-        .filter_map(|r| r.ok())
-        .collect();
-
-    let mut affected = direct.clone();
-    for id in &ids {
-        if affected.contains(id) {
-            continue;
-        }
-        for ancestor in ancestor_ids(id) {
-            if direct.contains(&ancestor) {
-                affected.insert(id.clone());
-                break;
+    /// Returns the set of ticket IDs that are either directly involved in a
+    /// cycle or are hierarchical descendants of a ticket in a cycle.
+    pub fn find_cycle_ids_and_affected(&self, branch: &str) -> Result<HashSet<String>> {
+        let all_deps = self.load_all_deps(branch)?;
+        let mut direct: HashSet<String> = HashSet::new();
+        for node in all_deps.keys() {
+            let mut seen = HashSet::new();
+            seen.insert(node.clone());
+            if can_reach(&all_deps, node, node, &mut seen) {
+                direct.insert(node.clone());
             }
         }
-    }
-    Ok(affected)
-}
+        if direct.is_empty() {
+            return Ok(direct);
+        }
+        // Pull all ticket IDs for the branch to find hierarchical descendants.
+        let mut stmt = self
+            .conn
+            .prepare("SELECT id FROM tickets WHERE branch=?1")?;
+        let ids: Vec<String> = stmt
+            .query_map(params![branch], |row| row.get(0))?
+            .filter_map(|r| r.ok())
+            .collect();
 
+        let mut affected = direct.clone();
+        for id in &ids {
+            if affected.contains(id) {
+                continue;
+            }
+            for ancestor in ancestor_ids(id) {
+                if direct.contains(&ancestor) {
+                    affected.insert(id.clone());
+                    break;
+                }
+            }
+        }
+        Ok(affected)
+    }
 }
 
 // ── Cycle detection helpers (free functions) ─────────────────────────────────
@@ -70,7 +69,10 @@ fn can_reach(
 }
 
 /// Returns a cycle path starting and ending at `from_id`, or `None`.
-pub(crate) fn find_cycle_path(deps: &HashMap<String, Vec<String>>, from_id: &str) -> Option<Vec<String>> {
+pub(crate) fn find_cycle_path(
+    deps: &HashMap<String, Vec<String>>,
+    from_id: &str,
+) -> Option<Vec<String>> {
     let mut path = vec![from_id.to_string()];
     let mut seen = HashSet::new();
     seen.insert(from_id.to_string());

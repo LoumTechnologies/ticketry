@@ -7,8 +7,8 @@ use crate::ticket::{AcItem, Ticket};
 mod cycles;
 mod filter;
 mod query;
-mod relations;
 mod reindex;
+mod relations;
 mod rollup;
 mod schema;
 

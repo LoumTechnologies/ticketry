@@ -5,7 +5,11 @@ use crate::Database;
 use super::super::HealthIssue;
 
 /// Check for tickets whose status differs across branches (planning conflict).
-pub(crate) fn check_status_conflicts(issues: &mut Vec<HealthIssue>, db: &Database, current_branch: &str) {
+pub(crate) fn check_status_conflicts(
+    issues: &mut Vec<HealthIssue>,
+    db: &Database,
+    current_branch: &str,
+) {
     let divergent = match db.find_divergent_ticket_ids() {
         Ok(d) => d,
         Err(_) => return,

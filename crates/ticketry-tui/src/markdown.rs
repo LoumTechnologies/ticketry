@@ -1,7 +1,7 @@
-use ratatui::text::{Line, Span};
-use ratatui::style::{Modifier, Style};
-use ticketry_core::resolve_transclusions;
 use crate::theme::Theme;
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use ticketry_core::resolve_transclusions;
 
 const BOLD: Style = Style::new().add_modifier(Modifier::BOLD);
 const ITALIC: Style = Style::new().add_modifier(Modifier::ITALIC);

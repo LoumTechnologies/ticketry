@@ -46,6 +46,7 @@ impl tracing::field::Visit for XmlVisitor {
 impl<S: Subscriber> Layer<S> for XmlLogLayer {
     fn on_event(&self, event: &Event<'_>, _ctx: Context<'_, S>) {
         let meta = event.metadata();
+        // Wall-clock time at emission, not tracing's internal event timestamp (fine for CLI usage).
         let ts = chrono::Utc::now().to_rfc3339();
         let level = meta.level().as_str();
         let target = xml_escape(meta.target());

@@ -30,7 +30,10 @@ pub(crate) fn ticket_summary(
     v
 }
 
-pub(crate) fn cycle_warning(id: &str, cycle_ids: &std::collections::HashSet<String>) -> Option<String> {
+pub(crate) fn cycle_warning(
+    id: &str,
+    cycle_ids: &std::collections::HashSet<String>,
+) -> Option<String> {
     if cycle_ids.contains(id) {
         Some(format!(
             "Circular dependency detected: ticket {id} or one of its ancestors is part of a dependency cycle"

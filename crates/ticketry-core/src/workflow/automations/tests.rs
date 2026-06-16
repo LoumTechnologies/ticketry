@@ -1,8 +1,8 @@
 use super::*;
 use crate::config::{Action, Automation, Target, Trigger};
-use serde_json::{json, Value as JsonValue};
 use crate::db::Database;
 use crate::ticket::Ticket;
+use serde_json::{json, Value as JsonValue};
 use std::collections::BTreeMap as StdBTreeMap;
 use std::path::PathBuf;
 use tempfile::TempDir;
@@ -661,8 +661,8 @@ fn no_automations_returns_empty() {
 }
 
 fn fields_of(pairs: &[(&str, JsonValue)]) -> TicketFields {
-pairs
-    .iter()
-    .map(|(k, v)| (k.to_string(), v.clone()))
-    .collect()
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.clone()))
+        .collect()
 }

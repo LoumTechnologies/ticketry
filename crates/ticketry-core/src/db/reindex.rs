@@ -9,58 +9,57 @@ use crate::parser;
 use super::Database;
 
 impl Database {
-/// Re-index all `*.task.md` / `*.milestone.md` files in `repo_root` for `branch`.
-///
-/// The entire operation runs inside a SQLite SAVEPOINT so that a partial failure
-/// (e.g. "database is locked" mid-insert) rolls back to the pre-call state instead
-/// of leaving the DB empty after `clear_branch` succeeded.
-pub fn reindex_branch(&self, repo_root: &Path, branch: &str) -> Result<usize> {
-    self.conn.execute_batch("SAVEPOINT reindex")?;
-    let result = self.do_reindex(repo_root, branch);
-    if result.is_ok() {
-        let _ = self.conn.execute_batch("RELEASE SAVEPOINT reindex");
-    } else {
-        let _ = self.conn.execute_batch("ROLLBACK TO SAVEPOINT reindex");
-    }
-    result
-}
-
-fn do_reindex(&self, repo_root: &Path, branch: &str) -> Result<usize> {
-    self.clear_branch(branch)?;
-
-    // Pre-pass: upgrade tickets with slug-based IDs to UUID format.
-    // Agents sometimes create tickets manually without ticketry CLI/MCP.
-    let paths = parser::scan_repo(repo_root)?;
-    for path in &paths {
-        if upgrade_slug_id_to_uuid(path)? {
-            info!("upgraded slug-id ticket to UUID: {}", path.display());
+    /// Re-index all `*.task.md` / `*.milestone.md` files in `repo_root` for `branch`.
+    ///
+    /// The entire operation runs inside a SQLite SAVEPOINT so that a partial failure
+    /// (e.g. "database is locked" mid-insert) rolls back to the pre-call state instead
+    /// of leaving the DB empty after `clear_branch` succeeded.
+    pub fn reindex_branch(&self, repo_root: &Path, branch: &str) -> Result<usize> {
+        self.conn.execute_batch("SAVEPOINT reindex")?;
+        let result = self.do_reindex(repo_root, branch);
+        if result.is_ok() {
+            let _ = self.conn.execute_batch("RELEASE SAVEPOINT reindex");
+        } else {
+            let _ = self.conn.execute_batch("ROLLBACK TO SAVEPOINT reindex");
         }
+        result
     }
 
-    // Pass 1: upsert all tickets so the dependency graph is complete.
-    let mut count = 0;
-    let mut ticket_paths: Vec<PathBuf> = Vec::new();
-    for path in &paths {
-        if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
-            self.upsert_ticket(&ticket)?;
-            count += 1;
-            ticket_paths.push(path.clone());
-        }
-    }
-    // Pass 2: normalize depends_on slugs → UUIDs now that all tickets
-    // are indexed and slug collisions are fully known.
-    for path in &ticket_paths {
-        if self.normalize_depends_on_in_frontmatter(branch, path)? {
-            // Re-parse and re-upsert so that ticket_dependencies
-            // reflects the normalized UUIDs, not the old slugs.
-            if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
-                self.upsert_ticket(&ticket)?;
+    fn do_reindex(&self, repo_root: &Path, branch: &str) -> Result<usize> {
+        self.clear_branch(branch)?;
+
+        // Pre-pass: upgrade tickets with slug-based IDs to UUID format.
+        // Agents sometimes create tickets manually without ticketry CLI/MCP.
+        let paths = parser::scan_repo(repo_root)?;
+        for path in &paths {
+            if upgrade_slug_id_to_uuid(path)? {
+                info!("upgraded slug-id ticket to UUID: {}", path.display());
             }
         }
-    }
-    Ok(count)
-}
 
+        // Pass 1: upsert all tickets so the dependency graph is complete.
+        let mut count = 0;
+        let mut ticket_paths: Vec<PathBuf> = Vec::new();
+        for path in &paths {
+            if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
+                self.upsert_ticket(&ticket)?;
+                count += 1;
+                ticket_paths.push(path.clone());
+            }
+        }
+        // Pass 2: normalize depends_on slugs → UUIDs now that all tickets
+        // are indexed and slug collisions are fully known.
+        for path in &ticket_paths {
+            if self.normalize_depends_on_in_frontmatter(branch, path)? {
+                // Re-parse and re-upsert so that ticket_dependencies
+                // reflects the normalized UUIDs, not the old slugs.
+                if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
+                    self.upsert_ticket(&ticket)?;
+                }
+            }
+        }
+        Ok(count)
+    }
 }
 
 /// Heuristic: does this string look like a UUID?

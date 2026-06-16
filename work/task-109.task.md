@@ -1,12 +1,12 @@
 ---
 id: 5be1f180-a8df-4dd0-9d86-dd7a939f91f1
 slug: task-109
-status: todo
+status: done
 title: 'code review: Minor issues (unstable rustfmt options, fmt drift on check, log timestamps are emit-time)'
 severity: nit
 review: "2026-06-16"
 created_at: 2026-06-16T16:01:12.147773828Z
-updated_at: 2026-06-16T16:10:00Z
+updated_at: 2026-06-16T17:00:00Z
 ---
 
 ## Summary
@@ -38,9 +38,9 @@ Low-severity polish items found during `just check`, log implementation review, 
 - Severity: **nit** (style + minor correctness).
 
 ## Acceptance criteria
-- [ ] `just check` passes with zero output (clean fmt + clippy -D warnings)
-- [ ] No warnings from `cargo fmt` on stable
-- [ ] Log ts comment documents the current behavior (or it is improved)
+- [x] `just check` passes with zero output (clean fmt + clippy -D warnings)
+- [x] No warnings from `cargo fmt` on stable
+- [x] Log ts comment documents the current behavior (or it is improved)
 
 ---
 

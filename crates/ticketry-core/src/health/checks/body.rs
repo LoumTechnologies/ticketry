@@ -17,7 +17,12 @@ use crate::markdown::body_rule_violations;
 /// [`HealthIssue`] with `fixable = false` (adding content requires human
 /// judgment). Severity is mapped from the rule: `Error` → `Severity::Error`,
 /// `Warn` → `Severity::Warning`.
-pub(crate) fn check_body_rules(issues: &mut Vec<HealthIssue>, db: &Database, repo_root: &Path, branch: &str) {
+pub(crate) fn check_body_rules(
+    issues: &mut Vec<HealthIssue>,
+    db: &Database,
+    repo_root: &Path,
+    branch: &str,
+) {
     let config = match crate::config::Config::load(repo_root) {
         Ok(c) => c,
         Err(_) => return,
