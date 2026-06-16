@@ -106,7 +106,7 @@ it defaults to the **current** (just-mutated) ticket.
 | `relation_sources` | Tickets referencing the current one via a named `relation`. |
 
 These four targets cover every hardcoded auto-derive behavior in the engine
-today (parent rollup, milestone rollup, dependent unblocking), so task-86 can
+today (parent rollup, milestone rollup, dependent unblocking), so [task-86](../work/task-86.task.md) can
 migrate that logic into config without losing coverage.
 
 ### `set_status`

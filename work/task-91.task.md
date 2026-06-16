@@ -4,8 +4,9 @@ slug: task-91
 status: done
 title: Add ticket_type field to Frontmatter/Ticket; parse, persist, index
 assignee: Silas Brooks
-milestones:
-- 0fed1a32-c2ac-4c55-aba1-736941ad247c
+relations:
+  contains:
+  - 0fed1a32-c2ac-4c55-aba1-736941ad247c
 depends_on:
 - 42f3b00a-521a-4457-800f-01b75b41321a
 created_at: 2026-06-14T12:45:08.177910Z

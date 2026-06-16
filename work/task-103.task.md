@@ -4,8 +4,9 @@ slug: task-103
 status: done
 title: Verify ticketry agents output matches committed section in pre-commit hook
 assignee: Devon Vance
-milestones:
-- 8c7cda35-7952-4921-9763-7f5590b7ae02
+relations:
+  contains:
+  - 8c7cda35-7952-4921-9763-7f5590b7ae02
 depends_on:
 - bff4c0b9-9384-4a49-9717-4eae54908c3a
 created_at: 2026-06-14T12:45:08.177910Z

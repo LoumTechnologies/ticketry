@@ -4,8 +4,9 @@ slug: task-84
 status: done
 title: Design [[workflow.automations]] DSL schema in .ticketry.toml
 assignee: Marcus Thorne
-milestones:
-- bfd667cd-da36-40d4-aeb8-b8565123d482
+relations:
+  contains:
+  - bfd667cd-da36-40d4-aeb8-b8565123d482
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
 preferred-model: opus
@@ -30,7 +31,7 @@ Each automation has: `code`, `when` (event trigger), optional `condition` (filte
 - `{ on = "dependents", set_status = "todo" }` — on all tickets depending on this one
 - `{ on = "relation_sources", relation = "contains", set_status = "done" }` — on milestone-like containers
 
-The `on` target shapes must cover all current hardcoded auto-derive behaviors so they can be moved to default config (task-86).
+The `on` target shapes must cover all current hardcoded auto-derive behaviors so they can be moved to default config ([task-86](../work/task-86.task.md)).
 
 ## Acceptance Criteria
 

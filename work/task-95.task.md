@@ -4,8 +4,9 @@ slug: task-95
 status: done
 title: Migrate milestones to ticket type + relations; ticketry fix migration path
 assignee: Devon Vance
-milestones:
-- 0fed1a32-c2ac-4c55-aba1-736941ad247c
+relations:
+  contains:
+  - 0fed1a32-c2ac-4c55-aba1-736941ad247c
 depends_on:
 - a241e2e4-4a9a-4209-82e3-3ad255e00b31
 created_at: 2026-06-14T12:45:08.177910Z

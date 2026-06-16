@@ -4,8 +4,9 @@ slug: task-83
 status: done
 title: Block pre-commit on Error-severity workflow rule violations
 assignee: Devon Vance
-milestones:
-- bbdd2573-5a4b-430e-bc39-1d84b95be2af
+relations:
+  contains:
+  - bbdd2573-5a4b-430e-bc39-1d84b95be2af
 depends_on:
 - 921ab59b-9dd5-4f44-bdc7-e69df076cedc
 - be33c4fb-e848-4d58-9f92-a99946558f4b

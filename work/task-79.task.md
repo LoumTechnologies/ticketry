@@ -4,8 +4,9 @@ slug: task-79
 status: done
 title: Design [[workflow.rules]] DSL schema in .ticketry.toml
 assignee: Marcus Thorne
-milestones:
-- bbdd2573-5a4b-430e-bc39-1d84b95be2af
+relations:
+  contains:
+  - bbdd2573-5a4b-430e-bc39-1d84b95be2af
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
 preferred-model: opus

@@ -4,14 +4,15 @@ slug: task-87
 status: todo
 title: Execute automations post-write in mutation commands; print applied actions
 assignee: Silas Brooks
-preferred-model: sonnet
+relations:
+  contains:
+  - bfd667cd-da36-40d4-aeb8-b8565123d482
 depends_on:
 - 32bed85c-6cc0-4eed-bebf-355de3b76bbe
 - db863349-0782-459f-b968-9d2b57c0fe46
-milestones:
-- bfd667cd-da36-40d4-aeb8-b8565123d482
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: sonnet
 ---
 
 Wire `fire_automations` into mutation commands (`status`, `set`, `edit`) immediately after the file write succeeds. Collect effects, apply each to the relevant ticket file, print a summary line per effect, then re-stage if called from a pre-commit context.

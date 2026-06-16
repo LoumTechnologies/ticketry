@@ -4,8 +4,9 @@ slug: task-99
 status: done
 title: Body heading validation rules per ticket type (configurable severity)
 assignee: Silas Brooks
-milestones:
-- 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
+relations:
+  contains:
+  - 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
 depends_on:
 - 332ed835-4f05-46da-83e2-33460033bb57
 created_at: 2026-06-14T12:45:08.177910Z

@@ -4,8 +4,9 @@ slug: task-81
 status: done
 title: Hard-fail rule violations in mutation commands (status, set, edit)
 assignee: Silas Brooks
-milestones:
-- bbdd2573-5a4b-430e-bc39-1d84b95be2af
+relations:
+  contains:
+  - bbdd2573-5a4b-430e-bc39-1d84b95be2af
 depends_on:
 - 2a48a800-5082-4381-9984-ed73985b74de
 created_at: 2026-06-14T12:45:08.177910Z

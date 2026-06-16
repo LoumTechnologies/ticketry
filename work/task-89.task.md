@@ -4,14 +4,15 @@ slug: task-89
 status: done
 title: Fix .gitignore health check to track /.ticketry/index.db not /.ticketry/
 assignee: Devon Vance
-milestones:
-- 0fed1a32-c2ac-4c55-aba1-736941ad247c
+relations:
+  contains:
+  - 0fed1a32-c2ac-4c55-aba1-736941ad247c
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
 preferred-model: haiku
 ---
 
-The current `check_gitignore` health check and `fix_gitignore` auto-fix add `/.ticketry/` to `.gitignore`, which excludes the entire directory. This blocks committing `.ticketry/templates/` (needed by task-97) and any other future committed files in `.ticketry/`.
+The current `check_gitignore` health check and `fix_gitignore` auto-fix add `/.ticketry/` to `.gitignore`, which excludes the entire directory. This blocks committing `.ticketry/templates/` (needed by [task-97](../work/task-97.task.md)) and any other future committed files in `.ticketry/`.
 
 Change the check and fix to use `/.ticketry/index.db` instead. Update:
 - `check_gitignore` match logic in `health.rs`

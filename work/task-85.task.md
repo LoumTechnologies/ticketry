@@ -4,8 +4,9 @@ slug: task-85
 status: done
 title: Implement automation evaluator and executor in ticketry-core
 assignee: Dr. Elysia Vance
-milestones:
-- bfd667cd-da36-40d4-aeb8-b8565123d482
+relations:
+  contains:
+  - bfd667cd-da36-40d4-aeb8-b8565123d482
 depends_on:
 - 7923bd6c-44f1-447f-9cc6-2c302c4c6695
 created_at: 2026-06-14T12:45:08.177910Z

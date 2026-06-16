@@ -4,14 +4,15 @@ slug: task-90
 status: done
 title: Design [[ticket_types]] config schema with prefix, field schemas, children, relations
 assignee: Marcus Thorne
-milestones:
-- 0fed1a32-c2ac-4c55-aba1-736941ad247c
+relations:
+  contains:
+  - 0fed1a32-c2ac-4c55-aba1-736941ad247c
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
 preferred-model: opus
 ---
 
-Define the TOML schema for `[[ticket_types]]` in `.ticketry.toml`. This is the foundation for custom ticket types, per-type field schemas, hierarchy rules, and the relations system. All downstream tasks (task-91 through task-96) depend on this design being stable.
+Define the TOML schema for `[[ticket_types]]` in `.ticketry.toml`. This is the foundation for custom ticket types, per-type field schemas, hierarchy rules, and the relations system. All downstream tasks ([task-91](../work/task-91.task.md) through [task-96](../work/task-96.task.md)) depend on this design being stable.
 
 Each type has:
 - `name` — type identifier (e.g. `"epic"`, `"task"`, `"bug"`)
@@ -41,4 +42,4 @@ Backward compat: if no `[[ticket_types]]` entries exist, ticketry behaves exactl
 - [ ] Field schema `type` values are an exhaustive enum; unknown values error at load time
 - [ ] `allowed_children` and `relations` are both optional (default: empty)
 - [ ] No `[[ticket_types]]` entries → backward-compatible behavior, no errors
-- [ ] Design covers how to fold current milestones into a `milestone` type (input for task-94/95)
+- [ ] Design covers how to fold current milestones into a `milestone` type (input for [task-94](../work/task-94.task.md)/95)

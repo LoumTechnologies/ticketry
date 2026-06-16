@@ -4,8 +4,9 @@ slug: task-101
 status: done
 title: Include workflow rules and automations in ticketry agents output
 assignee: Silas Brooks
-milestones:
-- 8c7cda35-7952-4921-9763-7f5590b7ae02
+relations:
+  contains:
+  - 8c7cda35-7952-4921-9763-7f5590b7ae02
 depends_on:
 - bff4c0b9-9384-4a49-9717-4eae54908c3a
 created_at: 2026-06-14T12:45:08.177910Z

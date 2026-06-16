@@ -4,8 +4,9 @@ slug: task-86
 status: done
 title: Replace hardcoded auto-close logic with default automation config in ticketry init
 assignee: Devon Vance
-milestones:
-- bfd667cd-da36-40d4-aeb8-b8565123d482
+relations:
+  contains:
+  - bfd667cd-da36-40d4-aeb8-b8565123d482
 depends_on:
 - 32bed85c-6cc0-4eed-bebf-355de3b76bbe
 created_at: 2026-06-14T12:45:08.177910Z

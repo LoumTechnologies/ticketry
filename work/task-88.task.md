@@ -2,16 +2,17 @@
 id: 1259bd5f-4b41-4ed7-93a7-15c8bf579b06
 slug: task-88
 status: todo
-title: "Test suite: workflow rules and automations (unit + integration)"
+title: 'Test suite: workflow rules and automations (unit + integration)'
 assignee: Aaron Vance
-preferred-model: sonnet
+relations:
+  contains:
+  - bfd667cd-da36-40d4-aeb8-b8565123d482
 depends_on:
 - 921ab59b-9dd5-4f44-bdc7-e69df076cedc
 - 5029e5eb-7750-4b79-9e2c-7eb816c225f9
-milestones:
-- bfd667cd-da36-40d4-aeb8-b8565123d482
 created_at: 2026-06-14T12:45:08.177910Z
 updated_at: 2026-06-14T12:45:08.177910Z
+preferred-model: sonnet
 ---
 
 Write comprehensive tests for the rules and automations subsystems. Unit tests target the pure evaluator/executor functions. Integration tests exercise the full CLI mutation paths end-to-end with a real `.ticketry.toml` and ticket files.

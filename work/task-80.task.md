@@ -4,8 +4,9 @@ slug: task-80
 status: done
 title: Implement rule evaluator in ticketry-core
 assignee: Dr. Elysia Vance
-milestones:
-- bbdd2573-5a4b-430e-bc39-1d84b95be2af
+relations:
+  contains:
+  - bbdd2573-5a4b-430e-bc39-1d84b95be2af
 depends_on:
 - 4959752f-529c-4987-9e6f-9d87e108ed63
 created_at: 2026-06-14T12:45:08.177910Z

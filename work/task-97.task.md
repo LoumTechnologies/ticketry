@@ -4,8 +4,9 @@ slug: task-97
 status: done
 title: Load .ticketry/templates/<type>.md body template on ticketry new
 assignee: Silas Brooks
-milestones:
-- 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
+relations:
+  contains:
+  - 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
 depends_on:
 - 137d54bf-8aa7-4f68-973a-bc05197ef0ac
 - 845c130c-a5c3-43c3-9cf1-da960f975eac
@@ -14,7 +15,7 @@ updated_at: 2026-06-14T12:45:08.177910Z
 preferred-model: haiku
 ---
 
-When `ticketry new` creates a ticket, pre-populate the body from `.ticketry/templates/<type>.md` if the file exists. Template files are committed to the repo (made possible by task-89's gitignore fix).
+When `ticketry new` creates a ticket, pre-populate the body from `.ticketry/templates/<type>.md` if the file exists. Template files are committed to the repo (made possible by [task-89](../work/task-89.task.md)'s gitignore fix).
 
 For tickets without a type, look for `.ticketry/templates/default.md`. If no matching template file exists, behavior is unchanged (empty body).
 

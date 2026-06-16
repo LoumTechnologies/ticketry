@@ -44,7 +44,7 @@ rule's `code`. Pick the shape that matches your intent:
 ## Condition vocabulary
 
 A **condition** inspects a single ticket field. The vocabulary is shared with
-automations (see task-84), so the same matchers are reused across both
+automations (see [task-84](../work/task-84.task.md)), so the same matchers are reused across both
 features. Each condition sets `field` plus exactly one matcher:
 
 | Matcher | Example | Holds when |

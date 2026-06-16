@@ -222,7 +222,7 @@ allowed_parents = ["epic"]
   allowed_values = ["sev1", "sev2", "sev3"]
 ```
 
-## Folding milestones into a `milestone` type (input for task-94/95)
+## Folding milestones into a `milestone` type (input for [task-94](../work/task-94.task.md)/95)
 
 Today, milestones are a separate concept with their own prefix
 (`ticket.milestone_prefix`, default `milestone`) and their own commands
@@ -262,7 +262,7 @@ Mapping from the current behavior:
   sugar for attaching a `groups` relation. The legacy commands can remain as
   thin aliases for backward compatibility.
 
-### Migration strategy (for task-94/95)
+### Migration strategy (for [task-94](../work/task-94.task.md)/95)
 
 1. **Opt-in first.** Treat the `milestone` type as optional. If a project does
    not declare it, milestones keep working through the existing
@@ -275,5 +275,5 @@ Mapping from the current behavior:
    removed in a later task, with the legacy CLI verbs kept as aliases.
 
 This keeps milestones fully working at every step while collapsing them into
-the general type system — exactly the input task-94/95 need to plan the
+the general type system — exactly the input [task-94](../work/task-94.task.md)/95 need to plan the
 data-model and command-surface changes.

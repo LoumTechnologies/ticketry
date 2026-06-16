@@ -20,5 +20,5 @@ Complete — auto-derive parent/milestone done state (tasks 71-74)
 - Parent propagation recurses upward (grandparent also auto-closes if its children are all done)
 - Milestones check all tickets in the milestone; archived tickets count as "done"
 - Manual override always wins — setting a parent/milestone back to non-done bypasses auto-derive
-- Tested with real tickets: parent auto-close ([task-78](work/task-78.task.md)), milestone auto-close (milestone-15)
+- Tested with real tickets: parent auto-close ([task-78](work/task-78.task.md)), milestone auto-close ([milestone-15](work/milestone-15.task.md))
 - `--milestone` flag in `ticketry new` does not resolve milestone slug to UUID — need follow-up fix

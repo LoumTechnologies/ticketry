@@ -4,8 +4,9 @@ slug: task-102
 status: done
 title: Include body templates and heading rules in ticketry agents output
 assignee: Silas Brooks
-milestones:
-- 8c7cda35-7952-4921-9763-7f5590b7ae02
+relations:
+  contains:
+  - 8c7cda35-7952-4921-9763-7f5590b7ae02
 depends_on:
 - bff4c0b9-9384-4a49-9717-4eae54908c3a
 - 91079d1a-b477-499e-a717-ebb5e8930cbf
@@ -15,7 +16,7 @@ updated_at: 2026-06-14T12:45:08.177910Z
 preferred-model: haiku
 ---
 
-Extend each ticket type's subsection in `ticketry agents` output (task-100) to include:
+Extend each ticket type's subsection in `ticketry agents` output ([task-100](../work/task-100.task.md)) to include:
 
 1. **Template preview** — if `.ticketry/templates/<type>.md` exists, include its content as a fenced Markdown block so agents know the expected body structure.
 

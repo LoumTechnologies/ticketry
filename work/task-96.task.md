@@ -4,8 +4,9 @@ slug: task-96
 status: done
 title: ticketry new --type <type> flag; default type from config
 assignee: Silas Brooks
-milestones:
-- 0fed1a32-c2ac-4c55-aba1-736941ad247c
+relations:
+  contains:
+  - 0fed1a32-c2ac-4c55-aba1-736941ad247c
 depends_on:
 - 01c93e17-38a4-4aba-a948-8e377b7a7864
 created_at: 2026-06-14T12:45:08.177910Z

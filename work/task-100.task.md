@@ -4,8 +4,9 @@ slug: task-100
 status: done
 title: 'ticketry agents command: render ticket types and field schemas from config'
 assignee: Silas Brooks
-milestones:
-- 8c7cda35-7952-4921-9763-7f5590b7ae02
+relations:
+  contains:
+  - 8c7cda35-7952-4921-9763-7f5590b7ae02
 depends_on:
 - 42f3b00a-521a-4457-800f-01b75b41321a
 - 4959752f-529c-4987-9e6f-9d87e108ed63

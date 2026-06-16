@@ -4,8 +4,9 @@ slug: task-98
 status: done
 title: Ship default body templates for built-in ticket types in ticketry init
 assignee: Devon Vance
-milestones:
-- 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
+relations:
+  contains:
+  - 4f2c328b-9b05-4d67-a8a4-b144bf4e8d7d
 depends_on:
 - 91079d1a-b477-499e-a717-ebb5e8930cbf
 created_at: 2026-06-14T12:45:08.177910Z

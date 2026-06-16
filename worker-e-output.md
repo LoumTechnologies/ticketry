@@ -29,11 +29,11 @@ Implemented auto-derive of parent and milestone state when child tickets are set
 - Unit tests: 5/5 pass (`cargo test -p ticketry-core`)
 - Full build: passes (`cargo build`)
 - Parent auto-close: created parent ([task-78](work/task-78.task.md)) + 2 children, marked both done → parent auto-closed ✅
-- Milestone auto-close: created milestone (milestone-15) + 2 tickets, marked both done → milestone auto-closed ✅
+- Milestone auto-close: created milestone ([milestone-15](work/milestone-15.task.md)) + 2 tickets, marked both done → milestone auto-closed ✅
 - Manual override: set parent back to "todo" after auto-close → stays "todo" ✅
 - Grandparent propagation: verified via recursion in `auto_close_parent`
 
 ## Risks
 
-- `--milestone` flag doesn't resolve slug→UUID (pre-existing issue from [milestone-10](work/milestone-10.milestone.md))
+- `--milestone` flag doesn't resolve slug→UUID (pre-existing issue from [milestone-10](work/milestone-10.task.md))
 - No test coverage for auto-derive functions in test suite (integration test needed)
