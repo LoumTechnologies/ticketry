@@ -83,7 +83,7 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
         &[],
         Some("milestone"),
         None,
-    );
+    )?;
     std::fs::write(&file_path, &content)?;
 
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
@@ -198,7 +198,7 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
     if !contained.contains(&args.milestone_id) {
         contained.push(args.milestone_id.clone());
     }
-    let content = parser::render_ticket(&ticket);
+    let content = parser::render_ticket(&ticket)?;
     std::fs::write(&ticket.path, &content)?;
 
     let refreshed = parser::parse_ticket_file(&ticket.path, &branch)?;
@@ -227,7 +227,7 @@ fn cmd_remove(args: MilestoneRemoveArgs) -> Result<()> {
             ticket.relations.remove("contains");
         }
     }
-    let content = parser::render_ticket(&ticket);
+    let content = parser::render_ticket(&ticket)?;
     std::fs::write(&ticket.path, &content)?;
 
     let refreshed = parser::parse_ticket_file(&ticket.path, &branch)?;

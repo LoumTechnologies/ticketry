@@ -73,7 +73,7 @@ pub fn migrate_file(path: &Path, branch: &str) -> Result<Option<PathBuf>> {
     apply_migration(&mut ticket);
 
     let new_path = task_path_from_milestone(path);
-    let rendered = parser::render_ticket(&ticket);
+    let rendered = parser::render_ticket(&ticket)?;
     if new_path != path {
         std::fs::write(&new_path, &rendered)?;
         std::fs::remove_file(path)?;

@@ -1,13 +1,13 @@
 ---
 id: 8834c463-7aff-4d5c-9233-92b8a9f6d17d
 slug: task-105
-status: todo
+status: done
 title: 'code review: Frontmatter render uses unwrap_or_default on serde_yaml::to_string (silent corruption risk)'
-severity: bug
-review: "2026-06-16"
-files: crates/ticketry-core/src/parser.rs, crates/ticketry-core/src/db.rs
 created_at: 2026-06-16T15:59:26.134466890Z
 updated_at: 2026-06-16T16:10:00Z
+severity: bug
+review: 2026-06-16
+files: crates/ticketry-core/src/parser.rs, crates/ticketry-core/src/db.rs
 ---
 
 ## Summary

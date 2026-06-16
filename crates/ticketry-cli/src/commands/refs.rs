@@ -37,7 +37,7 @@ pub fn run(args: RefArgs) -> Result<()> {
         RefCmd::Add { reference } => {
             ticket.references.push(reference.clone());
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Added reference: {reference}");
@@ -53,7 +53,7 @@ pub fn run(args: RefArgs) -> Result<()> {
             }
             let removed = ticket.references.remove(n - 1);
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Removed reference: {removed}");

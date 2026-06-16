@@ -55,7 +55,7 @@ pub fn run(args: SetArgs) -> Result<()> {
 
             ticket.plan = Some(trimmed);
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Plan updated for {}", args.id);
@@ -80,7 +80,7 @@ pub fn run(args: SetArgs) -> Result<()> {
 
             ticket.final_summary = Some(trimmed);
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Summary updated for {}", args.id);

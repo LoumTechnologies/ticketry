@@ -178,7 +178,8 @@ async fn create_ticket(
         &dod,
         None,
         None,
-    );
+    )
+    .map_err(server_err)?;
     if let Some(desc) = &body.description {
         let desc = desc.trim();
         if !desc.is_empty() {

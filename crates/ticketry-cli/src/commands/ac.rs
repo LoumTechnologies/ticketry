@@ -50,7 +50,7 @@ pub fn run(args: AcArgs) -> Result<()> {
                 done: false,
             });
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Added AC item: {text}");
@@ -61,7 +61,7 @@ pub fn run(args: AcArgs) -> Result<()> {
             item.done = true;
             let text = item.text.clone();
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Checked: {text}");
@@ -72,7 +72,7 @@ pub fn run(args: AcArgs) -> Result<()> {
             item.done = false;
             let text = item.text.clone();
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Unchecked: {text}");
@@ -88,7 +88,7 @@ pub fn run(args: AcArgs) -> Result<()> {
             }
             let removed = ticket.acceptance_criteria.remove(n - 1);
             ticket.updated_at = Utc::now();
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Removed: {}", removed.text);

@@ -143,7 +143,7 @@ pub fn run(args: NewArgs) -> Result<()> {
         &config.ticket.definition_of_done,
         ticket_type.as_deref(),
         Some(&body),
-    );
+    )?;
     std::fs::write(&file_path, &content)?;
 
     if args.edit {

@@ -948,7 +948,7 @@ impl Database {
             resolved
         );
         fm.depends_on = resolved;
-        let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
+        let yaml = serde_yaml::to_string(&fm)?;
         let new_content = if description.is_empty() {
             format!("---\n{yaml}---\n")
         } else {
@@ -1701,7 +1701,7 @@ pub fn upgrade_slug_id_to_uuid(path: &Path) -> Result<bool> {
     fm.id = Uuid::new_v4().to_string();
     fm.slug = old_id;
 
-    let yaml = serde_yaml::to_string(&fm).unwrap_or_default();
+    let yaml = serde_yaml::to_string(&fm)?;
     let new_content = if description.is_empty() {
         format!("---\n{yaml}---\n")
     } else {

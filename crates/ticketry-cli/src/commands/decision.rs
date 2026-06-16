@@ -126,7 +126,7 @@ fn cmd_new(args: DecisionNewArgs) -> Result<()> {
         &[],
         Some(DECISION_TYPE),
         body,
-    );
+    )?;
     std::fs::write(&file_path, &content)?;
 
     if args.edit {
@@ -251,7 +251,7 @@ fn cmd_update(args: DecisionUpdateArgs) -> Result<()> {
     }
     ticket.updated_at = Utc::now();
 
-    let content = parser::render_ticket(&ticket);
+    let content = parser::render_ticket(&ticket)?;
     std::fs::write(&path, content)?;
 
     let refreshed = parser::parse_ticket_file(&path, &branch)?;

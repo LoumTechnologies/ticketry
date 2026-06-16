@@ -35,7 +35,7 @@ pub fn run(args: NoteArgs) -> Result<()> {
             let entry = format!("{}: {}", now.format("%Y-%m-%d %H:%M UTC"), body.trim());
             ticket.notes.push(entry.clone());
             ticket.updated_at = now;
-            let content = parser::render_ticket(&ticket);
+            let content = parser::render_ticket(&ticket)?;
             std::fs::write(&ticket.path, content)?;
             db.upsert_ticket(&ticket)?;
             println!("Note appended: {entry}");

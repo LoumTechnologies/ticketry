@@ -98,7 +98,7 @@ fn cmd_new(args: DocNewArgs) -> Result<()> {
         &[],
         Some(DOC_TYPE),
         None,
-    );
+    )?;
     std::fs::write(&file_path, &content)?;
 
     if args.edit {
@@ -220,7 +220,7 @@ fn cmd_update(args: DocUpdateArgs) -> Result<()> {
     }
     ticket.updated_at = Utc::now();
 
-    let content = parser::render_ticket(&ticket);
+    let content = parser::render_ticket(&ticket)?;
     std::fs::write(&path, content)?;
 
     let refreshed = parser::parse_ticket_file(&path, &branch)?;

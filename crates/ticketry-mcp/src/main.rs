@@ -420,7 +420,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                     dod,
                     ticket_type.as_deref(),
                     None,
-                ),
+                )?,
             )?;
 
             let ticket = parser::parse_ticket_file(&file_path, branch)?;
@@ -506,7 +506,7 @@ fn dispatch_tool(server: &Server, name: &str, args: &Value, branch: &str) -> Res
                 &path,
                 parser::new_ticket_content(
                     &slug, &status, None, false, title, &[], &[], &[], Some("milestone"), None,
-                ),
+                )?,
             )?;
 
             let ticket = parser::parse_ticket_file(&path, branch)?;

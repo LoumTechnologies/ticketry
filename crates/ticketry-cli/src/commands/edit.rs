@@ -91,7 +91,7 @@ pub fn run(args: EditArgs) -> Result<()> {
                 // Abort: restore the original file from what was on disk before
                 // the editor opened — we need the pre-edit content.
                 // The simplest safe approach: re-render from the original `ticket`.
-                let original_content = parser::render_ticket(&ticket);
+                let original_content = parser::render_ticket(&ticket)?;
                 std::fs::write(&path, original_content)?;
                 anyhow::bail!("Edit aborted due to workflow rule violation(s).");
             }
