@@ -138,6 +138,10 @@ pub fn run(args: NewArgs) -> Result<()> {
     );
     std::fs::write(&file_path, &content)?;
 
+    if args.edit {
+        open_in_editor(&file_path)?;
+    }
+
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
 
     // --- task-92: field schema pre-write guard ---
@@ -148,6 +152,13 @@ pub fn run(args: NewArgs) -> Result<()> {
     }
     // --- end task-92 ---
 
+    // --- task-99: body heading rule pre-write guard ---
+    if super::workflow_guard::check_body_rule_violations(&ticket, &config) {
+        let _ = std::fs::remove_file(&file_path);
+        bail!("Body rule violation(s) blocked ticket creation.");
+    }
+    // --- end task-99 ---
+
     db.upsert_ticket(&ticket)?;
 
     let id = &ticket.id;
@@ -155,12 +166,6 @@ pub fn run(args: NewArgs) -> Result<()> {
 
     // Warn if body is below min_body threshold.
     check_min_body(&config, &ticket.description, &slug);
-
-    if args.edit {
-        open_in_editor(&file_path)?;
-        let updated = parser::parse_ticket_file(&file_path, &branch)?;
-        db.upsert_ticket(&updated)?;
-    }
 
     Ok(())
 }

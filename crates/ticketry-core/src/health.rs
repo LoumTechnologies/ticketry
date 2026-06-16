@@ -7,8 +7,9 @@ use serde::Serialize;
 use std::collections::HashSet;
 use std::path::Path;
 
+use crate::markdown::body_rule_violations;
 use crate::workflow::{evaluate_rules, ProposedChange, TicketFields};
-use crate::{Database, Result, Ticket};
+use crate::{config::Severity as ConfigSeverity, Database, Result, Ticket};
 
 /// Severity of a health issue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -92,6 +93,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_workflow_rules(&mut issues, db, repo_root, branch);
     check_field_schema(&mut issues, db, repo_root, branch);
     check_hierarchy_rules(&mut issues, db, repo_root, branch);
+    check_body_rules(&mut issues, db, repo_root, branch);
     issues
 }
 
@@ -795,6 +797,80 @@ fn check_hierarchy_rules(
     }
 }
 
+// ── Body heading rule violations (task-99) ───────────────────────────────────
+
+/// Scan all ticket bodies on the current branch and report any that violate
+/// `body_rules` configured in `[[ticket_types]]`.
+///
+/// If no ticket type has a non-empty `body_rules` list, this check is a no-op
+/// (zero body parsing, zero allocation). Each violation yields one
+/// [`HealthIssue`] with `fixable = false` (adding content requires human
+/// judgment). Severity is mapped from the rule: `Error` → `Severity::Error`,
+/// `Warn` → `Severity::Warning`.
+fn check_body_rules(issues: &mut Vec<HealthIssue>, db: &Database, repo_root: &Path, branch: &str) {
+    let config = match crate::config::Config::load(repo_root) {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+
+    // Fast-path: no types with body_rules → nothing to do.
+    let has_body_rules = config.ticket_types.iter().any(|t| !t.body_rules.is_empty());
+    if !has_body_rules {
+        return;
+    }
+
+    let tickets = match db.query_tickets(&crate::TicketFilter {
+        branch: Some(branch.to_string()),
+        ..Default::default()
+    }) {
+        Ok(t) => t,
+        Err(_) => return,
+    };
+
+    for ticket in &tickets {
+        let type_name = match ticket.ticket_type.as_deref() {
+            Some(t) => t,
+            None => continue,
+        };
+        let type_cfg = match config.ticket_types.iter().find(|t| t.name == type_name) {
+            Some(c) => c,
+            None => continue,
+        };
+        if type_cfg.body_rules.is_empty() {
+            continue;
+        }
+
+        let violations = body_rule_violations(&ticket.description, &type_cfg.body_rules);
+        for v in violations {
+            let (severity, severity_label) = match v.rule.severity {
+                ConfigSeverity::Error => (Severity::Error, "error"),
+                ConfigSeverity::Warn => (Severity::Warning, "warning"),
+            };
+            let detail = format!(
+                "Ticket {slug} (type '{ticket_type}') is missing a required heading.\n\n\
+                 Expected: a level-{level} heading with text '{heading}' (case-insensitive).\n\
+                 Severity: {severity_label}\n\n\
+                 Remediation: add a '{heading}' heading at level {level} to the ticket body.",
+                slug = ticket.slug,
+                ticket_type = type_name,
+                level = v.rule.level,
+                heading = v.rule.heading,
+                severity_label = severity_label,
+            );
+            issues.push(HealthIssue {
+                severity,
+                code: "BODY_RULE_VIOLATION",
+                title: format!(
+                    "{}: missing required heading '{}' (level {})",
+                    ticket.slug, v.rule.heading, v.rule.level
+                ),
+                detail,
+                fixable: false,
+            });
+        }
+    }
+}
+
 // ── Fixes ────────────────────────────────────────────────────────────────────
 
 /// Run auto-fixes for all fixable issues found by health checks.
@@ -1342,5 +1418,124 @@ prefix = "bug"
                 "https://example.com/1".to_string()
             ))
         );
+    }
+
+    // ── check_body_rules tests (task-99) ───────────────────────────────────────
+
+    fn write_config_with_body_rules(dir: &TempDir, severity: &str) {
+        let toml = format!(
+            r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[[ticket_types]]
+name = "task"
+prefix = "task"
+
+  [[ticket_types.body_rules]]
+  type = "required_heading"
+  heading = "Goals"
+  level = 2
+  severity = "{severity}"
+"#
+        );
+        std::fs::write(dir.path().join(".ticketry.toml"), toml).unwrap();
+    }
+
+    fn make_body_rule_ticket(id: &str, slug: &str, body: &str) -> Ticket {
+        let mut ticket = make_typed_ticket(id, slug, Some("task"), HashMap::new());
+        ticket.description = body.to_string();
+        ticket
+    }
+
+    #[test]
+    fn check_body_rules_surfaces_error_violation() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "error");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000020",
+            "task-20",
+            "## Background\n\nNo goals section.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].code, "BODY_RULE_VIOLATION");
+        assert_eq!(issues[0].severity, Severity::Error);
+        assert!(!issues[0].fixable);
+        assert!(issues[0].detail.contains("task-20"));
+        assert!(issues[0].detail.contains("Goals"));
+    }
+
+    #[test]
+    fn check_body_rules_maps_warning_severity_alias() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "warning");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000021",
+            "task-21",
+            "## Background\n\nNo goals section.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(issues.len(), 1);
+        assert_eq!(issues[0].severity, Severity::Warning);
+    }
+
+    #[test]
+    fn check_body_rules_ignores_headings_inside_fenced_code() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "error");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000022",
+            "task-22",
+            "```\n## Goals\n```\n\nNo real goals section.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert_eq!(
+            issues.len(),
+            1,
+            "heading inside fenced code must not satisfy the rule"
+        );
+    }
+
+    #[test]
+    fn check_body_rules_no_issue_when_heading_present() {
+        let dir = TempDir::new().unwrap();
+        write_config_with_body_rules(&dir, "error");
+
+        let db_path = dir.path().join(".ticketry").join("index.db");
+        let db = Database::open(&db_path).unwrap();
+        db.upsert_ticket(&make_body_rule_ticket(
+            "aaaaaaaa-0000-0000-0000-000000000023",
+            "task-23",
+            "## goals\n\nCase-insensitive match.",
+        ))
+        .unwrap();
+
+        let mut issues = Vec::new();
+        check_body_rules(&mut issues, &db, dir.path(), "main");
+
+        assert!(issues.is_empty());
     }
 }

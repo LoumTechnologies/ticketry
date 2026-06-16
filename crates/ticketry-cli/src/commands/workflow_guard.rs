@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value as JsonValue;
 use ticketry_core::{
-    config::Severity,
+    config::{Severity, TicketTypeConfig},
+    markdown::body_rule_violations,
     workflow::{ProposedChange, RuleViolation, TicketFields},
     Config, Ticket,
 };
@@ -164,6 +165,57 @@ pub fn check_hierarchy_violation(
     true
 }
 
+/// Validate a ticket body against the `body_rules` configured for its type.
+///
+/// Returns `true` if there are any `Error`-severity violations (the caller
+/// should abort without writing). Warning-severity violations are printed but
+/// do NOT cause a `true` return.
+///
+/// When the ticket has no `ticket_type`, the type is not found in config, or
+/// `body_rules` is empty, this is a no-op and returns `false`.
+pub fn check_body_rule_violations(ticket: &Ticket, config: &Config) -> bool {
+    // Find the type config for this ticket.
+    let type_name = match ticket.ticket_type.as_deref() {
+        Some(t) => t,
+        None => return false,
+    };
+    let type_cfg: &TicketTypeConfig = match config.ticket_types.iter().find(|t| t.name == type_name)
+    {
+        Some(c) => c,
+        None => return false,
+    };
+    if type_cfg.body_rules.is_empty() {
+        return false;
+    }
+
+    let violations = body_rule_violations(&ticket.description, &type_cfg.body_rules);
+    if violations.is_empty() {
+        return false;
+    }
+
+    let mut has_error = false;
+    for v in &violations {
+        let level = match v.rule.severity {
+            Severity::Error => {
+                has_error = true;
+                "error"
+            }
+            Severity::Warn => "warning",
+        };
+        eprintln!(
+            "{}[BODY_RULE]: ticket '{}' is missing required ## heading '{}' (level {})",
+            level, ticket.slug, v.rule.heading, v.rule.level
+        );
+        if v.rule.severity == Severity::Error {
+            eprintln!(
+                "  → fix: add a '{}' heading at level {} to the ticket body",
+                v.rule.heading, v.rule.level
+            );
+        }
+    }
+    has_error
+}
+
 /// Print a single [`RuleViolation`] to stderr in the canonical format:
 /// ```
 /// error[RULE_CODE]: <message>
@@ -187,7 +239,7 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use ticketry_core::{
-        config::{Condition, Severity, WorkflowRule},
+        config::{BodyRule, BodyRuleType, Condition, Severity, TicketTypeConfig, WorkflowRule},
         workflow::{evaluate_rules, ProposedChange},
     };
 
@@ -234,6 +286,31 @@ mod tests {
             forbid_if: None,
             message: "assignee must be set before marking done".to_string(),
             severity: Severity::Error,
+        }
+    }
+
+    fn config_with_body_rule(severity: Severity) -> Config {
+        Config {
+            statuses: ticketry_core::config::StatusConfig {
+                list: vec!["todo".to_string(), "done".to_string()],
+                default: "todo".to_string(),
+            },
+            ticket: Default::default(),
+            ticket_types: vec![TicketTypeConfig {
+                name: "task".to_string(),
+                prefix: "task".to_string(),
+                allowed_children: vec![],
+                allowed_parents: vec![],
+                relations: vec![],
+                fields: vec![],
+                body_rules: vec![BodyRule {
+                    rule_type: BodyRuleType::RequiredHeading,
+                    heading: "Goals".to_string(),
+                    level: 2,
+                    severity,
+                }],
+            }],
+            workflow: Default::default(),
         }
     }
 
@@ -333,5 +410,40 @@ mod tests {
             violations.is_empty(),
             "FieldSet must not trigger on_transition_to"
         );
+    }
+
+    #[test]
+    fn error_body_rule_blocks_prewrite_guard() {
+        let mut ticket = make_ticket("todo", None);
+        ticket.ticket_type = Some("task".to_string());
+        ticket.description = "## Background\n\nNo required heading.".to_string();
+
+        assert!(check_body_rule_violations(
+            &ticket,
+            &config_with_body_rule(Severity::Error)
+        ));
+    }
+
+    #[test]
+    fn warning_body_rule_does_not_block_prewrite_guard() {
+        let mut ticket = make_ticket("todo", None);
+        ticket.ticket_type = Some("task".to_string());
+        ticket.description = "## Background\n\nNo required heading.".to_string();
+
+        assert!(!check_body_rule_violations(
+            &ticket,
+            &config_with_body_rule(Severity::Warn)
+        ));
+    }
+
+    #[test]
+    fn body_rule_guard_is_noop_without_ticket_type() {
+        let mut ticket = make_ticket("todo", None);
+        ticket.description = "## Background\n\nNo required heading.".to_string();
+
+        assert!(!check_body_rule_violations(
+            &ticket,
+            &config_with_body_rule(Severity::Error)
+        ));
     }
 }

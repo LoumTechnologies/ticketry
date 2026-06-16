@@ -998,22 +998,6 @@ mod tests {
         t
     }
 
-    /// Build a minimal `SetStatus` automation (no condition, on = Current).
-    fn auto_set_status(code: &str, status_becomes: &str, set_status: &str) -> Automation {
-        Automation {
-            code: code.to_string(),
-            when: Trigger::StatusBecomes {
-                status_becomes: status_becomes.to_string(),
-            },
-            condition: None,
-            then: Action::SetStatus {
-                on: Target::Current,
-                relation: None,
-                set_status: set_status.to_string(),
-            },
-        }
-    }
-
     // ── trigger_matches ───────────────────────────────────────────────────────
 
     #[test]
@@ -1152,7 +1136,7 @@ mod tests {
             ticket_id,
             &fields_with,
             &event,
-            &[automation.clone()],
+            std::slice::from_ref(&automation),
             &db,
             branch,
             0,

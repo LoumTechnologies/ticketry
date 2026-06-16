@@ -5,6 +5,7 @@ pub mod error;
 pub mod git;
 pub mod health;
 pub mod log;
+pub mod markdown;
 pub mod parser;
 pub mod reference;
 pub mod thread;
@@ -14,11 +15,13 @@ pub mod workflow;
 
 pub use agents::render_agents_section;
 pub use config::{
-    Config, FieldConfig, FieldType, RelationConfig, RelationDirection, TicketTypeConfig,
+    BodyRule, BodyRuleType, Config, FieldConfig, FieldType, RelationConfig, RelationDirection,
+    TicketTypeConfig,
 };
 pub use db::{Database, FieldFilter, FilterOp, SlugDisplay, SortSpec, TicketFilter};
 pub use error::{Error, Result};
 pub use git::{CommitInfo, CommitMatch};
+pub use markdown::body_rule_violations;
 pub use reference::{NormalizeResult, TicketIndex};
 pub use thread::{
     build_thread_lines, build_thread_view, caller_is_assignee, list_thread_authors,

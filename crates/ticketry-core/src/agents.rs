@@ -399,6 +399,7 @@ mod tests {
                     pattern: None,
                 },
             ],
+            body_rules: vec![],
         }];
 
         let output = render_agents_section(&cfg);
@@ -418,6 +419,7 @@ mod tests {
                 allowed_parents: vec!["epic".into()],
                 relations: vec![],
                 fields: vec![],
+                body_rules: vec![],
             },
             TicketTypeConfig {
                 name: "epic".into(),
@@ -455,6 +457,7 @@ mod tests {
                         pattern: None,
                     },
                 ],
+                body_rules: vec![],
             },
         ];
 
@@ -497,6 +500,7 @@ mod tests {
                 allowed_values: vec!["low".into(), "high".into()],
                 pattern: None,
             }],
+            body_rules: vec![],
         }];
 
         let first = render_agents_section(&cfg);
