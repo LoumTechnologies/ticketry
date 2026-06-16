@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use std::fs;
-use ticketry_core::{templates, Config};
+use ticketry_core::{config::DEFAULT_AUTOMATIONS_TOML, templates, Config};
 
 pub fn run() -> Result<()> {
     let cwd = std::env::current_dir()?;
@@ -19,7 +19,8 @@ pub fn run() -> Result<()> {
     if config_path.exists() {
         println!(".ticketry.toml already exists — skipping scaffold");
     } else {
-        let config_toml = r#"[statuses]
+        let config_toml = format!(
+            r#"[statuses]
 list = ["todo", "in-progress", "done", "blocked"]
 default = "todo"
 
@@ -29,7 +30,8 @@ milestone_prefix = "milestone"
 doc_prefix = "doc"
 decision_prefix = "decision"
 default_location = "work"
-"#;
+{DEFAULT_AUTOMATIONS_TOML}"#
+        );
         fs::write(&config_path, config_toml)?;
 
         // Create the default work directory

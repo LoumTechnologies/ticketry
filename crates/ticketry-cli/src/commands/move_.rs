@@ -39,25 +39,8 @@ pub fn run(args: MoveArgs) -> Result<()> {
         ticket.slug, ticket.status, args.status
     );
 
-    // Auto-derive parent and milestone state.
     if args.status == "done" {
-        match db.auto_derive_parent_and_milestone(&branch, &ticket.id) {
-            Ok((parents, milestones)) => {
-                for pid in &parents {
-                    if let Ok(pt) = db.get_ticket(pid, &branch) {
-                        println!("  ↳ Parent {} auto-closed (all children done)", pt.slug);
-                    }
-                }
-                for mid in &milestones {
-                    if let Ok(mt) = db.get_ticket(mid, &branch) {
-                        println!("  ↳ Milestone {} auto-closed (all tickets done)", mt.slug);
-                    }
-                }
-            }
-            Err(e) => {
-                eprintln!("Warning: auto-derive failed: {}", e);
-            }
-        }
+        super::automations::fire_after_status_change(&ticket.id, &config, &db, &branch);
     }
 
     Ok(())

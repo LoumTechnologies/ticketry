@@ -755,6 +755,7 @@ mod tests {
             automations: vec![
                 Automation {
                     code: "AUTO_CLOSE_PARENT".into(),
+                    enabled: true,
                     when: Trigger::StatusBecomes {
                         status_becomes: "done".into(),
                     },
@@ -767,6 +768,7 @@ mod tests {
                 },
                 Automation {
                     code: "AUTO_UNBLOCK".into(),
+                    enabled: true,
                     when: Trigger::StatusBecomes {
                         status_becomes: "done".into(),
                     },
@@ -950,6 +952,7 @@ mod tests {
             }],
             automations: vec![Automation {
                 code: "TEST_AUTO".into(),
+                enabled: true,
                 when: Trigger::StatusBecomes {
                     status_becomes: "done".into(),
                 },

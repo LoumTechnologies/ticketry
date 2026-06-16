@@ -341,6 +341,32 @@ pub struct Condition {
 // The full vocabulary is documented in `docs/workflow-automations.md`.
 // ============================================================================
 
+fn default_enabled() -> bool {
+    true
+}
+
+/// TOML fragment appended by `ticketry init` with the three built-in automations
+/// that replace the former hardcoded auto-derive logic (task-86).
+pub const DEFAULT_AUTOMATIONS_TOML: &str = r#"
+[[workflow.automations]]
+code = "auto-close-parent"
+enabled = true
+when = { status_becomes = "done" }
+then = { on = "parent", set_status = "done" }
+
+[[workflow.automations]]
+code = "auto-close-milestone"
+enabled = true
+when = { status_becomes = "done" }
+then = { on = "relation_sources", relation = "contains", set_status = "done" }
+
+[[workflow.automations]]
+code = "unblock-dependents"
+enabled = true
+when = { status_becomes = "done" }
+then = { on = "dependents", set_status = "todo" }
+"#;
+
 /// A single reactive automation.
 ///
 /// After a mutation succeeds, if `when` matches the change and the optional
@@ -351,6 +377,9 @@ pub struct Condition {
 pub struct Automation {
     /// Stable identifier for diagnostics and `then`-loop detection.
     pub code: String,
+    /// When `false`, the automation is skipped. Defaults to `true`.
+    #[serde(default = "default_enabled")]
+    pub enabled: bool,
     /// The event that fires this automation.
     pub when: Trigger,
     /// Optional filter on the mutated ticket. Uses the shared [`Condition`]
@@ -788,6 +817,44 @@ mod workflow_tests {
     fn parse(toml_str: &str) -> std::result::Result<Config, toml::de::Error> {
         let base = "[statuses]\nlist = [\"todo\", \"done\"]\ndefault = \"todo\"\n\n";
         toml::from_str(&format!("{base}{toml_str}"))
+    }
+
+    #[test]
+    fn parses_enabled_flag_on_automation() {
+        let cfg = parse(
+            r#"
+            [[workflow.automations]]
+            code = "off-by-default"
+            enabled = false
+            when = { status_becomes = "done" }
+            then = { set_status = "archived" }
+            "#,
+        )
+        .expect("enabled flag should parse");
+        assert!(!cfg.workflow.automations[0].enabled);
+    }
+
+    #[test]
+    fn automation_enabled_defaults_true() {
+        let cfg = parse(
+            r#"
+            [[workflow.automations]]
+            code = "on-by-default"
+            when = { status_becomes = "done" }
+            then = { set_status = "archived" }
+            "#,
+        )
+        .expect("automation without enabled should parse");
+        assert!(cfg.workflow.automations[0].enabled);
+    }
+
+    #[test]
+    fn default_automations_toml_parses() {
+        let cfg = parse(DEFAULT_AUTOMATIONS_TOML).expect("default automations should parse");
+        assert_eq!(cfg.workflow.automations.len(), 3);
+        assert_eq!(cfg.workflow.automations[0].code, "auto-close-parent");
+        assert_eq!(cfg.workflow.automations[1].code, "auto-close-milestone");
+        assert_eq!(cfg.workflow.automations[2].code, "unblock-dependents");
     }
 
     #[test]

@@ -335,6 +335,10 @@ pub fn fire_automations(
     let mut effects: Vec<AutomationEffect> = Vec::new();
 
     for automation in automations {
+        if !automation.enabled {
+            continue;
+        }
+
         // Step 1: does the trigger match the event?
         if !trigger_matches(&automation.when, event) {
             continue;
@@ -348,7 +352,7 @@ pub fn fire_automations(
         }
 
         // Step 3: resolve the target ticket IDs.
-        let target_ids = resolve_targets(&automation.then, ticket_id, db, branch)?;
+        let target_ids = resolve_targets(&automation.then, &automation.code, ticket_id, db, branch)?;
 
         // Step 4: emit one effect per resolved target.
         for target_id in target_ids {
@@ -445,16 +449,27 @@ fn automation_condition_holds(
 
 /// Resolve the set of target ticket IDs for an action.
 ///
+/// Built-in auto-derive automations (`auto-close-parent`, `auto-close-milestone`)
+/// delegate to the DB aggregate helpers so the "all siblings/contained tickets
+/// done" guards match the former hardcoded logic.
+///
 /// * `Target::Current`         → `[ticket_id]`
 /// * `Target::Parent`          → parent ticket's ID (may be empty if no parent)
 /// * `Target::Dependents`      → IDs of all tickets that depend on `ticket_id`
 /// * `Target::RelationSources` → IDs returned by `db.get_relation_sources`
 fn resolve_targets(
     action: &Action,
+    automation_code: &str,
     ticket_id: &str,
     db: &Database,
     branch: &str,
 ) -> Result<Vec<String>> {
+    match automation_code {
+        "auto-close-parent" => return db.parents_to_auto_close(branch, ticket_id),
+        "auto-close-milestone" => return db.milestones_to_auto_close(branch, ticket_id),
+        _ => {}
+    }
+
     let target = match action {
         Action::SetStatus { on, .. } => *on,
         Action::SetField { on, .. } => *on,
@@ -554,13 +569,75 @@ fn action_to_event(action: &Action) -> Option<AutomationEvent> {
     }
 }
 
+/// Apply each automation effect to disk and the DB. Failures on individual
+/// effects are logged and skipped; remaining effects still attempt.
+pub fn apply_automation_effects(
+    effects: &[AutomationEffect],
+    db: &Database,
+    branch: &str,
+) -> Vec<AutomationEffect> {
+    let mut applied = Vec::new();
+    for effect in effects {
+        match apply_automation_effect(effect, db, branch) {
+            Ok(()) => applied.push(effect.clone()),
+            Err(e) => {
+                eprintln!(
+                    "Warning: automation '{}' failed on {}: {}",
+                    effect.automation_code, effect.target_id, e
+                );
+            }
+        }
+    }
+    applied
+}
+
+/// Write a single automation effect to the target ticket file and re-index it.
+pub fn apply_automation_effect(
+    effect: &AutomationEffect,
+    db: &Database,
+    branch: &str,
+) -> Result<()> {
+    let ticket = db.get_ticket(&effect.target_id, branch)?;
+    match &effect.action {
+        Action::SetStatus { set_status, .. } => {
+            crate::parser::set_status_in_frontmatter(&ticket.path, set_status)?;
+            let updated = crate::parser::parse_ticket_file(&ticket.path, branch)?;
+            db.upsert_ticket(&updated)?;
+        }
+        Action::SetField { set_field, .. } => {
+            return Err(crate::error::Error::Config(format!(
+                "automation set_field on '{}' is not yet supported",
+                set_field
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Fire configured automations for a post-mutation event, apply each effect,
+/// and return the list of effects that were successfully applied.
+pub fn run_automations_after_mutation(
+    ticket_id: &str,
+    ticket_fields: &TicketFields,
+    event: &AutomationEvent,
+    automations: &[Automation],
+    db: &Database,
+    branch: &str,
+) -> Result<Vec<AutomationEffect>> {
+    if automations.is_empty() {
+        return Ok(Vec::new());
+    }
+    let effects = fire_automations(ticket_id, ticket_fields, event, automations, db, branch, 0)?;
+    Ok(apply_automation_effects(&effects, db, branch))
+}
+
 /// Project a [`crate::ticket::Ticket`] into a [`TicketFields`] map.
 ///
 /// This mirrors the projection that mutation/health callers perform when
 /// calling [`evaluate_rules`]. Only core scalar fields and the `extra` map
 /// are included; complex fields (labels, notes, etc.) are omitted because
 /// automation conditions only inspect scalar values.
-fn ticket_to_fields(ticket: &crate::ticket::Ticket) -> TicketFields {
+pub fn ticket_to_fields(ticket: &crate::ticket::Ticket) -> TicketFields {
     let mut fields: TicketFields = BTreeMap::new();
 
     fields.insert(
@@ -1107,6 +1184,7 @@ mod tests {
         // Automation fires when status→done AND field "reviewed" is present.
         let automation = Automation {
             code: "close-if-reviewed".to_string(),
+            enabled: true,
             when: Trigger::StatusBecomes {
                 status_becomes: "done".to_string(),
             },
@@ -1179,6 +1257,7 @@ mod tests {
 
         let automation = Automation {
             code: "close-parent".to_string(),
+            enabled: true,
             when: Trigger::StatusBecomes {
                 status_becomes: "done".to_string(),
             },
@@ -1220,6 +1299,7 @@ mod tests {
 
         let automation = Automation {
             code: "close-parent".to_string(),
+            enabled: true,
             when: Trigger::StatusBecomes {
                 status_becomes: "done".to_string(),
             },
@@ -1265,6 +1345,7 @@ mod tests {
 
         let automation = Automation {
             code: "unblock-dependents".to_string(),
+            enabled: true,
             when: Trigger::StatusBecomes {
                 status_becomes: "done".to_string(),
             },
@@ -1317,6 +1398,7 @@ mod tests {
 
         let automation = Automation {
             code: "close-container".to_string(),
+            enabled: true,
             when: Trigger::StatusBecomes {
                 status_becomes: "done".to_string(),
             },
@@ -1372,6 +1454,7 @@ mod tests {
         // Automation: when status→done, set parent status→done.
         let automation = Automation {
             code: "close-parent".to_string(),
+            enabled: true,
             when: Trigger::StatusBecomes {
                 status_becomes: "done".to_string(),
             },
@@ -1415,6 +1498,92 @@ mod tests {
             !targeted.contains(&ids[0].as_str()),
             "depth-4 target (ids[0]) should be suppressed by chain limit"
         );
+    }
+
+    #[test]
+    fn auto_close_parent_waits_for_all_siblings() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let parent_id = "aaaaaaaa-0000-0000-0000-000000000050";
+        let child1_id = "aaaaaaaa-0000-0000-0000-000000000051";
+        let child2_id = "aaaaaaaa-0000-0000-0000-000000000052";
+
+        let parent = mk_ticket(parent_id, "task-5", "todo", branch);
+        let child1 = mk_ticket_with_parent(child1_id, "task-5.1", "done", parent_id, branch);
+        let child2 = mk_ticket_with_parent(child2_id, "task-5.2", "todo", parent_id, branch);
+
+        db.upsert_ticket(&parent).unwrap();
+        db.upsert_ticket(&child1).unwrap();
+        db.upsert_ticket(&child2).unwrap();
+
+        let automation = Automation {
+            code: "auto-close-parent".to_string(),
+            enabled: true,
+            when: Trigger::StatusBecomes {
+                status_becomes: "done".to_string(),
+            },
+            condition: None,
+            then: Action::SetStatus {
+                on: Target::Parent,
+                relation: None,
+                set_status: "done".to_string(),
+            },
+        };
+
+        let event = AutomationEvent::StatusBecame {
+            new_status: "done".to_string(),
+        };
+        let fields = fields_of(&[("status", json!("done"))]);
+
+        let out =
+            fire_automations(child1_id, &fields, &event, &[automation], &db, branch, 0).unwrap();
+        assert!(
+            out.is_empty(),
+            "parent must not close until all siblings are done; got {:?}",
+            out
+        );
+    }
+
+    #[test]
+    fn disabled_automation_is_skipped() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let ticket_id = "aaaaaaaa-0000-0000-0000-000000000060";
+        let t = mk_ticket(ticket_id, "task-6", "done", branch);
+        db.upsert_ticket(&t).unwrap();
+
+        let automation = Automation {
+            code: "auto-close-parent".to_string(),
+            enabled: false,
+            when: Trigger::StatusBecomes {
+                status_becomes: "done".to_string(),
+            },
+            condition: None,
+            then: Action::SetStatus {
+                on: Target::Current,
+                relation: None,
+                set_status: "archived".to_string(),
+            },
+        };
+
+        let event = AutomationEvent::StatusBecame {
+            new_status: "done".to_string(),
+        };
+        let out = fire_automations(
+            ticket_id,
+            &fields_of(&[]),
+            &event,
+            &[automation],
+            &db,
+            branch,
+            0,
+        )
+        .unwrap();
+        assert!(out.is_empty(), "disabled automation must not fire");
     }
 
     #[test]

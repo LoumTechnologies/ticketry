@@ -1192,20 +1192,44 @@ impl Database {
             Err(_) => return Ok((vec![], vec![])),
         };
 
-        // Only trigger auto-derive when moving to "done"
         if ticket.status != "done" {
             return Ok((vec![], vec![]));
         }
 
-        let parent_ids = self.auto_close_parent(branch, ticket_id)?;
-        let milestone_ids = self.auto_close_milestones(branch, ticket_id)?;
+        let parent_ids = self.parents_to_auto_close(branch, ticket_id)?;
+        let milestone_ids = self.milestones_to_auto_close(branch, ticket_id)?;
+
+        for pid in &parent_ids {
+            let parent = self.get_ticket(pid, branch)?;
+            parser::set_status_in_frontmatter(&parent.path, "done")?;
+            let updated = parser::parse_ticket_file(&parent.path, branch)?;
+            self.upsert_ticket(&updated)?;
+        }
+        for mid in &milestone_ids {
+            let milestone = self.get_ticket(mid, branch)?;
+            parser::set_status_in_frontmatter(&milestone.path, "done")?;
+            let updated = parser::parse_ticket_file(&milestone.path, branch)?;
+            self.upsert_ticket(&updated)?;
+        }
 
         Ok((parent_ids, milestone_ids))
     }
 
-    /// Check if all children of a ticket's parent are done. If so, auto-close the parent
-    /// and recurse upward. Returns the IDs of all parents that were auto-closed.
-    fn auto_close_parent(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
+    /// Return parent ticket IDs that should be auto-closed after `ticket_id` becomes
+    /// `done`. Recurses upward when a parent is already `done`. Does not write files.
+    pub fn parents_to_auto_close(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
+        self.collect_parents_to_auto_close(branch, ticket_id)
+    }
+
+    /// Return milestone IDs that should be auto-closed after `ticket_id` becomes
+    /// `done`. Does not write files.
+    pub fn milestones_to_auto_close(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
+        self.collect_milestones_to_auto_close(branch, ticket_id)
+    }
+
+    /// Check if all children of a ticket's parent are done. If so, include the parent
+    /// and recurse upward. Returns the IDs of all parents that should be auto-closed.
+    fn collect_parents_to_auto_close(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
         let mut closed = Vec::new();
         let ticket = match self.get_ticket(ticket_id, branch) {
             Ok(t) => t,
@@ -1225,7 +1249,7 @@ impl Database {
 
         // If parent is already done, skip (but still recurse upward).
         if parent.status == "done" {
-            let upper = self.auto_close_parent(branch, &parent_id)?;
+            let upper = self.collect_parents_to_auto_close(branch, &parent_id)?;
             closed.extend(upper);
             return Ok(closed);
         }
@@ -1244,14 +1268,8 @@ impl Database {
                 .all(|c| c.status == "done" || c.status == "archived");
 
         if all_done {
-            // Auto-close the parent.
-            parser::set_status_in_frontmatter(&parent.path, "done")?;
-            let updated = parser::parse_ticket_file(&parent.path, branch)?;
-            self.upsert_ticket(&updated)?;
             closed.push(parent_id.clone());
-
-            // Recurse upward.
-            let upper = self.auto_close_parent(branch, &parent_id)?;
+            let upper = self.collect_parents_to_auto_close(branch, &parent_id)?;
             closed.extend(upper);
         }
 
@@ -1259,9 +1277,12 @@ impl Database {
     }
 
     /// Check all milestones the ticket belongs to. For each, if all tickets
-    /// in that milestone are done, auto-close the milestone.
-    /// Returns the IDs of milestones that were auto-closed.
-    fn auto_close_milestones(&self, branch: &str, ticket_id: &str) -> Result<Vec<String>> {
+    /// in that milestone are done, include the milestone ID.
+    fn collect_milestones_to_auto_close(
+        &self,
+        branch: &str,
+        ticket_id: &str,
+    ) -> Result<Vec<String>> {
         let mut closed = Vec::new();
         let ticket = match self.get_ticket(ticket_id, branch) {
             Ok(t) => t,
@@ -1293,9 +1314,6 @@ impl Database {
                     .all(|t| t.status == "done" || t.status == "archived");
 
             if all_done {
-                parser::set_status_in_frontmatter(&milestone.path, "done")?;
-                let updated = parser::parse_ticket_file(&milestone.path, branch)?;
-                self.upsert_ticket(&updated)?;
                 closed.push(ms_id.clone());
             }
         }

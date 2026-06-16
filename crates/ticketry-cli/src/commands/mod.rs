@@ -1,6 +1,7 @@
 pub mod ac;
 pub mod agents;
 pub mod archive;
+pub mod automations;
 pub mod autoindex;
 pub mod board;
 pub mod commits;
