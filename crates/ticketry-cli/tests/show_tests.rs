@@ -48,6 +48,10 @@ fn ticketry(repo: &Path, args: &[&str]) -> std::process::Output {
         .expect("ticketry command")
 }
 
+fn create_milestone(repo: &Path, title: &str) -> std::process::Output {
+    ticketry(repo, &["milestone", "new", title])
+}
+
 #[test]
 fn show_plain_includes_repo_relative_and_absolute_paths() {
     let (_dir, repo) = temp_repo();
@@ -94,4 +98,57 @@ fn show_plain_includes_repo_relative_and_absolute_paths() {
         path_line < file_line,
         "path: should appear before file: in plain output"
     );
+}
+
+#[test]
+fn show_numeric_alias_resolves_to_unique_numeric_slug() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+
+    let out = ticketry(&repo, &["new", "Unique alias ticket"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let show = ticketry(&repo, &["show", "1", "--plain"]);
+    assert!(
+        show.status.success(),
+        "{}",
+        String::from_utf8_lossy(&show.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&show.stdout);
+    assert!(stdout.contains("slug: task-1"), "{stdout}");
+    assert!(!stdout.contains("Ambiguous numeric alias"), "{stdout}");
+}
+
+#[test]
+fn show_numeric_alias_reports_ambiguity_with_compact_candidates() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+
+    let out = ticketry(&repo, &["new", "Task ticket"]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let ms = create_milestone(&repo, "Milestone ticket");
+    assert!(ms.status.success(), "{}", String::from_utf8_lossy(&ms.stderr));
+
+    let show = ticketry(&repo, &["show", "1", "--plain"]);
+    assert!(
+        !show.status.success(),
+        "expected ambiguity to fail, stdout={}\nstderr={}",
+        String::from_utf8_lossy(&show.stdout),
+        String::from_utf8_lossy(&show.stderr)
+    );
+
+    let stdout = String::from_utf8_lossy(&show.stdout);
+    assert!(stdout.contains("Ambiguous numeric alias '1'"), "{stdout}");
+    assert!(stdout.contains("Use an exact slug or UUID."), "{stdout}");
+    assert!(stdout.contains("task-1  [todo] Task ticket"), "{stdout}");
+    assert!(stdout.contains("milestone-1  [todo] Milestone ticket"), "{stdout}");
 }

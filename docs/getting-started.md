@@ -174,8 +174,10 @@ title: Add user authentication
 status: todo
 ```
 
-Use a slug (`task-1`) or UUID. `--plain` emits a stable, script-friendly
-format; omit it for the default human-readable view.
+Use a slug (`task-1`), bare numeric alias (`1` when unambiguous), or UUID.
+`--plain` emits a stable, script-friendly format; omit it for the default
+human-readable view. When a numeric alias matches more than one ticket, the
+CLI prints a short candidate list and asks for the full slug or UUID.
 
 `ticketry show` expands `@path/to/file.md` transclusion lines in the ticket body.
 See [transclusion.md](transclusion.md).

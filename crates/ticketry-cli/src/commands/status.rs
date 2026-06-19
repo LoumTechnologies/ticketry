@@ -1,6 +1,6 @@
 use anyhow::{bail, Result};
 use clap::Args;
-use ticketry_core::{workflow::ProposedChange, Database, Ticket};
+use ticketry_core::{workflow::ProposedChange, Database, Ticket, TicketFilter};
 
 #[derive(Args)]
 pub struct StatusArgs {
@@ -93,6 +93,21 @@ pub fn resolve_ticket(
             let matches = db.get_tickets_by_slug(id_or_slug, branch)?;
             match matches.len() {
                 0 => {
+                    if is_numeric_alias(id_or_slug) {
+                        let numeric_matches = resolve_numeric_alias(db, branch, id_or_slug)?;
+                        return match numeric_matches.len() {
+                            0 => super::get_ticket_or_import(db, repo_root, id_or_slug, branch),
+                            1 => Ok(numeric_matches.into_iter().next().unwrap()),
+                            _ => {
+                                print_numeric_alias_ambiguity(id_or_slug, &numeric_matches);
+                                bail!(
+                                    "Ambiguous numeric alias '{}'. Use an exact slug or UUID.",
+                                    id_or_slug
+                                );
+                            }
+                        };
+                    }
+
                     // Try cross-branch import as last resort.
                     super::get_ticket_or_import(db, repo_root, id_or_slug, branch)
                 }
@@ -112,4 +127,59 @@ pub fn resolve_ticket(
         }
         Err(e) => Err(e.into()),
     }
+}
+
+fn is_numeric_alias(id_or_slug: &str) -> bool {
+    !id_or_slug.is_empty() && id_or_slug.chars().all(|c| c.is_ascii_digit())
+}
+
+fn resolve_numeric_alias(db: &Database, branch: &str, alias: &str) -> Result<Vec<Ticket>> {
+    let tickets = db.query_tickets(&TicketFilter {
+        branch: Some(branch.to_string()),
+        ..Default::default()
+    })?;
+
+    Ok(tickets
+        .into_iter()
+        .filter(|ticket| slug_matches_numeric_alias(&ticket.slug, alias))
+        .collect())
+}
+
+fn slug_matches_numeric_alias(slug: &str, alias: &str) -> bool {
+    let Some((prefix, suffix)) = slug.rsplit_once('-') else {
+        return false;
+    };
+    !prefix.is_empty() && !prefix.contains('.') && suffix == alias
+}
+
+fn print_numeric_alias_ambiguity(alias: &str, matches: &[Ticket]) {
+    println!(
+        "Ambiguous numeric alias '{}'. Use an exact slug or UUID.",
+        alias
+    );
+    println!("Candidates:");
+
+    let mut candidates: Vec<&Ticket> = matches.iter().collect();
+    candidates.sort_by(|a, b| a.slug.cmp(&b.slug));
+
+    for ticket in candidates.iter().take(5) {
+        println!(
+            "  {}  [{}] {}",
+            ticket.slug,
+            ticket.status,
+            preview_text(&ticket.title, 48)
+        );
+    }
+
+    if candidates.len() > 5 {
+        println!("  ... and {} more", candidates.len() - 5);
+    }
+}
+
+fn preview_text(text: &str, max_chars: usize) -> String {
+    let mut preview: String = text.chars().take(max_chars).collect();
+    if text.chars().count() > max_chars {
+        preview.push_str("...");
+    }
+    preview
 }
