@@ -68,6 +68,25 @@ pub(crate) fn handle_create_ticket(server: &Server, args: &Value, branch: &str) 
         }
     }
 
+    // task-127: resolve milestone references (slug or UUID) to milestone UUIDs.
+    // new_ticket_content writes them canonically as relations.contains, the form
+    // the indexer joins on, so membership links and no MILESTONE_MIGRATION warning
+    // fires.
+    let mut milestone_ids: Vec<String> = Vec::with_capacity(milestones.len());
+    for reference in &milestones {
+        let resolved = match server.db.resolve_milestone_slug(branch, reference)? {
+            Some(uuid) => uuid,
+            None => match server.db.get_ticket(reference, branch) {
+                Ok(t) if t.is_milestone => t.id,
+                Ok(_) => anyhow::bail!("'{}' is not a milestone", reference),
+                Err(_) => anyhow::bail!("Milestone '{}' not found", reference),
+            },
+        };
+        if !milestone_ids.contains(&resolved) {
+            milestone_ids.push(resolved);
+        }
+    }
+
     let file_path = if let Some(ref p) = args.path {
         let p = std::path::PathBuf::from(p);
         if p.is_absolute() {
@@ -94,7 +113,7 @@ pub(crate) fn handle_create_ticket(server: &Server, args: &Value, branch: &str) 
             parent_id.as_deref(),
             false,
             &title,
-            &milestones,
+            &milestone_ids,
             &depends_on,
             dod,
             ticket_type.as_deref(),

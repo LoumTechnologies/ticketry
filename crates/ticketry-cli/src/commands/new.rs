@@ -115,6 +115,26 @@ pub fn run(args: NewArgs) -> Result<()> {
         }
     }
 
+    // task-127: resolve each -m milestone reference (slug or UUID) to its
+    // milestone UUID. Membership is written canonically as `relations.contains`
+    // (see new_ticket_content), which is the form the indexer joins on. Writing
+    // the raw slug (or the legacy top-level `milestones:` list) silently fails to
+    // link the ticket and trips the MILESTONE_MIGRATION health warning.
+    let mut milestone_ids: Vec<String> = Vec::with_capacity(args.milestone.len());
+    for reference in &args.milestone {
+        let resolved = match db.resolve_milestone_slug(&branch, reference)? {
+            Some(uuid) => uuid,
+            None => match db.get_ticket(reference, &branch) {
+                Ok(t) if t.is_milestone => t.id,
+                Ok(_) => bail!("'{}' is not a milestone", reference),
+                Err(_) => bail!("Milestone '{}' not found on branch '{}'", reference, branch),
+            },
+        };
+        if !milestone_ids.contains(&resolved) {
+            milestone_ids.push(resolved);
+        }
+    }
+
     let file_path = resolve_ticket_path(&args.path, &repo_root, &config, &slug, false)?;
 
     if let Some(parent) = file_path.parent() {
@@ -138,7 +158,7 @@ pub fn run(args: NewArgs) -> Result<()> {
         parent_id,
         false,
         &args.title,
-        &args.milestone,
+        &milestone_ids,
         &args.depends_on,
         &config.ticket.definition_of_done,
         ticket_type.as_deref(),

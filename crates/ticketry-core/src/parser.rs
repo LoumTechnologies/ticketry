@@ -96,6 +96,11 @@ pub fn render_ticket(ticket: &Ticket) -> Result<String> {
 
 /// Generate the initial markdown content for a new ticket.
 /// The `id` is auto-generated as a UUID v4. The `slug` is the human-readable label.
+///
+/// `milestone_ids` are the **UUIDs** of milestones this ticket belongs to. They are
+/// written in the canonical `relations.contains` form (task-127) rather than the
+/// legacy top-level `milestones:` list, so the indexer links membership correctly
+/// and no `MILESTONE_MIGRATION` health warning is emitted.
 #[allow(clippy::too_many_arguments)]
 pub fn new_ticket_content(
     slug: &str,
@@ -103,7 +108,7 @@ pub fn new_ticket_content(
     parent_id: Option<&str>,
     is_milestone: bool,
     title: &str,
-    milestones: &[String],
+    milestone_ids: &[String],
     depends_on: &[String],
     dod: &[String],
     ticket_type: Option<&str>,
@@ -118,6 +123,12 @@ pub fn new_ticket_content(
             done: false,
         })
         .collect();
+    // task-127: milestone membership is stored canonically under
+    // `relations.contains` (UUIDs), the same form the indexer joins on.
+    let mut relations = std::collections::BTreeMap::new();
+    if !milestone_ids.is_empty() {
+        relations.insert("contains".to_string(), milestone_ids.to_vec());
+    }
     let fm = Frontmatter {
         id,
         slug: slug.to_string(),
@@ -127,8 +138,8 @@ pub fn new_ticket_content(
         title: title.to_string(),
         assignee: None,
         labels: vec![],
-        milestones: milestones.to_vec(),
-        relations: std::collections::BTreeMap::new(),
+        milestones: vec![],
+        relations,
         depends_on: depends_on.to_vec(),
         priority: None,
         acceptance_criteria,
@@ -383,6 +394,44 @@ mod tests {
         )
         .unwrap();
         assert!(!content.contains("relations"));
+    }
+
+    #[test]
+    fn test_new_ticket_milestone_uses_relations_contains() {
+        // task-127: milestone membership passed to new_ticket_content must be
+        // emitted as canonical `relations.contains` (UUIDs) — NOT the legacy
+        // top-level `milestones:` list the indexer fails to link on.
+        let content = new_ticket_content(
+            "task-1",
+            "todo",
+            None,
+            false,
+            "T",
+            &["ms-uuid-1".to_string(), "ms-uuid-2".to_string()],
+            &[],
+            &[],
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(
+            !content.contains("milestones:"),
+            "must not emit legacy top-level milestones list: {content}"
+        );
+        assert!(content.contains("relations:"));
+        assert!(content.contains("contains:"));
+
+        let ticket = parse_ticket_content(&content, Path::new("work/task-1.task.md"), "main")
+            .expect("generated content must parse");
+        assert_eq!(
+            ticket.relations.get("contains"),
+            Some(&vec!["ms-uuid-1".to_string(), "ms-uuid-2".to_string()])
+        );
+        // normalize_milestone_fields derives runtime membership from relations.
+        assert_eq!(
+            ticket.milestones,
+            vec!["ms-uuid-1".to_string(), "ms-uuid-2".to_string()]
+        );
     }
 
     #[test]

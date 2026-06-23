@@ -1,7 +1,7 @@
 ---
 id: cb054832-a88a-4273-8238-d50e310a9f3f
 slug: task-127
-status: todo
+status: done
 title: 'Bug: ''new -m'' writes legacy milestones frontmatter the index won''t link'
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T14:15:45.370692Z
 updated_at: 2026-06-23T14:15:45.370692Z
 ---
-
 
 ## Context
 
