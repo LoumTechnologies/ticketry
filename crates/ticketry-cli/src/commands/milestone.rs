@@ -138,13 +138,21 @@ fn cmd_list() -> Result<()> {
 fn cmd_show(args: MilestoneShowArgs) -> Result<()> {
     let (_, _, db, branch) = super::open_db()?;
 
-    let milestone = match db.get_ticket(&args.id, &branch) {
-        Ok(t) if t.is_milestone => t,
-        Ok(_) => bail!("'{}' is not a milestone", args.id),
-        Err(ticketry_core::Error::NotFound(_)) => {
-            bail!("Milestone '{}' not found", args.id)
-        }
-        Err(e) => return Err(e.into()),
+    // task-128: accept a milestone reference that may be a slug (e.g.
+    // `milestone-1`) or a UUID. Resolve the slug to its UUID first; fall back to
+    // treating the reference as a UUID. The membership query below joins on the
+    // milestone UUID, so we must use the resolved id — passing the raw slug
+    // silently returns no member tickets.
+    let milestone = match db.resolve_milestone_slug(&branch, &args.id)? {
+        Some(uuid) => db.get_ticket(&uuid, &branch)?,
+        None => match db.get_ticket(&args.id, &branch) {
+            Ok(t) if t.is_milestone => t,
+            Ok(_) => bail!("'{}' is not a milestone", args.id),
+            Err(ticketry_core::Error::NotFound(_)) => {
+                bail!("Milestone '{}' not found", args.id)
+            }
+            Err(e) => return Err(e.into()),
+        },
     };
 
     println!(
@@ -154,7 +162,7 @@ fn cmd_show(args: MilestoneShowArgs) -> Result<()> {
 
     let tickets = db.query_tickets(&TicketFilter {
         branch: Some(branch),
-        milestone_id: Some(args.id.clone()),
+        milestone_id: Some(milestone.id.clone()),
         is_milestone: Some(false),
         ..Default::default()
     })?;

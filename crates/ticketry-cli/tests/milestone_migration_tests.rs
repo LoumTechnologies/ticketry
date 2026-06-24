@@ -236,3 +236,94 @@ fn new_with_milestone_links_via_relations_contains() {
         "no migration warning expected, got:\n{fix_out}"
     );
 }
+
+/// Helper: create a milestone + a member ticket linked by slug, index, and
+/// return the milestone (slug, uuid). Used by the task-128 slug-resolution tests.
+fn milestone_with_member(dir: &TempDir) -> (String, String) {
+    let ms = ticketry(dir, &["milestone", "new", "Release"]);
+    assert!(ms.status.success());
+    let ms_out = String::from_utf8_lossy(&ms.stdout);
+    let ms_slug = ms_out.split_whitespace().nth(2).unwrap().to_string();
+    let ms_uuid = ms_out
+        .split('(')
+        .nth(1)
+        .and_then(|s| s.split(')').next())
+        .unwrap()
+        .to_string();
+    let new = ticketry(dir, &["new", "Work item", "-m", &ms_slug]);
+    assert!(new.status.success());
+    ticketry(dir, &["index", "--full"]);
+    (ms_slug, ms_uuid)
+}
+
+/// task-128: `milestone show <slug>` must resolve the slug and list members,
+/// identical to the UUID form. Previously it exited non-zero with no output.
+#[test]
+fn milestone_show_resolves_slug() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    let (ms_slug, _) = milestone_with_member(&dir);
+
+    let show = ticketry(&dir, &["milestone", "show", &ms_slug]);
+    assert!(
+        show.status.success(),
+        "milestone show <slug> should succeed, stderr: {}",
+        String::from_utf8_lossy(&show.stderr)
+    );
+    let out = String::from_utf8_lossy(&show.stdout);
+    assert!(
+        out.contains("Work item"),
+        "milestone show <slug> should list the member, got:\n{out}"
+    );
+    assert!(!out.contains("(no tickets)"));
+}
+
+/// task-128: `list -m <slug>` must resolve the slug and list members.
+#[test]
+fn list_filters_by_milestone_slug() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    let (ms_slug, _) = milestone_with_member(&dir);
+
+    let list = ticketry(&dir, &["list", "-m", &ms_slug]);
+    assert!(
+        list.status.success(),
+        "list -m <slug> should succeed, stderr: {}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    let out = String::from_utf8_lossy(&list.stdout);
+    assert!(
+        out.contains("Work item"),
+        "list -m <slug> should list the member, got:\n{out}"
+    );
+}
+
+/// task-128: an unresolvable milestone reference must fail loudly with a
+/// non-empty error — never a silent non-zero exit, and never a silent-empty
+/// listing of every ticket.
+#[test]
+fn unknown_milestone_ref_errors_loudly() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    milestone_with_member(&dir);
+
+    let show = ticketry(&dir, &["milestone", "show", "milestone-999"]);
+    assert!(
+        !show.status.success(),
+        "show of unknown milestone must fail"
+    );
+    assert!(
+        !String::from_utf8_lossy(&show.stderr).trim().is_empty(),
+        "unknown milestone show must print an error message"
+    );
+
+    let list = ticketry(&dir, &["list", "-m", "milestone-999"]);
+    assert!(
+        !list.status.success(),
+        "list -m of unknown milestone must fail, not silently list everything"
+    );
+    assert!(
+        !String::from_utf8_lossy(&list.stderr).trim().is_empty(),
+        "unknown -m must print an error message"
+    );
+}

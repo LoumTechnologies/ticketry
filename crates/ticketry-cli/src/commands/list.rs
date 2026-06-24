@@ -569,15 +569,26 @@ fn resolve_cell(
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
+/// Resolve a `-m`/`--milestone` reference (slug or UUID) to a milestone UUID.
+///
+/// task-128: an unresolvable reference must fail loudly. Previously this returned
+/// `Ok(None)` for an unknown ref, which the callers interpret as "no milestone
+/// filter" — silently listing every ticket instead of erroring. Try the slug
+/// first, then fall back to treating the ref as a milestone UUID; bail with an
+/// actionable message naming the reference if neither resolves.
 fn resolve_milestone(
     db: &ticketry_core::Database,
     branch: &str,
     ms: Option<&str>,
 ) -> Result<Option<String>> {
     match ms {
-        Some(ms) => match db.get_ticket(ms, branch) {
-            Ok(t) if t.is_milestone => Ok(Some(t.id)),
-            _ => Ok(db.resolve_milestone_slug(branch, ms)?),
+        Some(ms) => match db.resolve_milestone_slug(branch, ms)? {
+            Some(uuid) => Ok(Some(uuid)),
+            None => match db.get_ticket(ms, branch) {
+                Ok(t) if t.is_milestone => Ok(Some(t.id)),
+                Ok(_) => anyhow::bail!("'{}' is not a milestone", ms),
+                Err(_) => anyhow::bail!("Milestone '{}' not found", ms),
+            },
         },
         None => Ok(None),
     }

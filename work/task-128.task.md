@@ -1,7 +1,7 @@
 ---
 id: 69df37c3-2bfa-410c-a415-b63b96096698
 slug: task-128
-status: todo
+status: done
 title: 'Bug: milestone slug not resolved by ''milestone show'' / ''list -m'' (silent exit 1)'
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T14:15:50.439070Z
 updated_at: 2026-06-23T14:15:50.439070Z
 ---
-
 
 ## Context
 
