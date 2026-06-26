@@ -18,6 +18,7 @@ never committed) enables fast queries across branches.
 | [commits.md](commits.md) | Trace git commits that reference a ticket slug or UUID |
 | [thread.md](thread.md) | Thread Mode — multi-agent conversations via git blame |
 | [transclusion.md](transclusion.md) | `@path/to/file.md` includes in ticket bodies and agent files |
+| [agent-cli.md](agent-cli.md) | Agent-ergonomic flags — `--json`, body-at-creation, `edit --body-file`, `plan apply`, `decision`/`doc` types |
 
 ## Configuration and workflow
 
