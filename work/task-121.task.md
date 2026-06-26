@@ -1,7 +1,7 @@
 ---
 id: e6e17743-687b-4d3c-873d-62183ab06b9b
 slug: task-121
-status: todo
+status: done
 title: Apply default-type template to implicit task type
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T13:33:37.261827Z
 updated_at: 2026-06-23T13:33:37.261827Z
 ---
-
 
 ## Context
 

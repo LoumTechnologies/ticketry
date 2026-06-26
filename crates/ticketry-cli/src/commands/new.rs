@@ -150,13 +150,29 @@ pub fn run(args: NewArgs) -> Result<()> {
         bail!("File already exists: {}", file_path.display());
     }
 
-    let body = templates::resolve_body_from_template(
-        &repo_root,
-        ticket_type.as_deref(),
-        &args.title,
-        &slug,
-        None,
-    );
+    // task-121: apply the type's body template. The implicit default ticket
+    // type is "task" (matching the shipped `.ticketry/templates/task.md`), so
+    // fall back to it for template lookup even when neither `--type` nor
+    // `[ticket].default_type` is configured — otherwise the lookup resolves to
+    // `default.md` and the documented template is dead code. This only affects
+    // which template file is consulted; the type written to frontmatter
+    // (`ticket_type`) is unchanged. An explicit body (task-120's
+    // `--body`/`--body-file`) must win over the template: resolve it only when
+    // no explicit body was supplied so that path stays clean.
+    let explicit_body: Option<String> = None; // task-120 will populate this
+    let body = match explicit_body {
+        Some(b) => b,
+        None => {
+            let template_type = ticket_type.as_deref().unwrap_or("task");
+            templates::resolve_body_from_template(
+                &repo_root,
+                Some(template_type),
+                &args.title,
+                &slug,
+                None,
+            )
+        }
+    };
     let content = parser::new_ticket_content(
         &slug,
         &status,
