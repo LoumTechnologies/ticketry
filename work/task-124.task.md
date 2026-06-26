@@ -1,7 +1,7 @@
 ---
 id: 0088cde4-0dcd-4e51-b711-40c77251f4dc
 slug: task-124
-status: todo
+status: done
 title: Error on -f filter against unknown/relational fields
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T13:33:50.975357Z
 updated_at: 2026-06-23T13:33:50.975357Z
 ---
-
 
 ## Context
 

@@ -206,6 +206,7 @@ fn run_list(args: ListArgs) -> Result<()> {
     };
 
     let field_filters = parse_filters(&args.filter)?;
+    validate_field_filters(&db, &field_filters)?;
     let sort_by = args.sort.as_deref().map(SortSpec::parse);
 
     let query_text = args.query.clone();
@@ -294,6 +295,7 @@ fn run_next(
     let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
+    validate_field_filters(&db, &field_filters)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
 
     let mut tickets = db.query_unblocked(
@@ -374,6 +376,7 @@ fn run_blocked(
     let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
+    validate_field_filters(&db, &field_filters)?;
     let sort_by = sort.as_deref().map(SortSpec::parse);
 
     let mut tickets = db.query_blocked(
@@ -639,6 +642,65 @@ fn parse_filters(raw: &[String]) -> Result<Vec<FieldFilter>> {
         .map_err(|e| anyhow::anyhow!("{}", e))
 }
 
+/// task-124: relational concepts that have a dedicated CLI flag. Filtering these
+/// via `-f` silently matches nothing (they are not custom YAML fields), so we
+/// point the caller at the right flag instead.
+fn relational_flag_hint(key: &str) -> Option<&'static str> {
+    match key {
+        "milestone" | "milestones" => Some("-m"),
+        "label" | "labels" => Some("-l"),
+        _ => None,
+    }
+}
+
+/// task-124: validate `-f key=value` keys before running the query so that a
+/// mistyped or relational key fails loudly instead of returning a silent-empty
+/// result (indistinguishable from "genuinely no matches").
+///
+/// A key is accepted when it is a core column (`FieldFilter::is_core`) or a
+/// custom YAML field present on at least one indexed ticket. A relational key
+/// with a dedicated flag (e.g. `milestone` → `-m`) suggests that flag; any other
+/// unknown key is rejected with the list of known custom fields.
+fn validate_field_filters(db: &ticketry_core::Database, filters: &[FieldFilter]) -> Result<()> {
+    // Only scan the index when at least one filter needs a custom-field lookup.
+    let needs_custom = filters
+        .iter()
+        .any(|f| !f.is_core() && relational_flag_hint(&f.key).is_none());
+
+    let known: std::collections::BTreeSet<String> = if needs_custom {
+        db.query_tickets(&TicketFilter::default())?
+            .iter()
+            .flat_map(|t| t.extra.keys().cloned())
+            .collect()
+    } else {
+        std::collections::BTreeSet::new()
+    };
+
+    for f in filters {
+        if f.is_core() {
+            continue;
+        }
+        if let Some(flag) = relational_flag_hint(&f.key) {
+            anyhow::bail!("'{}' is a relation; filter with {} instead", f.key, flag);
+        }
+        if !known.contains(&f.key) {
+            if known.is_empty() {
+                anyhow::bail!(
+                    "Unknown filter field '{}'. No custom fields found on any ticket.",
+                    f.key
+                );
+            }
+            let list = known.iter().cloned().collect::<Vec<_>>().join(", ");
+            anyhow::bail!(
+                "Unknown filter field '{}'. Known custom fields: {}",
+                f.key,
+                list
+            );
+        }
+    }
+    Ok(())
+}
+
 pub fn id_cell(t: &ticketry_core::Ticket) -> String {
     if t.is_milestone {
         format!("◆ {}", t.slug)
@@ -797,7 +859,13 @@ mod tests {
             serde_yaml::Value::String("opus".to_string()),
         );
         let sd = slug_display(&[("uuid-1", "task-1")]);
-        let cell = resolve_cell(&t, "preferred-model", &sd, std::path::Path::new("/tmp"), "main");
+        let cell = resolve_cell(
+            &t,
+            "preferred-model",
+            &sd,
+            std::path::Path::new("/tmp"),
+            "main",
+        );
         assert_eq!(cell.content(), "opus");
     }
 
