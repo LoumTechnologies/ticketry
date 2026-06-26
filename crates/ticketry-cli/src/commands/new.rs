@@ -55,6 +55,18 @@ pub struct NewArgs {
     pub body_file: Option<PathBuf>,
 }
 
+/// task-123: resolve the slug prefix for a built-in ticket type (`decision`,
+/// `doc`) from the existing `[ticket]` config fields. Returns `None` for any
+/// type that is not a built-in, so callers can fall through to the configured
+/// `[[ticket_types]]` lookup / error path.
+fn builtin_type_prefix(config: &ticketry_core::Config, ticket_type: &str) -> Option<String> {
+    match ticket_type {
+        "decision" => Some(config.ticket.decision_prefix.clone()),
+        "doc" => Some(config.ticket.doc_prefix.clone()),
+        _ => None,
+    }
+}
+
 pub fn run(args: NewArgs) -> Result<()> {
     let (repo_root, config, db, branch) = super::open_db()?;
 
@@ -70,30 +82,32 @@ pub fn run(args: NewArgs) -> Result<()> {
         );
     }
 
-    // task-96: Determine ticket type and validate it
+    // task-96: Determine ticket type and validate it.
+    // task-123: `decision` and `doc` are built-in first-class types that work
+    // without any `[[ticket_types]]` config. A configured entry (if present)
+    // takes precedence; otherwise the built-in prefix is sourced from the
+    // existing `[ticket].decision_prefix` / `doc_prefix` config fields.
     let ticket_type = args.r#type.or_else(|| config.ticket.default_type.clone());
-    let type_prefix = if let Some(ref tt) = ticket_type {
-        let type_config = config
-            .ticket_types
-            .iter()
-            .find(|t| &t.name == tt)
-            .ok_or_else(|| {
-                let valid_types: Vec<&str> = config
-                    .ticket_types
-                    .iter()
-                    .map(|t| t.name.as_str())
-                    .collect();
-                anyhow::anyhow!(
-                    "Invalid ticket type '{}'. Valid types: {}",
-                    tt,
-                    if valid_types.is_empty() {
-                        "none configured".to_string()
-                    } else {
-                        valid_types.join(", ")
-                    }
-                )
-            })?;
-        Some(type_config.prefix.as_str())
+    let type_prefix: Option<String> = if let Some(ref tt) = ticket_type {
+        if let Some(type_config) = config.ticket_types.iter().find(|t| &t.name == tt) {
+            Some(type_config.prefix.clone())
+        } else if let Some(prefix) = builtin_type_prefix(&config, tt) {
+            Some(prefix)
+        } else {
+            let mut valid_types: Vec<&str> = config
+                .ticket_types
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect();
+            // Surface the built-in types alongside configured ones.
+            valid_types.push("decision");
+            valid_types.push("doc");
+            bail!(
+                "Invalid ticket type '{}'. Valid types: {}",
+                tt,
+                valid_types.join(", ")
+            );
+        }
     } else {
         None
     };
@@ -119,7 +133,7 @@ pub fn run(args: NewArgs) -> Result<()> {
             (child_slug, Some(parent_id.as_str()))
         }
         None => {
-            let slug = config.next_slug(&db, &branch, false, type_prefix)?;
+            let slug = config.next_slug(&db, &branch, false, type_prefix.as_deref())?;
             (slug, None)
         }
     };

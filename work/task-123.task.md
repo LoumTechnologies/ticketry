@@ -1,7 +1,7 @@
 ---
 id: 049238ee-6b3c-46aa-b1df-2f11ee99b0cd
 slug: task-123
-status: todo
+status: done
 title: Ship built-in decision/doc types with ADR template
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T13:33:46.416190Z
 updated_at: 2026-06-23T13:33:46.416190Z
 ---
-
 
 ## Context
 

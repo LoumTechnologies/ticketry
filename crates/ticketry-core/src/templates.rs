@@ -5,6 +5,51 @@ use chrono::Utc;
 /// Built-in ticket types that get default body templates when none are configured.
 pub const BUILTIN_TEMPLATE_TYPES: &[&str] = &["task", "epic", "bug"];
 
+/// task-123: built-in body template for the `decision` ticket type (ADR shape,
+/// Nygard-style sections). Used as the fallback when no
+/// `.ticketry/templates/decision.md` file exists.
+pub const BUILTIN_DECISION_TEMPLATE: &str = "\
+## Context
+
+What is the issue motivating this decision?
+
+## Options
+
+What options were considered, and what are their tradeoffs?
+
+## Decision
+
+What is the change we are proposing and/or doing?
+
+## Consequences
+
+What becomes easier or more difficult because of this change?
+";
+
+/// task-123: built-in body template for the `doc` ticket type. Used as the
+/// fallback when no `.ticketry/templates/doc.md` file exists.
+pub const BUILTIN_DOC_TEMPLATE: &str = "\
+## Overview
+
+What does this document cover?
+
+## Details
+
+";
+
+/// task-123: single source of truth for built-in body templates. Returns the
+/// default template string for first-class ticket types (`decision`, `doc`)
+/// that work without any `[[ticket_types]]` config. A user-supplied
+/// `.ticketry/templates/<type>.md` always wins (see `resolve_body_from_template`);
+/// this is only the fallback.
+pub fn builtin_body_template(ticket_type: &str) -> Option<&'static str> {
+    match ticket_type {
+        "decision" => Some(BUILTIN_DECISION_TEMPLATE),
+        "doc" => Some(BUILTIN_DOC_TEMPLATE),
+        _ => None,
+    }
+}
+
 /// Variables available for substitution in `.ticketry/templates/*.md` files.
 pub struct TemplateVars<'a> {
     pub title: &'a str,
@@ -80,8 +125,15 @@ pub fn resolve_body_from_template(
     slug: &str,
     assignee: Option<&str>,
 ) -> String {
-    let Some(template) = load_body_template(repo_root, ticket_type) else {
-        return String::new();
+    // task-123: a filesystem template (`.ticketry/templates/<type>.md`) always
+    // wins; built-in templates (decision/doc) are only the fallback when no such
+    // file exists.
+    let template = match load_body_template(repo_root, ticket_type) {
+        Some(t) => t,
+        None => match ticket_type.and_then(builtin_body_template) {
+            Some(builtin) => builtin.to_string(),
+            None => return String::new(),
+        },
     };
     let date = Utc::now().to_rfc3339();
     substitute_template_vars(

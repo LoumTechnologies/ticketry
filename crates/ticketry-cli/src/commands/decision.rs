@@ -8,19 +8,9 @@ pub const DECISION_TYPE: &str = "decision";
 pub const DECISION_EXTENSION: &str = ".decision.md";
 
 /// Default ADR body scaffold (Nygard-style sections).
-pub const ADR_TEMPLATE: &str = "\
-## Context
-
-What is the issue motivating this decision?
-
-## Decision
-
-What is the change we are proposing and/or doing?
-
-## Consequences
-
-What becomes easier or more difficult because of this change?
-";
+/// task-123: single source of truth lives in `ticketry_core::templates` so the
+/// `decision` subcommand and `new --type decision` share one template.
+pub const ADR_TEMPLATE: &str = ticketry_core::templates::BUILTIN_DECISION_TEMPLATE;
 
 #[derive(Args)]
 pub struct DecisionArgs {
