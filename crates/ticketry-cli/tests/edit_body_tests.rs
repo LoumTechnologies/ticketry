@@ -1,0 +1,250 @@
+//! Integration tests for non-interactive body replacement on `ticketry edit`
+//! (task-125): `--body`, `--body-file <path>`, and `--body-file -` (stdin).
+//! These update the body, bump `updated_at`, and reindex atomically — no
+//! `$EDITOR` and no manual `ticketry index`.
+
+use std::fs;
+use std::io::Write;
+use std::process::{Command, Stdio};
+
+use tempfile::TempDir;
+
+fn init_repo(dir: &TempDir) {
+    Command::new("git")
+        .args(["init", "-b", "main"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    fs::write(
+        dir.path().join(".ticketry.toml"),
+        r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[ticket]
+id_prefix = "task"
+milestone_prefix = "milestone"
+default_location = "work"
+"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("work")).unwrap();
+    Command::new("git")
+        .args(["add", "."])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    Command::new("git")
+        .args(["commit", "-m", "init", "--allow-empty"])
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+}
+
+fn ticketry(dir: &TempDir, args: &[&str]) -> std::process::Output {
+    let bin = env!("CARGO_BIN_EXE_ticketry");
+    Command::new(bin)
+        .args(args)
+        .current_dir(dir.path())
+        .output()
+        .unwrap()
+}
+
+/// Spawn the binary with `args`, pipe `stdin_data` to its stdin, and collect
+/// the output. The plain `ticketry` helper does not wire up stdin.
+fn ticketry_with_stdin(dir: &TempDir, args: &[&str], stdin_data: &str) -> std::process::Output {
+    let bin = env!("CARGO_BIN_EXE_ticketry");
+    let mut child = Command::new(bin)
+        .args(args)
+        .current_dir(dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stdin_data.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+fn create_ticket(dir: &TempDir) {
+    let out = ticketry(dir, &["new", "t", "--body", "original body"]);
+    assert!(
+        out.status.success(),
+        "new failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// Pull `updated_at` out of `show --json`.
+fn updated_at(dir: &TempDir, slug: &str) -> String {
+    let out = ticketry(dir, &["show", slug, "--json"]);
+    assert!(
+        out.status.success(),
+        "show --json failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    v.get("updated_at")
+        .and_then(|u| u.as_str())
+        .expect("updated_at present")
+        .to_string()
+}
+
+#[test]
+fn edit_inline_body_updates_file_and_index() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let before = updated_at(&dir, "task-1");
+    // Ensure a measurable clock tick between create and edit.
+    std::thread::sleep(std::time::Duration::from_millis(10));
+
+    let out = ticketry(&dir, &["edit", "task-1", "--body", "brand new body"]);
+    assert!(
+        out.status.success(),
+        "edit --body failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    // File reflects the new body, old body gone.
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("brand new body"),
+        "new body not on disk; file was:\n{content}"
+    );
+    assert!(
+        !content.contains("original body"),
+        "old body still present; file was:\n{content}"
+    );
+
+    // Index is updated with no separate `ticketry index` call: `show --plain`
+    // reads from the indexed record path and must reflect the new body.
+    let show = ticketry(&dir, &["show", "task-1", "--plain"]);
+    assert!(show.status.success());
+    let show_out = String::from_utf8_lossy(&show.stdout);
+    assert!(
+        show_out.contains("brand new body"),
+        "index/show did not reflect new body:\n{show_out}"
+    );
+
+    // updated_at was bumped (strictly later).
+    let after = updated_at(&dir, "task-1");
+    assert!(
+        after >= before,
+        "updated_at should advance: before={before} after={after}"
+    );
+    assert_ne!(before, after, "updated_at unchanged after body edit");
+}
+
+#[test]
+fn edit_body_file_updates_body() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let body_path = dir.path().join("newbody.md");
+    fs::write(&body_path, "## From a file\n\nfile-sourced detail\n").unwrap();
+
+    let out = ticketry(
+        &dir,
+        &["edit", "task-1", "--body-file", body_path.to_str().unwrap()],
+    );
+    assert!(
+        out.status.success(),
+        "edit --body-file failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("file-sourced detail"),
+        "body-file content not stored; file was:\n{content}"
+    );
+
+    let show = ticketry(&dir, &["show", "task-1", "--plain"]);
+    let show_out = String::from_utf8_lossy(&show.stdout);
+    assert!(
+        show_out.contains("file-sourced detail"),
+        "index/show did not reflect body-file:\n{show_out}"
+    );
+}
+
+#[test]
+fn edit_body_file_stdin_updates_body() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry_with_stdin(
+        &dir,
+        &["edit", "task-1", "--body-file", "-"],
+        "piped body via stdin",
+    );
+    assert!(
+        out.status.success(),
+        "edit --body-file - failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("piped body via stdin"),
+        "stdin body not stored; file was:\n{content}"
+    );
+
+    let show = ticketry(&dir, &["show", "task-1", "--plain"]);
+    let show_out = String::from_utf8_lossy(&show.stdout);
+    assert!(
+        show_out.contains("piped body via stdin"),
+        "index/show did not reflect stdin body:\n{show_out}"
+    );
+}
+
+#[test]
+fn edit_body_and_body_file_are_mutually_exclusive() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let body_path = dir.path().join("body.md");
+    fs::write(&body_path, "content").unwrap();
+
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            "task-1",
+            "--body",
+            "inline",
+            "--body-file",
+            body_path.to_str().unwrap(),
+        ],
+    );
+    assert!(
+        !out.status.success(),
+        "expected --body + --body-file to be rejected, but it succeeded"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("cannot be used with") || stderr.to_lowercase().contains("usage"),
+        "expected a usage/conflict error, got:\n{stderr}"
+    );
+
+    // Body must be unchanged after a rejected conflict.
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("original body"),
+        "body should be untouched after conflict; file was:\n{content}"
+    );
+}

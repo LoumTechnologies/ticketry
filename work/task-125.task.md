@@ -1,7 +1,7 @@
 ---
 id: c58a57bd-10e6-422f-878c-85307a9aeac4
 slug: task-125
-status: todo
+status: done
 title: 'ticketry edit --body-file: atomic body update + reindex'
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T13:33:55.798678Z
 updated_at: 2026-06-23T13:33:55.798678Z
 ---
-
 
 ## Context
 

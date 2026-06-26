@@ -1,21 +1,93 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use clap::Args;
 use colored::Colorize;
+use std::path::PathBuf;
 use ticketry_core::parser;
 
 #[derive(Args)]
 pub struct EditArgs {
     /// Ticket ID to edit
     pub id: String,
+
+    /// Replace the ticket body with this inline text (non-interactive).
+    /// Skips $EDITOR. Mutually exclusive with --body-file.
+    #[arg(long, conflicts_with = "body_file")]
+    pub body: Option<String>,
+
+    /// Replace the ticket body from a file (non-interactive); the special value
+    /// `-` reads from STDIN. Skips $EDITOR. Mutually exclusive with --body.
+    #[arg(long)]
+    pub body_file: Option<PathBuf>,
 }
 
 pub fn run(args: EditArgs) -> Result<()> {
     let (repo_root, config, db, branch) = super::open_db()?;
 
-    let ticket = super::get_ticket_or_import(&db, &repo_root, &args.id, &branch)
+    // Resolve by UUID *or* slug (with cross-branch import fallback), matching
+    // `show`/`status`. `get_ticket_or_import` alone only resolves UUIDs, so a
+    // slug like `task-1` would not be found.
+    let ticket = super::status::resolve_ticket(&db, &repo_root, &args.id, &branch)
         .map_err(|_| anyhow::anyhow!("Ticket '{}' not found on branch '{}'", args.id, branch))?;
 
     let path = ticket.path.clone();
+
+    // task-125: non-interactive body replacement. When --body / --body-file is
+    // supplied, replace the body, bump updated_at, write, run pre-write guards,
+    // and reindex atomically — no $EDITOR, no manual `ticketry index`.
+    if args.body.is_some() || args.body_file.is_some() {
+        // --body / --body-file are mutually exclusive (clap `conflicts_with`).
+        // `--body-file -` reads the whole of STDIN, mirroring `new` (task-120).
+        let new_body: String = match (&args.body, &args.body_file) {
+            (Some(text), _) => text.clone(),
+            (None, Some(file)) => {
+                if file.as_os_str() == "-" {
+                    let mut buf = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)
+                        .context("failed to read body from stdin")?;
+                    buf
+                } else {
+                    std::fs::read_to_string(file).with_context(|| {
+                        format!("failed to read --body-file '{}'", file.display())
+                    })?
+                }
+            }
+            (None, None) => unreachable!("guarded by the enclosing condition"),
+        };
+
+        // Preserve the original on-disk content so we can restore it if a
+        // pre-write guard rejects the change.
+        let original_content = std::fs::read_to_string(&path)?;
+
+        let mut updated = ticket.clone();
+        updated.description = new_body;
+        updated.updated_at = chrono::Utc::now();
+
+        let rendered = parser::render_ticket(&updated)?;
+        std::fs::write(&path, &rendered)?;
+
+        // Re-parse from disk so guards evaluate exactly what was written.
+        let parsed = parser::parse_ticket_file(&path, &branch)?;
+
+        let mut has_error = false;
+        // task-92: field schema guard
+        if super::workflow_guard::check_field_schema_violations(&parsed, &config) {
+            has_error = true;
+        }
+        // task-99: body heading rule guard
+        if super::workflow_guard::check_body_rule_violations(&parsed, &config) {
+            has_error = true;
+        }
+
+        if has_error {
+            // Restore the pre-edit file; do not commit bad state.
+            std::fs::write(&path, original_content)?;
+            anyhow::bail!("Body update rejected due to rule violation(s).");
+        }
+
+        db.upsert_ticket(&parsed)?;
+        println!("Updated {}", args.id);
+        return Ok(());
+    }
 
     loop {
         super::new::open_in_editor(&path)?;
