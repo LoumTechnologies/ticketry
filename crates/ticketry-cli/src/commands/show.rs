@@ -15,6 +15,11 @@ pub struct ShowArgs {
     /// Plain text output without colour (suitable for AI/script consumption)
     #[arg(long)]
     pub plain: bool,
+
+    /// Emit the full ticket record as a JSON object on stdout. Takes precedence
+    /// over --plain.
+    #[arg(long)]
+    pub json: bool,
 }
 
 pub fn run(args: ShowArgs) -> Result<()> {
@@ -33,6 +38,25 @@ pub fn run(args: ShowArgs) -> Result<()> {
 
     // Warn if this ticket (or an ancestor) is in a circular dependency.
     let cycle_ids = db.find_cycle_ids_and_affected(&branch)?;
+
+    if args.json {
+        // Full ticket record as a JSON object. `path`/`full_path` follow the
+        // MCP shape (repo-relative / absolute). Children and a circular-dep
+        // warning are attached for parity with the human-readable views.
+        let mut v = super::ticket_json(&ticket, &repo_root);
+        if let Some(obj) = v.as_object_mut() {
+            let child_ids: Vec<&str> = children.iter().map(|c| c.id.as_str()).collect();
+            obj.insert("children".to_string(), serde_json::json!(child_ids));
+            if cycle_ids.contains(&ticket.id) {
+                obj.insert(
+                    "_warning".to_string(),
+                    serde_json::json!("circular dependency detected"),
+                );
+            }
+        }
+        println!("{}", serde_json::to_string_pretty(&v)?);
+        return Ok(());
+    }
 
     if args.plain {
         // Plain text — no ANSI, structured for AI consumption.

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::params;
-use tracing::info;
+use tracing::debug;
 
 use crate::error::Result;
 use crate::parser;
@@ -166,7 +166,10 @@ impl Database {
         if resolved == fm.depends_on {
             return Ok(false);
         }
-        info!(
+        // task-122: demoted from INFO to DEBUG so the dependency's slug does not
+        // leak onto the default stderr channel (a `2>&1` capture during scripted
+        // `new --json` runs previously matched this line's slug).
+        debug!(
             "slug-or-uuid mismatch in depends_on for {}: {:?} → {:?}",
             path.display(),
             fm.depends_on,

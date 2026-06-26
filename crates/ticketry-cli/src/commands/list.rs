@@ -95,6 +95,10 @@ pub struct ListArgs {
     #[arg(short = 'c', long = "columns", value_delimiter = ',')]
     pub columns: Vec<String>,
 
+    /// Emit a JSON array of ticket records on stdout instead of a table.
+    #[arg(long)]
+    pub json: bool,
+
     #[command(subcommand)]
     pub command: Option<ListCommand>,
 }
@@ -114,6 +118,7 @@ pub fn run(mut args: ListArgs) -> Result<()> {
     let parent_filter = args.filter.clone();
     let parent_sort = args.sort.clone();
     let parent_columns = args.columns.clone();
+    let json = args.json;
 
     match args.command {
         Some(ListCommand::Next {
@@ -132,7 +137,7 @@ pub fn run(mut args: ListArgs) -> Result<()> {
                 sort,
                 columns,
             );
-            run_next(milestone, filter, sort, columns)
+            run_next(milestone, filter, sort, columns, json)
         }
         Some(ListCommand::Blocked {
             milestone,
@@ -150,7 +155,7 @@ pub fn run(mut args: ListArgs) -> Result<()> {
                 sort,
                 columns,
             );
-            run_blocked(milestone, filter, sort, columns)
+            run_blocked(milestone, filter, sort, columns, json)
         }
         Some(ListCommand::Status(_)) => unreachable!(),
         None => run_list(args),
@@ -220,6 +225,10 @@ fn run_list(args: ListArgs) -> Result<()> {
     let mut tickets = db.query_tickets(&filter)?;
     dedup_by_branch(&mut tickets, &branch);
 
+    if args.json {
+        return print_tickets_json(&tickets, &repo_root);
+    }
+
     if tickets.is_empty() {
         if let Some(q) = query_text {
             println!("No tickets matching '{q}'.");
@@ -280,6 +289,7 @@ fn run_next(
     filter: Vec<String>,
     sort: Option<String>,
     columns: Vec<String>,
+    json: bool,
 ) -> Result<()> {
     let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
@@ -293,6 +303,11 @@ fn run_next(
         &config,
     )?;
     dedup_by_branch(&mut tickets, &branch);
+
+    if json {
+        return print_tickets_json(&tickets, &repo_root);
+    }
+
     let slug_display = db.get_slug_display(&branch)?;
 
     if tickets.is_empty() {
@@ -354,6 +369,7 @@ fn run_blocked(
     filter: Vec<String>,
     sort: Option<String>,
     columns: Vec<String>,
+    json: bool,
 ) -> Result<()> {
     let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
@@ -367,6 +383,11 @@ fn run_blocked(
         &config,
     )?;
     dedup_by_branch(&mut tickets, &branch);
+
+    if json {
+        return print_tickets_json(&tickets, &repo_root);
+    }
+
     let slug_display = db.get_slug_display(&branch)?;
 
     if tickets.is_empty() {
@@ -418,6 +439,23 @@ fn run_blocked(
             branch.cyan()
         );
     }
+    Ok(())
+}
+
+// ── JSON output ──────────────────────────────────────────────────────────────
+
+/// Emit a JSON array of ticket records on stdout. Each record carries the full
+/// serialized ticket plus normalized `path` (repo-relative) and `full_path`
+/// (absolute) fields, matching the MCP `list_tickets` shape.
+fn print_tickets_json(
+    tickets: &[ticketry_core::Ticket],
+    repo_root: &std::path::Path,
+) -> Result<()> {
+    let arr: Vec<serde_json::Value> = tickets
+        .iter()
+        .map(|t| super::ticket_json(t, repo_root))
+        .collect();
+    println!("{}", serde_json::to_string_pretty(&arr)?);
     Ok(())
 }
 

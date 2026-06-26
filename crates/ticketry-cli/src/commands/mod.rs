@@ -31,6 +31,24 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 use ticketry_core::{Config, Database, Ticket};
 
+/// Serialize a ticket to a JSON object for `--json` output, normalizing the
+/// `path`/`full_path` fields to match the MCP shape: `path` is repo-relative,
+/// `full_path` is the absolute filesystem path.
+pub(crate) fn ticket_json(t: &Ticket, repo_root: &std::path::Path) -> serde_json::Value {
+    let mut v = serde_json::to_value(t).unwrap_or(serde_json::Value::Null);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert(
+            "path".to_string(),
+            serde_json::Value::String(ticketry_core::relative(repo_root, &t.path)),
+        );
+        obj.insert(
+            "full_path".to_string(),
+            serde_json::Value::String(ticketry_core::absolute(&t.path)),
+        );
+    }
+    v
+}
+
 /// Fetch a ticket by ID, automatically importing it from another branch if it
 /// is absent from the current branch. Prints a message when an import occurs.
 pub fn get_ticket_or_import(

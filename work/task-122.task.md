@@ -1,7 +1,7 @@
 ---
 id: 9ca27cd1-dfaf-4ca2-9111-ddd58e244ac6
 slug: task-122
-status: todo
+status: done
 title: 'Machine-readable output: --json for new/list/show'
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T13:33:41.908758Z
 updated_at: 2026-06-23T13:33:41.908758Z
 ---
-
 
 ## Context
 

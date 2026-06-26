@@ -38,6 +38,11 @@ pub struct NewArgs {
     /// If omitted, uses default_type from [ticket] config.
     #[arg(long)]
     pub r#type: Option<String>,
+
+    /// Emit a JSON object ({"id","slug","path","full_path"}) on stdout instead
+    /// of prose. No other output is written to stdout in this mode.
+    #[arg(long)]
+    pub json: bool,
 }
 
 pub fn run(args: NewArgs) -> Result<()> {
@@ -189,10 +194,24 @@ pub fn run(args: NewArgs) -> Result<()> {
 
     db.upsert_ticket(&ticket)?;
 
-    let id = &ticket.id;
-    println!("Created {} ({}) — {}", slug, id, file_path.display());
+    if args.json {
+        let obj = serde_json::json!({
+            "id": &ticket.id,
+            "slug": &slug,
+            "path": ticketry_core::relative(&repo_root, &file_path),
+            "full_path": ticketry_core::absolute(&file_path),
+        });
+        println!("{}", serde_json::to_string(&obj)?);
+    } else {
+        println!(
+            "Created {} ({}) — {}",
+            slug,
+            &ticket.id,
+            file_path.display()
+        );
+    }
 
-    // Warn if body is below min_body threshold.
+    // Warn if body is below min_body threshold (stderr only).
     check_min_body(&config, &ticket.description, &slug);
 
     Ok(())
