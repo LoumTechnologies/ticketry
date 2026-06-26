@@ -1,7 +1,7 @@
 ---
 id: 942da9a9-d18e-43b2-abfc-c2daeb7b6912
 slug: task-120
-status: todo
+status: done
 title: Accept ticket body at creation (--body / --body-file -)
 relations:
   contains:
@@ -9,7 +9,6 @@ relations:
 created_at: 2026-06-23T13:33:32.834722Z
 updated_at: 2026-06-23T13:33:32.834722Z
 ---
-
 
 ## Context
 

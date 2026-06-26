@@ -1,4 +1,4 @@
-use anyhow::{bail, Result};
+use anyhow::{bail, Context, Result};
 use clap::Args;
 use std::path::PathBuf;
 use ticketry_core::{parser, templates};
@@ -43,6 +43,16 @@ pub struct NewArgs {
     /// of prose. No other output is written to stdout in this mode.
     #[arg(long)]
     pub json: bool,
+
+    /// Inline body text written below the frontmatter. Wins over the type
+    /// template. Mutually exclusive with --body-file.
+    #[arg(long, conflicts_with = "body_file")]
+    pub body: Option<String>,
+
+    /// Read the body from a file; the special value `-` reads from STDIN.
+    /// Wins over the type template. Mutually exclusive with --body.
+    #[arg(long)]
+    pub body_file: Option<PathBuf>,
 }
 
 pub fn run(args: NewArgs) -> Result<()> {
@@ -159,7 +169,26 @@ pub fn run(args: NewArgs) -> Result<()> {
     // (`ticket_type`) is unchanged. An explicit body (task-120's
     // `--body`/`--body-file`) must win over the template: resolve it only when
     // no explicit body was supplied so that path stays clean.
-    let explicit_body: Option<String> = None; // task-120 will populate this
+    // task-120: an explicit body supplied via --body or --body-file (the two
+    // are mutually exclusive, enforced by clap's `conflicts_with`). `--body-file
+    // -` reads the whole of STDIN. When supplied, this body wins over the type
+    // template below.
+    let explicit_body: Option<String> = match (args.body, args.body_file) {
+        (Some(text), _) => Some(text),
+        (None, Some(path)) => {
+            if path.as_os_str() == "-" {
+                let mut buf = String::new();
+                std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)
+                    .context("failed to read body from stdin")?;
+                Some(buf)
+            } else {
+                let contents = std::fs::read_to_string(&path)
+                    .with_context(|| format!("failed to read --body-file '{}'", path.display()))?;
+                Some(contents)
+            }
+        }
+        (None, None) => None,
+    };
     let body = match explicit_body {
         Some(b) => b,
         None => {
