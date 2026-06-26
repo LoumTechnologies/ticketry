@@ -34,6 +34,8 @@ pub enum Command {
     Delete(super::commands::delete::DeleteArgs),
     /// Milestone subcommands
     Milestone(super::commands::milestone::MilestoneArgs),
+    /// Apply a declarative YAML plan (milestone + tickets + dependency edges)
+    Plan(super::commands::plan::PlanArgs),
     /// Documentation entity subcommands
     Doc(super::commands::doc::DocArgs),
     /// Architectural decision record subcommands

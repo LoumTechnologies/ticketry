@@ -19,6 +19,7 @@ pub mod milestone;
 pub mod move_;
 pub mod new;
 pub mod note;
+pub mod plan;
 pub mod refs;
 pub mod set;
 pub mod show;

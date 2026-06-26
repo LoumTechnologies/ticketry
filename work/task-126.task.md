@@ -1,7 +1,7 @@
 ---
 id: e86686c4-5d57-4441-a53f-6e01cfcedea3
 slug: task-126
-status: todo
+status: done
 title: 'ticketry plan apply: declarative batch ticket+dep graph'
 relations:
   contains:
