@@ -10,6 +10,7 @@ pub mod decision;
 pub mod delete;
 pub mod doc;
 pub mod edit;
+pub mod field;
 pub mod fix;
 pub mod init;
 pub mod list;

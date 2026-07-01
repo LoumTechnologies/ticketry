@@ -50,6 +50,9 @@ pub enum Command {
     Ref(super::commands::refs::RefArgs),
     /// Set plan or final-summary on a ticket
     Set(super::commands::set::SetArgs),
+    /// Get or set a custom YAML frontmatter field on a ticket
+    /// (e.g. `ticketry field task-42 preferred-model opus`)
+    Field(super::commands::field::FieldArgs),
     /// Archive completed tickets
     Archive(super::commands::archive::ArchiveArgs),
     /// Show kanban board

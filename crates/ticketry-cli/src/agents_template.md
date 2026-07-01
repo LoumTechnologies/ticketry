@@ -40,6 +40,9 @@ ticketry edit <id> --body-file -            # replace body from stdin, atomic re
 ticketry new "t" --type decision|doc        # built-in record types (ADR / doc templates)
 ticketry new|list|show --json               # machine-readable JSON (do not scrape prose)
 ticketry plan apply <plan.yaml>             # batch: milestone + tickets + deps, atomic
+ticketry field <id> <key>                   # get a custom frontmatter field
+ticketry field <id> <key> <value>           # set it (e.g. preferred-model opus)
+ticketry field <id> <key> --unset           # remove it
 ```
 
 Append `--help` to any command for full flag reference.
@@ -91,7 +94,10 @@ Prefer these over the read → edit → reindex loop:
   shows unblocked work, `ticketry list blocked` shows waiting work.
 - **Milestones**: `ticketry milestone new "title"`, then
   `ticketry new --milestone <slug>` to add tickets.
-- **Custom fields**: any YAML frontmatter fields survive round-trips.
+- **Custom fields**: any YAML frontmatter fields survive round-trips. Get/set/unset one
+  with `ticketry field <id> <key> [value] [--unset] [--json]` — e.g. `ticketry field <id>
+  preferred-model opus` to assign a ticket to a specific model. No value prints the
+  current one; `--json` emits `{"key","value"}`; `--unset` removes the field.
   Filter with `-f key=value`, sort with `-S key`.
   Limit output columns with `-c slug,title,preferred-model` to reduce context.
 - **Path fields**: `path` is repo-relative; `full_path` is absolute (`list -c`, `show --plain`,

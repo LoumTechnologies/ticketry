@@ -28,6 +28,7 @@ fn main() -> Result<()> {
         Command::Note(args) => commands::note::run(args),
         Command::Ref(args) => commands::refs::run(args),
         Command::Set(args) => commands::set::run(args),
+        Command::Field(args) => commands::field::run(args),
         Command::Archive(args) => commands::archive::run(args),
         Command::Board(args) => commands::board::run(args),
         Command::Ui => ticketry_tui::run(),

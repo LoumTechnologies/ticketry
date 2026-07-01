@@ -1,0 +1,156 @@
+//! Integration tests for `ticketry field <id> <key> [value]`: get/set/unset
+//! arbitrary custom YAML frontmatter fields (e.g. assigning a ticket to a
+//! specific model with `preferred-model`).
+
+use std::fs;
+use std::process::Command;
+
+use tempfile::TempDir;
+
+fn init_repo(dir: &TempDir) {
+    Command::new("git")
+        .args(["init", "-b", "main"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    fs::write(
+        dir.path().join(".ticketry.toml"),
+        r#"
+[statuses]
+list = ["todo", "done"]
+default = "todo"
+
+[ticket]
+id_prefix = "task"
+milestone_prefix = "milestone"
+default_location = "work"
+"#,
+    )
+    .unwrap();
+    fs::create_dir_all(dir.path().join("work")).unwrap();
+    Command::new("git")
+        .args(["add", "."])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    Command::new("git")
+        .args(["commit", "-m", "init", "--allow-empty"])
+        .env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com")
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+}
+
+fn ticketry(dir: &TempDir, args: &[&str]) -> std::process::Output {
+    let bin = env!("CARGO_BIN_EXE_ticketry");
+    Command::new(bin)
+        .args(args)
+        .current_dir(dir.path())
+        .output()
+        .unwrap()
+}
+
+fn create_ticket(dir: &TempDir) {
+    let out = ticketry(dir, &["new", "t"]);
+    assert!(
+        out.status.success(),
+        "new failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+#[test]
+fn field_get_on_unset_field_prints_dash() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(&dir, &["field", "task-1", "preferred-model"]);
+    assert!(out.status.success());
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.trim(), "preferred-model: -");
+}
+
+#[test]
+fn field_set_then_get_round_trips() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let set = ticketry(&dir, &["field", "task-1", "preferred-model", "opus"]);
+    assert!(
+        set.status.success(),
+        "field set failed: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("preferred-model: opus"),
+        "frontmatter missing custom field; file was:\n{content}"
+    );
+
+    let get = ticketry(&dir, &["field", "task-1", "preferred-model"]);
+    assert!(get.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout).trim(),
+        "preferred-model: opus"
+    );
+
+    // Index reflects the field too, so `-f`/`-c` can see it without a manual reindex.
+    let list = ticketry(
+        &dir,
+        &["list", "-f", "preferred-model=opus", "-c", "slug", "--json"],
+    );
+    assert!(
+        list.status.success(),
+        "list -f failed: {}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    assert!(String::from_utf8_lossy(&list.stdout).contains("task-1"));
+}
+
+#[test]
+fn field_get_json_emits_key_value_object() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    ticketry(&dir, &["field", "task-1", "preferred-model", "opus"]);
+
+    let out = ticketry(&dir, &["field", "task-1", "preferred-model", "--json"]);
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["key"], "preferred-model");
+    assert_eq!(v["value"], "opus");
+}
+
+#[test]
+fn field_unset_removes_field_from_frontmatter() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    ticketry(&dir, &["field", "task-1", "preferred-model", "opus"]);
+
+    let unset = ticketry(&dir, &["field", "task-1", "preferred-model", "--unset"]);
+    assert!(
+        unset.status.success(),
+        "field --unset failed: {}",
+        String::from_utf8_lossy(&unset.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        !content.contains("preferred-model"),
+        "field should be gone after --unset; file was:\n{content}"
+    );
+
+    let get = ticketry(&dir, &["field", "task-1", "preferred-model"]);
+    assert!(get.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout).trim(),
+        "preferred-model: -"
+    );
+}
