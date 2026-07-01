@@ -193,15 +193,18 @@ fn cmd_add(args: MilestoneAddArgs) -> Result<()> {
         Err(_) => bail!("Milestone '{}' not found", args.milestone_id),
     }
 
-    if ticket.milestones.contains(&args.milestone_id) {
+    let already_contained = ticket
+        .relations
+        .get("contains")
+        .is_some_and(|c| c.contains(&args.milestone_id));
+    if already_contained {
         println!("Ticket already in milestone '{}'", args.milestone_id);
         return Ok(());
     }
 
-    ticket.milestones.push(args.milestone_id.clone());
-    // Mirror the membership into the generalized relations map under the
-    // `contains` relation (milestone-as-container is an instance of relations).
-    // The `milestones` field is preserved unchanged during the transition.
+    // Membership is written canonically as `relations.contains` (see
+    // new.rs). Writing the legacy top-level `milestones:` list silently
+    // fails to link the ticket and trips the MILESTONE_MIGRATION health warning.
     let contained = ticket.relations.entry("contains".to_string()).or_default();
     if !contained.contains(&args.milestone_id) {
         contained.push(args.milestone_id.clone());
@@ -227,8 +230,6 @@ fn cmd_remove(args: MilestoneRemoveArgs) -> Result<()> {
         Err(_) => bail!("Ticket '{}' not found", args.ticket_id),
     };
 
-    ticket.milestones.retain(|m| m != &args.milestone_id);
-    // Mirror the removal into the generalized relations map.
     if let Some(contained) = ticket.relations.get_mut("contains") {
         contained.retain(|m| m != &args.milestone_id);
         if contained.is_empty() {
