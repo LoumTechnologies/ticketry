@@ -82,6 +82,20 @@ pub fn branch_tip(repo_root: &Path, branch_name: &str) -> Result<Option<String>>
     Ok(tip)
 }
 
+/// Returns true if `ancestor_oid` is an ancestor of (or equal to) `descendant_oid`.
+///
+/// Used to distinguish stale branch refs (fully merged, sitting underneath
+/// current history) from branches that hold genuinely divergent work.
+pub fn is_ancestor(repo_root: &Path, ancestor_oid: &str, descendant_oid: &str) -> Result<bool> {
+    if ancestor_oid == descendant_oid {
+        return Ok(true);
+    }
+    let repo = Repository::open(repo_root)?;
+    let ancestor = git2::Oid::from_str(ancestor_oid)?;
+    let descendant = git2::Oid::from_str(descendant_oid)?;
+    Ok(repo.graph_descendant_of(descendant, ancestor)?)
+}
+
 /// Read a single file by path from a specific branch. Returns `None` if not found.
 pub fn read_file_from_branch(
     repo_root: &Path,
@@ -646,6 +660,59 @@ mod tests {
             .current_dir(dir)
             .output()
             .expect("git commit");
+    }
+
+    #[test]
+    fn is_ancestor_true_for_stale_branch_behind_current() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        std::fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit(dir.path(), "initial");
+
+        Command::new("git")
+            .args(["branch", "stale"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git branch stale");
+
+        std::fs::write(dir.path().join("b.txt"), "2\n").unwrap();
+        commit(dir.path(), "advance main");
+
+        let main_tip = branch_tip(dir.path(), "main").unwrap().unwrap();
+        let stale_tip = branch_tip(dir.path(), "stale").unwrap().unwrap();
+
+        assert!(is_ancestor(dir.path(), &stale_tip, &main_tip).unwrap());
+        assert!(!is_ancestor(dir.path(), &main_tip, &stale_tip).unwrap());
+    }
+
+    #[test]
+    fn is_ancestor_false_for_diverged_branches() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        std::fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit(dir.path(), "initial");
+
+        Command::new("git")
+            .args(["checkout", "-b", "feature"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git checkout feature");
+        std::fs::write(dir.path().join("b.txt"), "2\n").unwrap();
+        commit(dir.path(), "feature work");
+
+        Command::new("git")
+            .args(["checkout", "main"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git checkout main");
+        std::fs::write(dir.path().join("c.txt"), "3\n").unwrap();
+        commit(dir.path(), "main work");
+
+        let main_tip = branch_tip(dir.path(), "main").unwrap().unwrap();
+        let feature_tip = branch_tip(dir.path(), "feature").unwrap().unwrap();
+
+        assert!(!is_ancestor(dir.path(), &feature_tip, &main_tip).unwrap());
+        assert!(!is_ancestor(dir.path(), &main_tip, &feature_tip).unwrap());
     }
 
     #[test]

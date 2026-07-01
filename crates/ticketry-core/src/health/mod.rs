@@ -94,7 +94,7 @@ pub fn run_checks(db: &Database, repo_root: &Path, branch: &str) -> Vec<HealthIs
     check_db_not_tracked(&mut issues, repo_root);
     check_gitignore(&mut issues, repo_root);
     check_stale_fetch(&mut issues, repo_root);
-    check_status_conflicts(&mut issues, db, branch);
+    check_status_conflicts(&mut issues, db, repo_root, branch);
     check_depends_on_slugs(&mut issues, db, branch);
     check_reserved_extra_fields(&mut issues, db, branch);
     check_bare_ticket_refs(&mut issues, db, repo_root, branch);
