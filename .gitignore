@@ -4,5 +4,6 @@
 **/*.t
 .claude/
 /.ticketry/index.db
+/.ticketry/index.db-journal
 __pycache__/
 *.pyc
