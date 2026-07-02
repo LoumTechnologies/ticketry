@@ -38,7 +38,7 @@ ticketry commits --plain <slug>             # machine-readable commit list
 ticketry new "t" --body-file -              # create WITH body from stdin (one shot)
 ticketry edit <id> --body-file -            # replace body from stdin, atomic reindex
 ticketry new "t" --type decision|doc        # built-in record types (ADR / doc templates)
-ticketry new|list|show --json               # machine-readable JSON (do not scrape prose)
+ticketry new|edit|list|show --json          # machine-readable JSON (do not scrape prose)
 ticketry plan apply <plan.yaml>             # batch: milestone + tickets + deps, atomic
 ticketry field <id> <key>                   # get a custom frontmatter field
 ticketry field <id> <key> <value>           # set it (e.g. preferred-model opus)
@@ -61,9 +61,10 @@ Prefer these over the read → edit → reindex loop:
   flags on `edit <id>` replace an existing body and reindex atomically. An explicit body
   always wins over the type template (`.ticketry/templates/<type>.md`, which otherwise
   fills the body for the implicit `task` type).
-- **`--json`**: `new`, `list`, and `show` accept `--json`, emitting pure JSON on stdout
-  (prose and health warnings go to stderr). `new --json` → `{id, slug, path, full_path}`.
-  Parse this instead of scraping slugs out of human-readable lines.
+- **`--json`**: `new`, `edit`, `list`, and `show` accept `--json`, emitting pure JSON on
+  stdout (prose and health warnings go to stderr). `new --json` and `edit --json` →
+  `{id, slug, path, full_path}`. Parse this instead of scraping slugs out of
+  human-readable lines.
 - **Built-in record types**: `--type decision` (ADR shape: Context / Options / Decision /
   Consequences) and `--type doc` work with no `[[ticket_types]]` config. A
   `.ticketry/templates/<type>.md` overrides the built-in template.

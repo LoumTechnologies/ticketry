@@ -13,7 +13,7 @@ ticketry new "Initial triage" --body "Original body." >/dev/null
 
 | Feature | Flag / command |
 |---------|----------------|
-| Machine-readable output | `new`/`list`/`show --json` |
+| Machine-readable output | `new`/`edit`/`list`/`show --json` |
 | Body at creation | `new --body` / `new --body-file -` |
 | Title/body update | `edit --title` / `edit --body-file -` |
 | Loud filter errors | `list -f` validates the key |
@@ -22,12 +22,12 @@ ticketry new "Initial triage" --body "Original body." >/dev/null
 
 ## Machine-readable output (`--json`)
 
-`new`, `list`, and `show` all accept `--json`, which writes **only** JSON to
-stdout (prose and health warnings stay on stderr). No more scraping slugs out of
-human-readable lines.
+`new`, `edit`, `list`, and `show` all accept `--json`, which writes **only** JSON
+to stdout (prose and health warnings stay on stderr). No more scraping slugs out
+of human-readable lines.
 
-`new --json` emits a compact object with exactly `id`, `slug`, `path`, and
-`full_path` (`path` is repo-relative, `full_path` absolute):
+`new --json` and `edit --json` emit a compact object with exactly `id`, `slug`,
+`path`, and `full_path` (`path` is repo-relative, `full_path` absolute):
 
 ```console
 $ ticketry new "Add user authentication" --json

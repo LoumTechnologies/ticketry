@@ -1,7 +1,7 @@
 ---
 id: eab1d746-a085-4ce8-b7b0-7b870e747596
 slug: task-131
-status: todo
+status: done
 title: Add --json support to ticketry edit
 relations:
   contains:

@@ -165,3 +165,55 @@ fn show_json_emits_object_with_slug() {
     assert!(v.get("path").is_some());
     assert!(v.get("full_path").is_some());
 }
+
+#[test]
+fn edit_json_emits_four_key_object() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+
+    let created = ticketry(&dir, &["new", "editable", "--json"]);
+    assert!(created.status.success());
+    let created_v: Value =
+        serde_json::from_str(String::from_utf8(created.stdout).unwrap().trim()).unwrap();
+    let slug = created_v["slug"].as_str().unwrap().to_string();
+
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            &slug,
+            "--title",
+            "edited title",
+            "--body",
+            "edited body",
+            "--json",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "edit --json should succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+
+    let v: Value = serde_json::from_str(stdout.trim())
+        .unwrap_or_else(|e| panic!("edit --json stdout is not valid JSON ({e}): {stdout:?}"));
+    assert!(v.is_object(), "edit --json should be an object");
+
+    let keys = v.as_object().unwrap();
+    assert_eq!(
+        keys.len(),
+        4,
+        "edit --json should match new --json's compact shape: {v}"
+    );
+    for key in ["id", "slug", "path", "full_path"] {
+        let field = v
+            .get(key)
+            .unwrap_or_else(|| panic!("missing key '{key}' in {v}"));
+        let s = field
+            .as_str()
+            .unwrap_or_else(|| panic!("key '{key}' is not a string: {field}"));
+        assert!(!s.is_empty(), "key '{key}' is empty");
+    }
+    assert_eq!(v["slug"].as_str(), Some(slug.as_str()));
+}

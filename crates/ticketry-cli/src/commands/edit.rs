@@ -22,10 +22,15 @@ pub struct EditArgs {
     /// Replace the ticket title non-interactively.
     #[arg(long)]
     pub title: Option<String>,
+
+    /// Emit machine-readable JSON describing the updated ticket.
+    #[arg(long)]
+    pub json: bool,
 }
 
 pub fn run(args: EditArgs) -> Result<()> {
     let (repo_root, config, db, branch) = super::open_db()?;
+    let display_id = args.id.clone();
 
     // Resolve by UUID *or* slug (with cross-branch import fallback), matching
     // `show`/`status`. `get_ticket_or_import` alone only resolves UUIDs, so a
@@ -67,7 +72,7 @@ pub fn run(args: EditArgs) -> Result<()> {
             .is_some_and(|body| body != ticket.description);
 
         if !title_changed && !body_changed {
-            println!("Updated {}", args.id);
+            print_edit_result(&ticket, &repo_root, args.json, &display_id)?;
             return Ok(());
         };
 
@@ -107,7 +112,7 @@ pub fn run(args: EditArgs) -> Result<()> {
         }
 
         db.upsert_ticket(&parsed)?;
-        println!("Updated {}", args.id);
+        print_edit_result(&parsed, &repo_root, args.json, &display_id)?;
         return Ok(());
     }
 
@@ -160,7 +165,7 @@ pub fn run(args: EditArgs) -> Result<()> {
         if !has_error {
             // All clear — write through.
             db.upsert_ticket(&updated)?;
-            println!("Updated {}", args.id);
+            print_edit_result(&updated, &repo_root, args.json, &display_id)?;
 
             let changes = super::workflow_guard::collect_changes(&ticket, &updated);
             super::automations::fire_after_changes(
@@ -202,6 +207,26 @@ pub fn run(args: EditArgs) -> Result<()> {
             }
         }
     }
+}
+
+fn print_edit_result(
+    ticket: &ticketry_core::Ticket,
+    repo_root: &std::path::Path,
+    json: bool,
+    display_id: &str,
+) -> Result<()> {
+    if json {
+        let obj = serde_json::json!({
+            "id": &ticket.id,
+            "slug": &ticket.slug,
+            "path": ticketry_core::relative(repo_root, &ticket.path),
+            "full_path": ticketry_core::absolute(&ticket.path),
+        });
+        println!("{}", serde_json::to_string(&obj)?);
+    } else {
+        println!("Updated {}", display_id);
+    }
+    Ok(())
 }
 
 /// Read a single line from stdin.
