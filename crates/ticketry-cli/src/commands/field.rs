@@ -30,6 +30,12 @@ pub fn run(args: FieldArgs) -> Result<()> {
 
     let t = super::status::resolve_ticket(&db, &repo_root, &args.id, &branch)?;
     let mut ticket = parser::parse_ticket_file(&t.path, &branch)?;
+    if let Some(guidance) = canonical_field_guidance(&args.key) {
+        bail!(
+            "'{}' is a built-in ticket field and cannot be managed with `ticketry field`; {guidance}",
+            args.key
+        );
+    }
 
     if args.unset {
         let removed = ticket.extra.remove(&args.key).is_some();
@@ -106,6 +112,36 @@ pub fn run(args: FieldArgs) -> Result<()> {
     }
 
     Ok(())
+}
+
+fn canonical_field_guidance(key: &str) -> Option<&'static str> {
+    match key {
+        "title" => Some("use `ticketry edit <id> --title <value>` to rename a ticket"),
+        "status" => Some("use `ticketry status <id> <status>` to change status"),
+        "assignee"
+        | "labels"
+        | "priority"
+        | "acceptance_criteria"
+        | "plan"
+        | "notes"
+        | "final_summary"
+        | "references"
+        | "ticket_type"
+        | "type"
+        | "id"
+        | "slug"
+        | "parent_id"
+        | "is_milestone"
+        | "milestones"
+        | "relations"
+        | "depends_on"
+        | "created_at"
+        | "updated_at" => Some("edit the ticket with `ticketry edit <id>`"),
+        "branch" | "author" | "path" | "full_path" | "file" => {
+            Some("this value is derived by ticketry and must not be stored in YAML")
+        }
+        _ => None,
+    }
 }
 
 fn print_value(key: &str, value: Option<&serde_yaml::Value>, json: bool) {

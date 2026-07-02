@@ -227,9 +227,23 @@ pub fn split_frontmatter(content: &str) -> Result<(Frontmatter, String)> {
     let body = rest[body_start..].trim_start_matches('\n').to_string();
 
     let frontmatter: Frontmatter = serde_yaml::from_str(yaml_str)
-        .map_err(|e| Error::Parse(format!("Invalid YAML frontmatter: {e}")))?;
+        .map_err(|e| Error::Parse(format_yaml_frontmatter_error(&e)))?;
 
     Ok((frontmatter, body))
+}
+
+fn format_yaml_frontmatter_error(err: &serde_yaml::Error) -> String {
+    let msg = err.to_string();
+    if msg.contains("duplicate field") {
+        format!(
+            "Invalid YAML frontmatter: {msg}. Remove the duplicate key from the ticket file; \
+             use canonical commands for built-in fields (for example, `ticketry edit <id> --title <value>` \
+             for title and `ticketry status <id> <status>` for status) and reserve `ticketry field` \
+             for custom fields."
+        )
+    } else {
+        format!("Invalid YAML frontmatter: {msg}")
+    }
 }
 
 #[cfg(test)]
@@ -473,6 +487,27 @@ mod tests {
         assert_eq!(ticket.id, "task-51");
         assert_eq!(ticket.slug, "task-51"); // defaults to id
         std::fs::remove_file(&tmp).ok();
+    }
+
+    #[test]
+    fn duplicate_frontmatter_keys_include_repair_guidance() {
+        let content = "---\n\
+            id: abc-123\n\
+            slug: task-1\n\
+            status: todo\n\
+            title: Original\n\
+            title: Duplicate\n\
+            created_at: '2024-01-01T00:00:00Z'\n\
+            updated_at: '2024-01-01T00:00:00Z'\n\
+            ---\n";
+        let err = split_frontmatter(content).unwrap_err().to_string();
+        assert!(err.contains("duplicate field"), "{err}");
+        assert!(err.contains("Remove the duplicate key"), "{err}");
+        assert!(err.contains("ticketry edit <id> --title <value>"), "{err}");
+        assert!(
+            err.contains("reserve `ticketry field` for custom fields"),
+            "{err}"
+        );
     }
 
     #[test]

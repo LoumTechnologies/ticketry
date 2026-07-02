@@ -148,6 +148,66 @@ fn edit_inline_body_updates_file_and_index() {
 }
 
 #[test]
+fn edit_title_updates_file_and_preserves_body() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(&dir, &["edit", "task-1", "--title", "renamed ticket"]);
+    assert!(
+        out.status.success(),
+        "edit --title failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("title: renamed ticket"),
+        "title not updated on disk; file was:\n{content}"
+    );
+    assert!(
+        content.contains("original body"),
+        "title-only edit must preserve body; file was:\n{content}"
+    );
+
+    let show = ticketry(&dir, &["show", "task-1", "--json"]);
+    assert!(show.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
+    assert_eq!(v["title"], "renamed ticket");
+    assert_eq!(v["description"], "original body");
+}
+
+#[test]
+fn edit_title_and_body_update_together() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            "task-1",
+            "--title",
+            "renamed ticket",
+            "--body",
+            "new body",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "edit --title --body failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let show = ticketry(&dir, &["show", "task-1", "--json"]);
+    assert!(show.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
+    assert_eq!(v["title"], "renamed ticket");
+    assert_eq!(v["description"], "new body");
+}
+
+#[test]
 fn edit_body_file_updates_body() {
     let dir = TempDir::new().unwrap();
     init_repo(&dir);

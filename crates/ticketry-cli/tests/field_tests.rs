@@ -154,3 +154,80 @@ fn field_unset_removes_field_from_frontmatter() {
         "preferred-model: -"
     );
 }
+
+#[test]
+fn field_refuses_built_in_frontmatter_keys() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let built_in_keys = [
+        "id",
+        "slug",
+        "status",
+        "parent_id",
+        "is_milestone",
+        "title",
+        "assignee",
+        "labels",
+        "milestones",
+        "relations",
+        "depends_on",
+        "priority",
+        "acceptance_criteria",
+        "plan",
+        "notes",
+        "final_summary",
+        "references",
+        "ticket_type",
+        "type",
+        "created_at",
+        "updated_at",
+        "branch",
+        "author",
+        "path",
+        "full_path",
+        "file",
+    ];
+
+    for key in built_in_keys {
+        let out = ticketry(&dir, &["field", "task-1", key, "new-value"]);
+        assert!(
+            !out.status.success(),
+            "field should reject built-in key {key}"
+        );
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            stderr.contains("built-in ticket field")
+                || stderr.contains("derived by ticketry")
+                || stderr.contains("cannot be managed with `ticketry field`"),
+            "error for {key} should explain the field is reserved: {stderr}"
+        );
+    }
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert_eq!(
+        content.matches("title:").count(),
+        1,
+        "title must not be duplicated:\n{content}"
+    );
+    assert!(
+        !content.contains("full_path: new-value"),
+        "derived fields must not be written:\n{content}"
+    );
+}
+
+#[test]
+fn field_title_error_points_to_edit_title() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(&dir, &["field", "task-1", "title", "renamed"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("ticketry edit <id> --title <value>"),
+        "title guidance should name edit --title: {stderr}"
+    );
+}

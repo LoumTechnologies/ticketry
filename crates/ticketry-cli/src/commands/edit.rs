@@ -18,6 +18,10 @@ pub struct EditArgs {
     /// `-` reads from STDIN. Skips $EDITOR. Mutually exclusive with --body.
     #[arg(long)]
     pub body_file: Option<PathBuf>,
+
+    /// Replace the ticket title non-interactively.
+    #[arg(long)]
+    pub title: Option<String>,
 }
 
 pub fn run(args: EditArgs) -> Result<()> {
@@ -34,24 +38,37 @@ pub fn run(args: EditArgs) -> Result<()> {
     // task-125: non-interactive body replacement. When --body / --body-file is
     // supplied, replace the body, bump updated_at, write, run pre-write guards,
     // and reindex atomically — no $EDITOR, no manual `ticketry index`.
-    if args.body.is_some() || args.body_file.is_some() {
+    if args.body.is_some() || args.body_file.is_some() || args.title.is_some() {
         // --body / --body-file are mutually exclusive (clap `conflicts_with`).
         // `--body-file -` reads the whole of STDIN, mirroring `new` (task-120).
-        let new_body: String = match (&args.body, &args.body_file) {
-            (Some(text), _) => text.clone(),
+        let new_body: Option<String> = match (&args.body, &args.body_file) {
+            (Some(text), _) => Some(text.clone()),
             (None, Some(file)) => {
                 if file.as_os_str() == "-" {
                     let mut buf = String::new();
                     std::io::Read::read_to_string(&mut std::io::stdin(), &mut buf)
                         .context("failed to read body from stdin")?;
-                    buf
+                    Some(buf)
                 } else {
-                    std::fs::read_to_string(file).with_context(|| {
+                    Some(std::fs::read_to_string(file).with_context(|| {
                         format!("failed to read --body-file '{}'", file.display())
-                    })?
+                    })?)
                 }
             }
-            (None, None) => unreachable!("guarded by the enclosing condition"),
+            (None, None) => None,
+        };
+
+        let title_changed = args
+            .title
+            .as_deref()
+            .is_some_and(|title| title != ticket.title);
+        let body_changed = new_body
+            .as_deref()
+            .is_some_and(|body| body != ticket.description);
+
+        if !title_changed && !body_changed {
+            println!("Updated {}", args.id);
+            return Ok(());
         };
 
         // Preserve the original on-disk content so we can restore it if a
@@ -59,7 +76,12 @@ pub fn run(args: EditArgs) -> Result<()> {
         let original_content = std::fs::read_to_string(&path)?;
 
         let mut updated = ticket.clone();
-        updated.description = new_body;
+        if let Some(title) = args.title {
+            updated.title = title;
+        }
+        if let Some(body) = new_body {
+            updated.description = body;
+        }
         updated.updated_at = chrono::Utc::now();
 
         let rendered = parser::render_ticket(&updated)?;
