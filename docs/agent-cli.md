@@ -4,11 +4,18 @@ Ticketry's planning surface is built for agents as well as humans. These flags
 collapse the create → read → edit → reindex loop into single, scriptable
 commands and give every command a clean machine-readable channel.
 
+```sh setup
+DEMO=$(bash "$TESTDIR/_getting_started_setup.sh" 2>/dev/null) && cd "$DEMO"
+ticketry init >/dev/null
+git add -A && git commit -q --no-verify -m "chore: ticketry init"
+ticketry new "Initial triage" --body "Original body." >/dev/null
+```
+
 | Feature | Flag / command |
 |---------|----------------|
 | Machine-readable output | `new`/`list`/`show --json` |
 | Body at creation | `new --body` / `new --body-file -` |
-| Body update | `edit --body` / `edit --body-file -` |
+| Title/body update | `edit --title` / `edit --body-file -` |
 | Loud filter errors | `list -f` validates the key |
 | Built-in record types | `new --type decision` / `new --type doc` |
 | Declarative batch | `plan apply <plan.yaml>` |
@@ -52,16 +59,26 @@ When no explicit body is given, `new` falls back to the type's template at
 `.ticketry/templates/<type>.md` (the implicit `task` type uses `task.md`), so a
 shipped template is actually applied instead of producing an empty body.
 
-## Updating a body (`edit --body-file`)
+## Updating title and body (`edit --title` / `--body-file`)
 
-`ticketry edit` mirrors `new` on the write side: `--body` / `--body-file` /
-`--body-file -` replace the body, bump `updated_at`, and reindex atomically with
-no `$EDITOR` and no manual `ticketry index`. With no body flag, `edit` opens
-`$EDITOR` as before.
+`ticketry edit` mirrors `new` on the write side: `--title` updates the canonical
+title field, while `--body` / `--body-file` / `--body-file -` replace the body.
+These flags bump `updated_at` and reindex atomically with no `$EDITOR` and no
+manual `ticketry index`. With no non-interactive flag, `edit` opens `$EDITOR` as
+before.
 
-```console
-$ printf 'Reworked plan after review.\n' | ticketry edit task-1 --body-file -
+```sh test
+printf 'Reworked plan after review.\n' | ticketry edit task-1 --title "Renamed triage" --body-file -
+ticketry show task-1 --plain 2>/dev/null | grep -E '^(title|description):|^  Reworked'
+grep -c '^title:' work/task-1.task.md
+```
+
+```output
 Updated task-1
+title: Renamed triage
+description:
+  Reworked plan after review.
+1
 ```
 
 ## Loud filter errors (`list -f`)

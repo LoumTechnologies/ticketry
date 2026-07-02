@@ -165,6 +165,14 @@ fn edit_title_updates_file_and_preserves_body() {
         content.contains("title: renamed ticket"),
         "title not updated on disk; file was:\n{content}"
     );
+    assert_eq!(
+        content
+            .lines()
+            .filter(|line| line.starts_with("title:"))
+            .count(),
+        1,
+        "title edit must update the existing key instead of adding a duplicate; file was:\n{content}"
+    );
     assert!(
         content.contains("original body"),
         "title-only edit must preserve body; file was:\n{content}"
