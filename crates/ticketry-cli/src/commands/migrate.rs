@@ -321,6 +321,7 @@ fn migrate_to_uuid_slug(repo_root: &std::path::Path, branch: &str) -> Result<(u3
 
         // Update timestamp.
         fm.updated_at = Utc::now();
+        parser::canonicalize_frontmatter_for_write(&mut fm);
 
         // Serialize and write back.
         let yaml_str = serde_yaml::to_string(&fm)?;

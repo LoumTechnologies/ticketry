@@ -105,6 +105,7 @@ pub fn upgrade_slug_id_to_uuid(path: &Path) -> Result<bool> {
     let old_id = fm.id.clone();
     fm.id = Uuid::new_v4().to_string();
     fm.slug = old_id;
+    parser::canonicalize_frontmatter_for_write(&mut fm);
 
     let yaml = serde_yaml::to_string(&fm)?;
     let new_content = if description.is_empty() {

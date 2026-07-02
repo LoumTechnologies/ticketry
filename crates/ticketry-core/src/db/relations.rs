@@ -176,6 +176,7 @@ impl Database {
             resolved
         );
         fm.depends_on = resolved;
+        parser::canonicalize_frontmatter_for_write(&mut fm);
         let yaml = serde_yaml::to_string(&fm)?;
         let new_content = if description.is_empty() {
             format!("---\n{yaml}---\n")

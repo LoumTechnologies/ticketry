@@ -114,6 +114,58 @@ fn field_set_then_get_round_trips() {
 }
 
 #[test]
+fn field_set_on_milestone_member_does_not_reintroduce_legacy_milestones() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+
+    let ms = ticketry(&dir, &["milestone", "new", "Release"]);
+    assert!(
+        ms.status.success(),
+        "milestone new failed: {}",
+        String::from_utf8_lossy(&ms.stderr)
+    );
+    let ms_out = String::from_utf8_lossy(&ms.stdout);
+    let ms_slug = ms_out
+        .split_whitespace()
+        .nth(2)
+        .expect("milestone slug in output")
+        .to_string();
+
+    let new = ticketry(&dir, &["new", "Work item", "-m", &ms_slug]);
+    assert!(
+        new.status.success(),
+        "new -m failed: {}",
+        String::from_utf8_lossy(&new.stderr)
+    );
+
+    let task_path = dir.path().join("work/task-1.task.md");
+    let before = fs::read_to_string(&task_path).unwrap();
+    assert!(
+        before.contains("relations:") && before.contains("contains:"),
+        "test setup should use canonical membership: {before}"
+    );
+    assert!(
+        !before.contains("milestones:"),
+        "test setup should not start with legacy milestones: {before}"
+    );
+
+    let set = ticketry(&dir, &["field", "task-1", "preferred-model", "opus"]);
+    assert!(
+        set.status.success(),
+        "field set failed: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    let after = fs::read_to_string(&task_path).unwrap();
+    assert!(after.contains("preferred-model: opus"));
+    assert!(after.contains("relations:") && after.contains("contains:"));
+    assert!(
+        !after.contains("milestones:"),
+        "field set must not reintroduce legacy milestones: {after}"
+    );
+}
+
+#[test]
 fn field_get_json_emits_key_value_object() {
     let dir = TempDir::new().unwrap();
     init_repo(&dir);

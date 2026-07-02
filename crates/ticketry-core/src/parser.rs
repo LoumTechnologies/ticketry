@@ -63,7 +63,7 @@ pub fn parse_ticket_content(content: &str, path: &Path, branch: &str) -> Result<
 
 /// Render a ticket back to its on-disk markdown representation.
 pub fn render_ticket(ticket: &Ticket) -> Result<String> {
-    let fm = Frontmatter {
+    let mut fm = Frontmatter {
         id: ticket.id.clone(),
         slug: ticket.slug.clone(),
         status: ticket.status.clone(),
@@ -86,11 +86,28 @@ pub fn render_ticket(ticket: &Ticket) -> Result<String> {
         created_at: ticket.created_at,
         updated_at: ticket.updated_at,
     };
+    canonicalize_frontmatter_for_write(&mut fm);
     let yaml = serde_yaml::to_string(&fm)?;
     if ticket.description.is_empty() {
         Ok(format!("---\n{yaml}---\n"))
     } else {
         Ok(format!("---\n{yaml}---\n\n{}", ticket.description))
+    }
+}
+
+/// Normalize deprecated frontmatter fields before writing YAML.
+///
+/// Runtime `Ticket::milestones` is still populated from `relations.contains`
+/// for compatibility with query/display code. Writes must not turn that derived
+/// value back into the legacy top-level `milestones:` key.
+pub fn canonicalize_frontmatter_for_write(fm: &mut Frontmatter) {
+    if !fm.milestones.is_empty() {
+        let contains = fm.relations.entry("contains".to_string()).or_default();
+        for milestone in fm.milestones.drain(..) {
+            if !contains.contains(&milestone) {
+                contains.push(milestone);
+            }
+        }
     }
 }
 
@@ -164,6 +181,7 @@ pub fn set_status_in_frontmatter(path: &Path, new_status: &str) -> Result<()> {
     let content = std::fs::read_to_string(path)?;
     let (mut fm, description) = split_frontmatter(&content)?;
     fm.status = new_status.to_string();
+    canonicalize_frontmatter_for_write(&mut fm);
     let yaml = serde_yaml::to_string(&fm)?;
     let new_content = if description.is_empty() {
         format!("---\n{yaml}---\n")
@@ -324,8 +342,8 @@ mod tests {
     #[test]
     fn test_relations_roundtrip() {
         // A ticket carrying both a `relations` map and a `milestones` list must
-        // round-trip (parse → render → parse) without data loss, and the two
-        // representations must remain independent.
+        // round-trip (parse -> render -> parse) without data loss. Writes merge
+        // legacy milestone membership into canonical `relations.contains`.
         let content = "---\n\
             id: abc-123\n\
             slug: task-1\n\
@@ -359,12 +377,34 @@ mod tests {
             Some(&vec!["src-uuid-3".to_string()])
         );
 
-        // Render and re-parse: nothing lost.
+        // Render and re-parse: nothing lost, and the legacy key is not emitted.
         let rendered = render_ticket(&ticket).unwrap();
+        assert!(
+            !rendered.contains("milestones:"),
+            "render_ticket must not emit legacy milestones: {rendered}"
+        );
         std::fs::write(&tmp, &rendered).unwrap();
         let reparsed = parse_ticket_file(&tmp, "main").unwrap();
-        assert_eq!(reparsed.milestones, ticket.milestones);
-        assert_eq!(reparsed.relations, ticket.relations);
+        assert_eq!(
+            reparsed.milestones,
+            vec![
+                "src-uuid-1".to_string(),
+                "src-uuid-2".to_string(),
+                "ms-uuid-1".to_string()
+            ]
+        );
+        assert_eq!(
+            reparsed.relations.get("contains"),
+            Some(&vec![
+                "src-uuid-1".to_string(),
+                "src-uuid-2".to_string(),
+                "ms-uuid-1".to_string()
+            ])
+        );
+        assert_eq!(
+            reparsed.relations.get("blocks"),
+            Some(&vec!["src-uuid-3".to_string()])
+        );
         std::fs::remove_file(&tmp).ok();
     }
 
@@ -449,9 +489,10 @@ mod tests {
     }
 
     #[test]
-    fn test_milestones_roundtrip_unchanged() {
-        // Guard: a ticket with only `milestones` (no relations) round-trips
-        // exactly as before — relations must not perturb existing behavior.
+    fn test_render_ticket_migrates_legacy_milestones_to_relations() {
+        // A render-based write path should not preserve the deprecated
+        // top-level `milestones:` key. It should move membership into
+        // canonical `relations.contains`.
         let content = "---\n\
             id: abc-123\n\
             slug: task-1\n\
@@ -472,8 +513,23 @@ mod tests {
         );
         assert!(ticket.relations.is_empty());
         let rendered = render_ticket(&ticket).unwrap();
-        assert!(rendered.contains("milestones:"));
-        assert!(!rendered.contains("relations:"));
+        assert!(
+            !rendered.contains("milestones:"),
+            "render must not emit legacy milestones: {rendered}"
+        );
+        assert!(rendered.contains("relations:"));
+        assert!(rendered.contains("contains:"));
+
+        let reparsed =
+            parse_ticket_content(&rendered, Path::new("work/task-1.task.md"), "main").unwrap();
+        assert_eq!(
+            reparsed.relations.get("contains"),
+            Some(&vec!["ms-uuid-1".to_string(), "ms-uuid-2".to_string()])
+        );
+        assert_eq!(
+            reparsed.milestones,
+            vec!["ms-uuid-1".to_string(), "ms-uuid-2".to_string()]
+        );
         std::fs::remove_file(&tmp).ok();
     }
 
