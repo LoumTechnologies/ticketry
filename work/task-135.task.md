@@ -1,7 +1,7 @@
 ---
 id: 99abecac-e4a6-4ef0-8da4-b198c5458d84
 slug: task-135
-status: todo
+status: done
 title: 'field command reintroduces legacy milestones: field on unrelated writes'
 relations:
   contains:
