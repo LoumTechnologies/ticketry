@@ -96,6 +96,50 @@ pub fn is_ancestor(repo_root: &Path, ancestor_oid: &str, descendant_oid: &str) -
     Ok(repo.graph_descendant_of(descendant, ancestor)?)
 }
 
+/// Returns true when `branch_name` should be ignored from the perspective of
+/// `current_branch` because it is missing locally or its tip is already
+/// contained in the current branch history.
+pub fn is_stale_or_missing_branch(
+    repo_root: &Path,
+    branch_name: &str,
+    current_branch: &str,
+) -> Result<bool> {
+    if branch_name == current_branch {
+        return Ok(false);
+    }
+
+    let Some(current_tip) = branch_tip(repo_root, current_branch)? else {
+        return Ok(false);
+    };
+    let Some(branch_tip) = branch_tip(repo_root, branch_name)? else {
+        return Ok(true);
+    };
+
+    is_ancestor(repo_root, &branch_tip, &current_tip)
+}
+
+/// Retain tickets from the current branch and from live foreign branches.
+/// Fully merged branch refs and deleted branches are ignored.
+pub fn retain_live_branch_tickets(
+    tickets: &mut Vec<crate::Ticket>,
+    repo_root: &Path,
+    current_branch: &str,
+) {
+    let mut cache: HashMap<String, bool> = HashMap::new();
+    tickets.retain(|ticket| {
+        if ticket.branch == current_branch {
+            return true;
+        }
+        if let Some(stale) = cache.get(&ticket.branch) {
+            return !stale;
+        }
+        let stale =
+            is_stale_or_missing_branch(repo_root, &ticket.branch, current_branch).unwrap_or(false);
+        cache.insert(ticket.branch.clone(), stale);
+        !stale
+    });
+}
+
 /// Read a single file by path from a specific branch. Returns `None` if not found.
 pub fn read_file_from_branch(
     repo_root: &Path,
@@ -683,6 +727,37 @@ mod tests {
 
         assert!(is_ancestor(dir.path(), &stale_tip, &main_tip).unwrap());
         assert!(!is_ancestor(dir.path(), &main_tip, &stale_tip).unwrap());
+    }
+
+    #[test]
+    fn is_stale_or_missing_branch_true_for_branch_merged_into_current() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        std::fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit(dir.path(), "initial");
+
+        Command::new("git")
+            .args(["checkout", "-b", "feature"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git checkout feature");
+        std::fs::write(dir.path().join("b.txt"), "2\n").unwrap();
+        commit(dir.path(), "feature work");
+
+        Command::new("git")
+            .args(["checkout", "main"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git checkout main");
+        Command::new("git")
+            .args(["merge", "--no-ff", "feature", "-m", "merge feature"])
+            .current_dir(dir.path())
+            .output()
+            .expect("git merge feature");
+
+        assert!(is_stale_or_missing_branch(dir.path(), "feature", "main").unwrap());
+        assert!(!is_stale_or_missing_branch(dir.path(), "main", "main").unwrap());
+        assert!(is_stale_or_missing_branch(dir.path(), "deleted", "main").unwrap());
     }
 
     #[test]

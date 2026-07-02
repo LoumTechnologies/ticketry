@@ -14,19 +14,29 @@ pub(crate) fn handle_list_tickets(server: &Server, args: &Value, branch: &str) -
 
     match args.mode.as_str() {
         "next" => {
-            let tickets =
+            let mut tickets =
                 server
                     .db
                     .query_unblocked(milestone_id.as_deref(), &[], None, &server.config)?;
+            ticketry_core::git::retain_live_branch_tickets(
+                &mut tickets,
+                &server.repo_root,
+                branch,
+            );
             Ok(json!({
                 "tickets": tickets.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
             }))
         }
         "blocked" => {
-            let tickets =
+            let mut tickets =
                 server
                     .db
                     .query_blocked(milestone_id.as_deref(), &[], None, &server.config)?;
+            ticketry_core::git::retain_live_branch_tickets(
+                &mut tickets,
+                &server.repo_root,
+                branch,
+            );
             Ok(json!({
                 "tickets": tickets.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>()
             }))
@@ -41,8 +51,18 @@ pub(crate) fn handle_list_tickets(server: &Server, args: &Value, branch: &str) -
                 is_milestone: Some(false),
                 ..Default::default()
             };
-            let tickets = server.db.query_tickets(&filter)?;
-            let ghost_tickets = server.db.get_tickets_not_on_branch(branch)?;
+            let mut tickets = server.db.query_tickets(&filter)?;
+            ticketry_core::git::retain_live_branch_tickets(
+                &mut tickets,
+                &server.repo_root,
+                branch,
+            );
+            let mut ghost_tickets = server.db.get_tickets_not_on_branch(branch)?;
+            ticketry_core::git::retain_live_branch_tickets(
+                &mut ghost_tickets,
+                &server.repo_root,
+                branch,
+            );
             Ok(json!({
                 "tickets": tickets.iter().map(|t| ticket_summary(&server.repo_root, t, &cycle_ids, &divergent_ids)).collect::<Vec<_>>(),
                 "tickets_on_other_branches": ghost_tickets.iter().map(|t| {
