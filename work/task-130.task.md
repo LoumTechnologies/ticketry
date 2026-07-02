@@ -1,7 +1,7 @@
 ---
 id: a8b83218-7085-4594-819f-1cbc2a9b3a32
 slug: task-130
-status: todo
+status: done
 title: Add --title flag to ticketry edit
 relations:
   contains:
