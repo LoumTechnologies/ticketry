@@ -1,7 +1,7 @@
 ---
 id: 6fa6fd0d-d8b7-4660-8f3b-00303d680e18
 slug: task-129
-status: todo
+status: done
 title: field command silently corrupts frontmatter when key is a built-in field (e.g. title)
 relations:
   contains:
