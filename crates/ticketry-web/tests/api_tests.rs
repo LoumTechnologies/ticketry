@@ -49,12 +49,14 @@ default_location = "work"
 }
 
 fn seed_ticket(repo: &Path, slug: &str, status: &str, title: &str) -> PathBuf {
-    let path = repo.join("work").join("todo").join(format!("{slug}.task.md"));
+    let path = repo
+        .join("work")
+        .join("todo")
+        .join(format!("{slug}.task.md"));
     fs::create_dir_all(path.parent().unwrap()).unwrap();
-    let content = parser::new_ticket_content(
-        slug, status, None, false, title, &[], &[], &[], None, None,
-    )
-    .unwrap();
+    let content =
+        parser::new_ticket_content(slug, status, None, false, title, &[], &[], &[], None, None)
+            .unwrap();
     fs::write(&path, content).unwrap();
     path
 }

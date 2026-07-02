@@ -574,7 +574,11 @@ mod tests {
         );
         let fields = fields_of(&[("status", json!("done"))]);
         let out = evaluate_rules(&fields, &status_to("done"), &[rule]);
-        assert_eq!(out.len(), 1, "automation-only status condition fails require");
+        assert_eq!(
+            out.len(),
+            1,
+            "automation-only status condition fails require"
+        );
     }
 
     #[test]

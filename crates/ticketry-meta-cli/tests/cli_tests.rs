@@ -71,13 +71,16 @@ updated_at: '2024-01-01T00:00:00Z'
         let meta = parse_meta(&content).unwrap();
         let columns = column_output(&meta);
         assert_eq!(columns.priority, expected, "priority yaml = {yaml}");
-        assert_eq!(meta.priority, Some(match yaml {
-            "critical" => Priority::Critical,
-            "high" => Priority::High,
-            "medium" => Priority::Medium,
-            "low" => Priority::Low,
-            _ => unreachable!(),
-        }));
+        assert_eq!(
+            meta.priority,
+            Some(match yaml {
+                "critical" => Priority::Critical,
+                "high" => Priority::High,
+                "medium" => Priority::Medium,
+                "low" => Priority::Low,
+                _ => unreachable!(),
+            })
+        );
     }
 }
 
@@ -92,7 +95,11 @@ fn cli_prints_json_for_ticket_file() {
         .output()
         .unwrap();
 
-    assert!(output.status.success(), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(json["status"], "in-progress");
     assert_eq!(json["assignee"], "alice");

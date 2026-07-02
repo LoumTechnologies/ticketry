@@ -155,9 +155,7 @@ pub fn run(args: CommitsArgs) -> Result<()> {
                 .get(branch_name)
                 .map(|p| p.display().to_string())
                 .unwrap_or_default();
-            println!(
-                "unmerged_branch: {branch_name}  count:{count}  worktree:{worktree}"
-            );
+            println!("unmerged_branch: {branch_name}  count:{count}  worktree:{worktree}");
         }
         return Ok(());
     }
@@ -578,7 +576,10 @@ mod tests {
     #[test]
     fn format_branch_with_worktree_shows_path_when_checked_out() {
         let mut wts = std::collections::HashMap::new();
-        wts.insert("feature-x".to_string(), std::path::PathBuf::from("/tmp/wt-feature"));
+        wts.insert(
+            "feature-x".to_string(),
+            std::path::PathBuf::from("/tmp/wt-feature"),
+        );
         assert_eq!(
             format_branch_with_worktree("feature-x", &wts),
             "feature-x [worktree: /tmp/wt-feature]"
@@ -612,17 +613,17 @@ mod tests {
     #[test]
     fn highlight_slugs_no_match_returns_original() {
         let pairs = vec![("task-1".to_string(), "uuid-1".to_string())];
-        assert_eq!(highlight_slugs("unrelated subject", &pairs), "unrelated subject");
+        assert_eq!(
+            highlight_slugs("unrelated subject", &pairs),
+            "unrelated subject"
+        );
     }
 
     #[test]
     fn slugs_not_visible_in_subject_detects_body_only_match() {
         let pairs = vec![("task-42".to_string(), "uuid-42".to_string())];
-        let needed = slugs_not_visible_in_subject(
-            "generic commit message",
-            "refs task-42 in body",
-            &pairs,
-        );
+        let needed =
+            slugs_not_visible_in_subject("generic commit message", "refs task-42 in body", &pairs);
         assert_eq!(needed, vec!["task-42"]);
     }
 

@@ -136,7 +136,11 @@ fn show_numeric_alias_reports_ambiguity_with_compact_candidates() {
     );
 
     let ms = create_milestone(&repo, "Milestone ticket");
-    assert!(ms.status.success(), "{}", String::from_utf8_lossy(&ms.stderr));
+    assert!(
+        ms.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ms.stderr)
+    );
 
     let show = ticketry(&repo, &["show", "1", "--plain"]);
     assert!(
@@ -150,5 +154,8 @@ fn show_numeric_alias_reports_ambiguity_with_compact_candidates() {
     assert!(stdout.contains("Ambiguous numeric alias '1'"), "{stdout}");
     assert!(stdout.contains("Use an exact slug or UUID."), "{stdout}");
     assert!(stdout.contains("task-1  [todo] Task ticket"), "{stdout}");
-    assert!(stdout.contains("milestone-1  [todo] Milestone ticket"), "{stdout}");
+    assert!(
+        stdout.contains("milestone-1  [todo] Milestone ticket"),
+        "{stdout}"
+    );
 }

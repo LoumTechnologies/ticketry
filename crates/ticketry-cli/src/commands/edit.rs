@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use clap::Args;
 use colored::Colorize;
+use std::collections::HashSet;
 use std::path::PathBuf;
 use ticketry_core::parser;
 
@@ -23,6 +24,18 @@ pub struct EditArgs {
     #[arg(long)]
     pub title: Option<String>,
 
+    /// Add ticket IDs this ticket depends on (comma-separated or repeated flag).
+    #[arg(long, value_delimiter = ',')]
+    pub depends_on: Vec<String>,
+
+    /// Remove ticket IDs from this ticket's dependencies (comma-separated or repeated flag).
+    #[arg(long, value_delimiter = ',')]
+    pub depends_on_remove: Vec<String>,
+
+    /// Remove all dependencies before applying any --depends-on additions.
+    #[arg(long)]
+    pub depends_on_clear: bool,
+
     /// Emit machine-readable JSON describing the updated ticket.
     #[arg(long)]
     pub json: bool,
@@ -40,10 +53,16 @@ pub fn run(args: EditArgs) -> Result<()> {
 
     let path = ticket.path.clone();
 
-    // task-125: non-interactive body replacement. When --body / --body-file is
-    // supplied, replace the body, bump updated_at, write, run pre-write guards,
-    // and reindex atomically — no $EDITOR, no manual `ticketry index`.
-    if args.body.is_some() || args.body_file.is_some() || args.title.is_some() {
+    // Non-interactive replacement. When any mutation flag is supplied, build
+    // the full new ticket, validate it, replace the file atomically, and
+    // reindex once — no $EDITOR, no manual `ticketry index`.
+    if args.body.is_some()
+        || args.body_file.is_some()
+        || args.title.is_some()
+        || !args.depends_on.is_empty()
+        || !args.depends_on_remove.is_empty()
+        || args.depends_on_clear
+    {
         // --body / --body-file are mutually exclusive (clap `conflicts_with`).
         // `--body-file -` reads the whole of STDIN, mirroring `new` (task-120).
         let new_body: Option<String> = match (&args.body, &args.body_file) {
@@ -63,23 +82,6 @@ pub fn run(args: EditArgs) -> Result<()> {
             (None, None) => None,
         };
 
-        let title_changed = args
-            .title
-            .as_deref()
-            .is_some_and(|title| title != ticket.title);
-        let body_changed = new_body
-            .as_deref()
-            .is_some_and(|body| body != ticket.description);
-
-        if !title_changed && !body_changed {
-            print_edit_result(&ticket, &repo_root, args.json, &display_id)?;
-            return Ok(());
-        };
-
-        // Preserve the original on-disk content so we can restore it if a
-        // pre-write guard rejects the change.
-        let original_content = std::fs::read_to_string(&path)?;
-
         let mut updated = ticket.clone();
         if let Some(title) = args.title {
             updated.title = title;
@@ -87,31 +89,68 @@ pub fn run(args: EditArgs) -> Result<()> {
         if let Some(body) = new_body {
             updated.description = body;
         }
+
+        if args.depends_on_clear {
+            updated.depends_on.clear();
+        }
+        if !args.depends_on_remove.is_empty() {
+            let mut removals: HashSet<String> = args.depends_on_remove.iter().cloned().collect();
+            removals.extend(db.resolve_dependency_ids(&branch, &args.depends_on_remove)?);
+            updated.depends_on.retain(|dep| !removals.contains(dep));
+        }
+        if !args.depends_on.is_empty() {
+            let additions = db.resolve_dependency_ids(&branch, &args.depends_on)?;
+            for dep in additions {
+                if !updated.depends_on.contains(&dep) {
+                    updated.depends_on.push(dep);
+                }
+            }
+        }
+
+        if updated.title == ticket.title
+            && updated.description == ticket.description
+            && updated.depends_on == ticket.depends_on
+        {
+            print_edit_result(&ticket, &repo_root, args.json, &display_id)?;
+            return Ok(());
+        }
+
+        if let Some(cycle) = db.check_would_have_cycle(&branch, &updated.id, &updated.depends_on)? {
+            anyhow::bail!("Circular dependency detected: {}", cycle.join(" → "));
+        }
+
         updated.updated_at = chrono::Utc::now();
-
-        let rendered = parser::render_ticket(&updated)?;
-        std::fs::write(&path, &rendered)?;
-
-        // Re-parse from disk so guards evaluate exactly what was written.
-        let parsed = parser::parse_ticket_file(&path, &branch)?;
 
         let mut has_error = false;
         // task-92: field schema guard
-        if super::workflow_guard::check_field_schema_violations(&parsed, &config) {
+        if super::workflow_guard::check_field_schema_violations(&updated, &config) {
             has_error = true;
         }
         // task-99: body heading rule guard
-        if super::workflow_guard::check_body_rule_violations(&parsed, &config) {
+        if super::workflow_guard::check_body_rule_violations(&updated, &config) {
             has_error = true;
         }
 
         if has_error {
-            // Restore the pre-edit file; do not commit bad state.
-            std::fs::write(&path, original_content)?;
             anyhow::bail!("Body update rejected due to rule violation(s).");
         }
 
-        db.upsert_ticket(&parsed)?;
+        let original_content = std::fs::read_to_string(&path)?;
+        let rendered = parser::render_ticket(&updated)?;
+        atomic_write(&path, &rendered)?;
+
+        // Re-parse from disk so the index reflects exactly what was written.
+        let parsed = match parser::parse_ticket_file(&path, &branch) {
+            Ok(parsed) => parsed,
+            Err(err) => {
+                let _ = atomic_write(&path, &original_content);
+                return Err(err.into());
+            }
+        };
+        if let Err(err) = db.upsert_ticket(&parsed) {
+            let _ = atomic_write(&path, &original_content);
+            return Err(err.into());
+        }
         print_edit_result(&parsed, &repo_root, args.json, &display_id)?;
         return Ok(());
     }
@@ -226,6 +265,22 @@ fn print_edit_result(
     } else {
         println!("Updated {}", display_id);
     }
+    Ok(())
+}
+
+fn atomic_write(path: &std::path::Path, content: &str) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("cannot atomically write path without parent"))?;
+    let file_name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| anyhow::anyhow!("cannot atomically write non-UTF-8 path"))?;
+    let tmp_path = parent.join(format!(".{file_name}.tmp-{}", std::process::id()));
+    std::fs::write(&tmp_path, content)
+        .with_context(|| format!("failed to write temporary file '{}'", tmp_path.display()))?;
+    std::fs::rename(&tmp_path, path)
+        .with_context(|| format!("failed to replace '{}'", path.display()))?;
     Ok(())
 }
 

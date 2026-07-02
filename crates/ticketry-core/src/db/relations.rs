@@ -107,6 +107,20 @@ impl Database {
         Ok(path)
     }
 
+    /// Returns the cycle path if replacing `from_id`'s dependency set with
+    /// `deps` would introduce a cycle.
+    pub fn check_would_have_cycle(
+        &self,
+        branch: &str,
+        from_id: &str,
+        deps: &[String],
+    ) -> Result<Option<Vec<String>>> {
+        let mut all_deps = self.load_all_deps(branch)?;
+        all_deps.insert(from_id.to_string(), deps.to_vec());
+        let path = find_cycle_path(&all_deps, from_id);
+        Ok(path)
+    }
+
     /// Resolve a mix of dependency references (slugs or UUIDs) to canonical UUIDs.
     /// Each entry in `dep_refs` is looked up: if it matches a ticket's slug on the
     /// branch, it's replaced with that ticket's UUID. UUIDs and UUID-like strings

@@ -498,7 +498,9 @@ fn set_status_includes_automations_applied() {
     )
     .expect("set status");
 
-    let applied = result["automations_applied"].as_array().expect("applied array");
+    let applied = result["automations_applied"]
+        .as_array()
+        .expect("applied array");
     assert_eq!(applied.len(), 1);
     assert_eq!(applied[0]["target"], "task-auto");
     assert_eq!(applied[0]["action"], "archived");

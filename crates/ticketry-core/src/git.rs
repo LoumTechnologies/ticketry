@@ -831,7 +831,11 @@ mod tests {
         let results = find_commits_with_gaps(dir.path(), &terms, &paths, None).unwrap();
         assert_eq!(results.len(), 3);
         let matches: Vec<_> = results.iter().filter(|(_, m)| *m).collect();
-        assert_eq!(matches.len(), 2, "ticket commits should match, unrelated should not");
+        assert_eq!(
+            matches.len(),
+            2,
+            "ticket commits should match, unrelated should not"
+        );
         // Newest commit first — unrelated README change must not match.
         assert_eq!(results[0].1, false, "subject: {}", results[0].0.subject);
     }

@@ -1,7 +1,7 @@
 use crate::config::{Action, Automation, Condition, Target, Trigger};
-use serde_json::{json, Value as JsonValue};
 use crate::db::Database;
 use crate::error::Result;
+use serde_json::{json, Value as JsonValue};
 
 use super::{rules::condition_holds, ticket_to_fields, TicketFields};
 
@@ -64,7 +64,9 @@ pub struct AutomationEffect {
 pub fn format_action_display(action: &Action) -> String {
     match action {
         Action::SetStatus { set_status, .. } => set_status.clone(),
-        Action::SetField { set_field, value, .. } => {
+        Action::SetField {
+            set_field, value, ..
+        } => {
             format!("{set_field}={}", format_toml_value(value))
         }
     }

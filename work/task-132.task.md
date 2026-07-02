@@ -1,7 +1,7 @@
 ---
 id: da9c6450-661e-416d-978d-5de928a816cb
 slug: task-132
-status: todo
+status: done
 title: Support atomic multi-field updates in ticketry edit (title, depends-on, body together)
 relations:
   contains:

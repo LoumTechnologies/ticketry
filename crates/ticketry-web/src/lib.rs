@@ -352,11 +352,6 @@ async fn serve(addr: SocketAddr) -> Result<()> {
 
 /// Build the API router for integration tests.
 #[doc(hidden)]
-pub fn test_router(
-    repo_root: PathBuf,
-    branch: &str,
-    db: Database,
-    config: Config,
-) -> Router {
+pub fn test_router(repo_root: PathBuf, branch: &str, db: Database, config: Config) -> Router {
     build_router(make_state(repo_root, branch.to_string(), db, config))
 }

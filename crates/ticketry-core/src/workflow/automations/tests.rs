@@ -828,7 +828,11 @@ fn automation_status_condition_gates_status_becomes_trigger() {
         &test_config(),
     )
     .unwrap();
-    assert_eq!(out.len(), 1, "status condition should pass for StatusBecame");
+    assert_eq!(
+        out.len(),
+        1,
+        "status condition should pass for StatusBecame"
+    );
 
     let automation_miss = Automation {
         code: "only-when-done".to_string(),
@@ -957,7 +961,10 @@ fn fire_automations_depth_three_chain_always_terminates() {
         )
         .unwrap();
         if start_depth >= 3 {
-            assert!(out.is_empty(), "depth {start_depth} must produce no effects");
+            assert!(
+                out.is_empty(),
+                "depth {start_depth} must produce no effects"
+            );
         }
     }
 }

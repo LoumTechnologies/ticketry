@@ -85,19 +85,50 @@ fn create_ticket(dir: &TempDir) {
     );
 }
 
-/// Pull `updated_at` out of `show --json`.
-fn updated_at(dir: &TempDir, slug: &str) -> String {
+fn json_value(dir: &TempDir, slug: &str) -> serde_json::Value {
     let out = ticketry(dir, &["show", slug, "--json"]);
     assert!(
         out.status.success(),
         "show --json failed: {}",
         String::from_utf8_lossy(&out.stderr)
     );
-    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// Pull `updated_at` out of `show --json`.
+fn updated_at(dir: &TempDir, slug: &str) -> String {
+    let v = json_value(dir, slug);
     v.get("updated_at")
         .and_then(|u| u.as_str())
         .expect("updated_at present")
         .to_string()
+}
+
+fn id_of(dir: &TempDir, slug: &str) -> String {
+    let v = json_value(dir, slug);
+    v.get("id")
+        .and_then(|u| u.as_str())
+        .expect("id present")
+        .to_string()
+}
+
+fn depends_on_of(dir: &TempDir, slug: &str) -> Vec<String> {
+    let v = json_value(dir, slug);
+    v.get("depends_on")
+        .and_then(|deps| deps.as_array())
+        .expect("depends_on present")
+        .iter()
+        .map(|dep| dep.as_str().unwrap().to_string())
+        .collect()
+}
+
+fn create_named_ticket(dir: &TempDir, title: &str, body: &str) {
+    let out = ticketry(dir, &["new", title, "--body", body]);
+    assert!(
+        out.status.success(),
+        "new failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
 }
 
 #[test]
@@ -213,6 +244,120 @@ fn edit_title_and_body_update_together() {
     let v: serde_json::Value = serde_json::from_slice(&show.stdout).unwrap();
     assert_eq!(v["title"], "renamed ticket");
     assert_eq!(v["description"], "new body");
+}
+
+#[test]
+fn edit_title_body_and_dependencies_update_together() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    create_named_ticket(&dir, "dep one", "dependency body");
+    create_named_ticket(&dir, "dep two", "dependency body");
+
+    let dep1_id = id_of(&dir, "task-2");
+    let dep2_id = id_of(&dir, "task-3");
+
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            "task-1",
+            "--title",
+            "renamed ticket",
+            "--body",
+            "new body",
+            "--depends-on",
+            "task-2",
+            "--depends-on",
+            "task-3",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "edit multi-field failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let show = json_value(&dir, "task-1");
+    assert_eq!(show["title"], "renamed ticket");
+    assert_eq!(show["description"], "new body");
+    let mut expected = vec![dep1_id, dep2_id];
+    expected.sort();
+    let mut actual = depends_on_of(&dir, "task-1");
+    actual.sort();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn edit_dependency_remove_and_clear_are_single_edit_mutations() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    create_named_ticket(&dir, "dep one", "dependency body");
+    create_named_ticket(&dir, "dep two", "dependency body");
+    create_named_ticket(&dir, "dep three", "dependency body");
+
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            "task-1",
+            "--depends-on",
+            "task-2",
+            "--depends-on",
+            "task-3",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "initial dependency edit failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let dep3_id = id_of(&dir, "task-4");
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            "task-1",
+            "--depends-on-clear",
+            "--depends-on",
+            "task-4",
+            "--body",
+            "body after clear",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "clear dependency edit failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(depends_on_of(&dir, "task-1"), vec![dep3_id.clone()]);
+
+    let out = ticketry(
+        &dir,
+        &[
+            "edit",
+            "task-1",
+            "--depends-on",
+            "task-2",
+            "--depends-on-remove",
+            "task-4",
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "remove dependency edit failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let dep1_id = id_of(&dir, "task-2");
+    assert_eq!(depends_on_of(&dir, "task-1"), vec![dep1_id]);
+    assert!(!depends_on_of(&dir, "task-1").contains(&dep3_id));
+    assert_eq!(
+        json_value(&dir, "task-1")["description"],
+        "body after clear"
+    );
 }
 
 #[test]

@@ -224,11 +224,7 @@ fn run_list(args: ListArgs) -> Result<()> {
     };
 
     let mut tickets = db.query_tickets(&filter)?;
-    ticketry_core::git::retain_live_branch_tickets(
-        &mut tickets,
-        &repo_root,
-        &branch,
-    );
+    ticketry_core::git::retain_live_branch_tickets(&mut tickets, &repo_root, &branch);
     dedup_by_branch(&mut tickets, &branch);
 
     if args.json {
@@ -309,11 +305,7 @@ fn run_next(
         sort_by.as_ref(),
         &config,
     )?;
-    ticketry_core::git::retain_live_branch_tickets(
-        &mut tickets,
-        &repo_root,
-        &branch,
-    );
+    ticketry_core::git::retain_live_branch_tickets(&mut tickets, &repo_root, &branch);
     dedup_by_branch(&mut tickets, &branch);
 
     if json {
@@ -395,11 +387,7 @@ fn run_blocked(
         sort_by.as_ref(),
         &config,
     )?;
-    ticketry_core::git::retain_live_branch_tickets(
-        &mut tickets,
-        &repo_root,
-        &branch,
-    );
+    ticketry_core::git::retain_live_branch_tickets(&mut tickets, &repo_root, &branch);
     dedup_by_branch(&mut tickets, &branch);
 
     if json {
