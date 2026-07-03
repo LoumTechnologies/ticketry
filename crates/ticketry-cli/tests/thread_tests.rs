@@ -71,7 +71,14 @@ fn thread_show_plain_includes_repo_relative_and_absolute_paths() {
     let stdout = String::from_utf8_lossy(&show.stdout);
 
     let expected_rel = "path: work/task-1.task.md";
-    let expected_abs = format!("file: {}", repo.join("work/task-1.task.md").display());
+    // Canonicalize: libgit2's `workdir()` resolves symlinks (e.g. macOS
+    // /var -> /private/var), so the CLI's absolute path may differ from
+    // `repo` by that prefix unless we resolve it the same way here.
+    let canonical_repo = repo.canonicalize().expect("canonicalize repo path");
+    let expected_abs = format!(
+        "file: {}",
+        canonical_repo.join("work/task-1.task.md").display()
+    );
 
     assert!(
         stdout.lines().any(|line| line == expected_rel),
