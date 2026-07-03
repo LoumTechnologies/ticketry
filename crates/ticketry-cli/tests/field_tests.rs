@@ -217,15 +217,11 @@ fn field_refuses_built_in_frontmatter_keys() {
         "id",
         "slug",
         "status",
-        "parent_id",
         "is_milestone",
         "title",
-        "assignee",
-        "labels",
         "milestones",
         "relations",
         "depends_on",
-        "priority",
         "acceptance_criteria",
         "plan",
         "notes",
@@ -267,6 +263,315 @@ fn field_refuses_built_in_frontmatter_keys() {
         !content.contains("full_path: new-value"),
         "derived fields must not be written:\n{content}"
     );
+}
+
+#[test]
+fn field_priority_set_then_get_round_trips() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let set = ticketry(&dir, &["field", "task-1", "priority", "high"]);
+    assert!(
+        set.status.success(),
+        "field set priority failed: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("priority: high"),
+        "frontmatter missing priority field; file was:\n{content}"
+    );
+    assert_eq!(content.matches("priority:").count(), 1);
+
+    let get = ticketry(&dir, &["field", "task-1", "priority"]);
+    assert!(get.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout).trim(),
+        "priority: high"
+    );
+
+    let list = ticketry(
+        &dir,
+        &["list", "-f", "priority=high", "-c", "slug", "--json"],
+    );
+    assert!(
+        list.status.success(),
+        "list -f failed: {}",
+        String::from_utf8_lossy(&list.stderr)
+    );
+    assert!(String::from_utf8_lossy(&list.stdout).contains("task-1"));
+}
+
+#[test]
+fn field_priority_rejects_unknown_value() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(&dir, &["field", "task-1", "priority", "urgent"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("critical, high, medium, low"),
+        "error should list valid priority values: {stderr}"
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        !content.contains("priority:"),
+        "invalid priority must not be written: {content}"
+    );
+}
+
+#[test]
+fn field_priority_unset_removes_field() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    ticketry(&dir, &["field", "task-1", "priority", "critical"]);
+
+    let unset = ticketry(&dir, &["field", "task-1", "priority", "--unset"]);
+    assert!(
+        unset.status.success(),
+        "field --unset priority failed: {}",
+        String::from_utf8_lossy(&unset.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        !content.contains("priority:"),
+        "priority should be gone after --unset; file was:\n{content}"
+    );
+
+    let get = ticketry(&dir, &["field", "task-1", "priority"]);
+    assert!(get.status.success());
+    assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "priority: -");
+}
+
+#[test]
+fn field_priority_get_json_emits_key_value_object() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    ticketry(&dir, &["field", "task-1", "priority", "medium"]);
+
+    let out = ticketry(&dir, &["field", "task-1", "priority", "--json"]);
+    assert!(out.status.success());
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["key"], "priority");
+    assert_eq!(v["value"], "medium");
+}
+
+#[test]
+fn field_assignee_set_then_get_round_trips() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let set = ticketry(&dir, &["field", "task-1", "assignee", "alice"]);
+    assert!(
+        set.status.success(),
+        "field set assignee failed: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("assignee: alice"),
+        "frontmatter missing assignee field; file was:\n{content}"
+    );
+    assert_eq!(content.matches("assignee:").count(), 1);
+
+    let get = ticketry(&dir, &["field", "task-1", "assignee"]);
+    assert!(get.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout).trim(),
+        "assignee: alice"
+    );
+}
+
+#[test]
+fn field_assignee_rejects_empty_value() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(&dir, &["field", "task-1", "assignee", "  "]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--unset"),
+        "error should point to --unset for clearing: {stderr}"
+    );
+}
+
+#[test]
+fn field_assignee_unset_removes_field() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    ticketry(&dir, &["field", "task-1", "assignee", "alice"]);
+
+    let unset = ticketry(&dir, &["field", "task-1", "assignee", "--unset"]);
+    assert!(
+        unset.status.success(),
+        "field --unset assignee failed: {}",
+        String::from_utf8_lossy(&unset.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        !content.contains("assignee:"),
+        "assignee should be gone after --unset; file was:\n{content}"
+    );
+
+    let get = ticketry(&dir, &["field", "task-1", "assignee"]);
+    assert!(get.status.success());
+    assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "assignee: -");
+}
+
+#[test]
+fn field_labels_set_replaces_whole_list_then_get_round_trips() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let set = ticketry(&dir, &["field", "task-1", "labels", "backend, urgent"]);
+    assert!(
+        set.status.success(),
+        "field set labels failed: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        content.contains("- backend") && content.contains("- urgent"),
+        "frontmatter missing labels; file was:\n{content}"
+    );
+
+    let get = ticketry(&dir, &["field", "task-1", "labels"]);
+    assert!(get.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout).trim(),
+        "labels: backend, urgent"
+    );
+
+    // Setting again replaces the list rather than appending.
+    let replace = ticketry(&dir, &["field", "task-1", "labels", "frontend"]);
+    assert!(replace.status.success());
+    let get2 = ticketry(&dir, &["field", "task-1", "labels"]);
+    assert_eq!(
+        String::from_utf8_lossy(&get2.stdout).trim(),
+        "labels: frontend"
+    );
+}
+
+#[test]
+fn field_labels_unset_clears_list() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+    ticketry(&dir, &["field", "task-1", "labels", "backend,urgent"]);
+
+    let unset = ticketry(&dir, &["field", "task-1", "labels", "--unset"]);
+    assert!(
+        unset.status.success(),
+        "field --unset labels failed: {}",
+        String::from_utf8_lossy(&unset.stderr)
+    );
+
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(
+        !content.contains("labels:"),
+        "labels should be gone after --unset; file was:\n{content}"
+    );
+
+    let get = ticketry(&dir, &["field", "task-1", "labels"]);
+    assert!(get.status.success());
+    assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "labels: -");
+}
+
+#[test]
+fn field_parent_id_set_by_slug_then_get_resolves_to_uuid() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir); // task-1
+    create_ticket(&dir); // task-2
+
+    let set = ticketry(&dir, &["field", "task-2", "parent_id", "task-1"]);
+    assert!(
+        set.status.success(),
+        "field set parent_id failed: {}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    let parent_show = ticketry(&dir, &["show", "task-1", "--json"]);
+    let parent_json: serde_json::Value = serde_json::from_slice(&parent_show.stdout).unwrap();
+    let parent_uuid = parent_json["id"].as_str().unwrap().to_string();
+
+    let get = ticketry(&dir, &["field", "task-2", "parent_id"]);
+    assert!(get.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&get.stdout).trim(),
+        format!("parent_id: {parent_uuid}")
+    );
+}
+
+#[test]
+fn field_parent_id_rejects_self_parent() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let out = ticketry(&dir, &["field", "task-1", "parent_id", "task-1"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("own parent"),
+        "error should explain self-parenting is rejected: {stderr}"
+    );
+}
+
+#[test]
+fn field_parent_id_rejects_cycle() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir); // task-1
+    create_ticket(&dir); // task-2
+    let set = ticketry(&dir, &["field", "task-2", "parent_id", "task-1"]);
+    assert!(set.status.success());
+
+    // task-1 is already an ancestor of task-2; making task-1's parent task-2
+    // would create a cycle.
+    let out = ticketry(&dir, &["field", "task-1", "parent_id", "task-2"]);
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("cycle"),
+        "error should mention the cycle: {stderr}"
+    );
+}
+
+#[test]
+fn field_parent_id_unset_detaches() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir); // task-1
+    create_ticket(&dir); // task-2
+    ticketry(&dir, &["field", "task-2", "parent_id", "task-1"]);
+
+    let unset = ticketry(&dir, &["field", "task-2", "parent_id", "--unset"]);
+    assert!(
+        unset.status.success(),
+        "field --unset parent_id failed: {}",
+        String::from_utf8_lossy(&unset.stderr)
+    );
+
+    let get = ticketry(&dir, &["field", "task-2", "parent_id"]);
+    assert!(get.status.success());
+    assert_eq!(String::from_utf8_lossy(&get.stdout).trim(), "parent_id: -");
 }
 
 #[test]
