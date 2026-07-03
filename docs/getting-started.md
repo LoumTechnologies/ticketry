@@ -32,12 +32,15 @@ Ticketry requires a git repository. Run `git init` first if needed, then:
 
 ```sh test
 ticketry init 2>&1 | grep -E 'Created \.ticketry|initialized'
-git add -A && git commit -q --no-verify -m "chore: ticketry init"
 ```
 
 ```output
 Created .ticketry.toml and work/ directory.
 ticketry initialized. Run `ticketry index` to build the database.
+```
+
+```sh test
+git add -A && git commit -q --no-verify -m "chore: ticketry init"
 ```
 
 `ticketry init` is **idempotent** — safe to re-run in every clone. It scaffolds:
@@ -55,14 +58,17 @@ in each new clone to install hooks; hook state lives in `.git/hooks`, not in git
 
 ```sh test
 ticketry new "Add user authentication" 2>&1 | grep -q 'Created task-1' && echo created
-ticketry new "Email notification service" >/dev/null
-ticketry new "User profile page" --depends-on task-1 >/dev/null
-git add work/ && git commit -q --no-verify -m "chore: scaffold tickets"
-ticketry index >/dev/null 2>&1
 ```
 
 ```output
 created
+```
+
+```sh test
+ticketry new "Email notification service" >/dev/null
+ticketry new "User profile page" --depends-on task-1 >/dev/null
+git add work/ && git commit -q --no-verify -m "chore: scaffold tickets"
+ticketry index >/dev/null 2>&1
 ```
 
 Each ticket is a Markdown file with YAML frontmatter. The `new` command assigns
@@ -92,11 +98,17 @@ back to tickets — see [commits.md](commits.md).
 
 ```sh test
 ticketry list -c slug,status,title 2>/dev/null | grep -c 'task-'
-ticketry list -c slug,status,title 2>/dev/null | grep 'tickets on'
 ```
 
 ```output
 3
+```
+
+```sh test
+ticketry list -c slug,status,title 2>/dev/null | grep 'tickets on'
+```
+
+```output
   3 tickets on master
 ```
 
@@ -141,21 +153,33 @@ fields. MCP `list_tickets`, `get_ticket`, `board`, and `thread_show` return `pat
 
 ```sh test
 ticketry list next -c slug,title,blocked-by 2>/dev/null | grep -c 'task-'
-ticketry list next -c slug,title,blocked-by 2>/dev/null | grep 'unblocked'
 ```
 
 ```output
 2
+```
+
+```sh test
+ticketry list next -c slug,title,blocked-by 2>/dev/null | grep 'unblocked'
+```
+
+```output
   2 unblocked tickets on master
 ```
 
 ```sh test
 ticketry list blocked -c slug,title,waiting-on 2>/dev/null | grep task-3
-ticketry list blocked -c slug,title,waiting-on 2>/dev/null | grep 'blocked ticket'
 ```
 
 ```output
 .*task-3.*User profile page.*task-1.* (re)
+```
+
+```sh test
+ticketry list blocked -c slug,title,waiting-on 2>/dev/null | grep 'blocked ticket'
+```
+
+```output
   1 blocked ticket on master
 ```
 
@@ -236,10 +260,8 @@ ticketry ui             # full TUI + web UI at http://127.0.0.1:7890
 board at **http://127.0.0.1:7890**. The web UI shows one column per configured
 status, with ticket cards you can:
 
-- **Drag and drop** between columns to change status (calls the same API as the
-  detail-panel arrows)
-- **Click** a card to open its detail panel (description, acceptance criteria,
-  dependencies, and more)
+- **Drag and drop** between columns to change status (calls the same API as the detail-panel arrows)
+- **Click** a card to open its detail panel (description, acceptance criteria, dependencies, and more)
 - **Filter** by id, title, status, assignee, or labels
 - **Create** new tickets or **Sync** to reindex from disk
 

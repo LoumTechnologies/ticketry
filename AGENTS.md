@@ -184,6 +184,12 @@ Blank lines inside an `output` block are emitted as two-space lines (`  `), whic
 keeps them inside the cram block. A truly empty line (no spaces) ends the block,
 so blank paragraph separators in multi-line output are safe.
 
+**One output-producing command per `sh test` block.** In a multi-command test
+block exedocs places the `output` block after the last `$ command` — correct
+only when every preceding command is silent (no stdout). If two or more commands
+produce output, use a separate `sh test` / `output` pair for each; `exedocs run`
+will warn when this constraint is violated.
+
 ### Core workflow
 
 ```bash

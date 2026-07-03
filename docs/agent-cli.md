@@ -5,10 +5,7 @@ collapse the create → read → edit → reindex loop into single, scriptable
 commands and give every command a clean machine-readable channel.
 
 ```sh setup
-DEMO=$(bash "$TESTDIR/_getting_started_setup.sh" 2>/dev/null) && cd "$DEMO"
-ticketry init >/dev/null
-git add -A && git commit -q --no-verify -m "chore: ticketry init"
-ticketry new "Initial triage" --body "Original body." >/dev/null
+DEMO=$(bash "$TESTDIR/_agent_cli_setup.sh" 2>/dev/null) && cd "$DEMO"
 ```
 
 | Feature | Flag / command |
@@ -29,31 +26,98 @@ of human-readable lines.
 `new --json` and `edit --json` emit a compact object with exactly `id`, `slug`,
 `path`, and `full_path` (`path` is repo-relative, `full_path` absolute):
 
-```console
-$ ticketry new "Add user authentication" --json
-{"full_path":"/repo/work/task-1.task.md","id":"…","path":"work/task-1.task.md","slug":"task-1"}
+```sh test
+ticketry new "Add user authentication" --json 2>/dev/null | grep -o '"slug":"task-1"'
 ```
 
-`list --json` emits an array of full ticket records; `show --json` emits a single
-record. Parse these instead of grepping prose.
+```output
+"slug":"task-1"
+```
 
-Earlier, a stray `slug-or-uuid mismatch in depends_on` log line (emitted when
-`--depends-on` was used) leaked the *dependency's* slug onto the output stream
-and corrupted slug-scraping. Under `--json` the stdout stream is now pure JSON.
+```sh test
+ticketry new "User profile page" -d task-1 --json 2>/dev/null | grep -oE '"(id|slug|path|full_path)":' | sort -u
+```
+
+```output
+"full_path":
+"id":
+"path":
+"slug":
+```
+
+The second example passes `-d task-1` (a dependency). Earlier, a stray
+`slug-or-uuid mismatch in depends_on` log line leaked the *dependency's* slug
+onto the output stream and corrupted slug-scraping; under `--json` the stream is
+now pure JSON.
+
+`list --json` emits an array of full ticket records; `show --json` emits a single
+record:
+
+```sh test
+ticketry list --json 2>/dev/null | grep -c '"slug":'
+```
+
+```output
+2
+```
+
+```sh test
+ticketry show task-1 --json 2>/dev/null | grep -o '"slug": "task-1"'
+```
+
+```output
+"slug": "task-1"
+```
 
 ## Body at creation (`--body` / `--body-file`)
 
 `ticketry new` accepts the ticket body inline or from a file, and writes +
 indexes it in the same call — no separate `ticketry index` round-trip.
 
-```console
-$ ticketry new "Triage incoming" --body "Investigate the failing pipeline."
-$ printf '## Plan\n\nShip it in two phases.\n' | ticketry new "Rollout" --body-file -
+```sh test
+ticketry new "Triage incoming" --body "Investigate the failing pipeline." --json 2>/dev/null | grep -o '"slug":"task-3"'
+```
+
+```output
+"slug":"task-3"
+```
+
+```sh test
+ticketry show task-3 --json 2>/dev/null | grep -o 'Investigate the failing pipeline.'
+```
+
+```output
+Investigate the failing pipeline.
 ```
 
 `--body-file -` reads the body from **stdin** — the agent-ergonomic path: emit
-the whole markdown body in one shot. `--body` and `--body-file` are mutually
-exclusive.
+the whole markdown body in one shot.
+
+```sh test
+printf '## Plan\n\nShip it in two phases.\n' | ticketry new "Rollout" --body-file - 2>/dev/null | grep -o 'Created task-4'
+```
+
+```output
+Created task-4
+```
+
+```sh test
+ticketry show task-4 --json 2>/dev/null | grep -o 'Ship it in two phases.'
+```
+
+```output
+Ship it in two phases.
+```
+
+`--body` and `--body-file` are mutually exclusive:
+
+```sh test
+ticketry new "Bad" --body x --body-file - 2>&1 | grep -o 'cannot be used with'
+```
+
+```output
+cannot be used with
+```
 
 When no explicit body is given, `new` falls back to the type's template at
 `.ticketry/templates/<type>.md` (the implicit `task` type uses `task.md`), so a
@@ -68,17 +132,40 @@ manual `ticketry index`. With no non-interactive flag, `edit` opens `$EDITOR` as
 before.
 
 ```sh test
-printf 'Reworked plan after review.\n' | ticketry edit task-1 --title "Renamed triage" --body-file -
-ticketry show task-1 --plain 2>/dev/null | grep -E '^(title|description):|^  Reworked'
-grep -c '^title:' work/task-1.task.md
+printf 'Reworked plan after review.\n' | ticketry edit task-1 --title "Renamed triage" --body-file - 2>/dev/null
 ```
 
 ```output
 Updated task-1
+```
+
+```sh test
+ticketry show task-1 --plain 2>/dev/null | grep -E '^(title|description):|^  Reworked'
+```
+
+```output
 title: Renamed triage
 description:
   Reworked plan after review.
+```
+
+`edit --title` updates the title in place — it does not leave a stray duplicate
+`title:` key in the frontmatter:
+
+```sh test
+grep -c '^title:' work/task-1.task.md
+```
+
+```output
 1
+```
+
+```sh test
+ticketry show task-1 --json 2>/dev/null | grep -o 'Reworked plan after review.'
+```
+
+```output
+Reworked plan after review.
 ```
 
 ## Loud filter errors (`list -f`)
@@ -88,12 +175,20 @@ has its own flag) or a typo used to return a silent-empty result —
 indistinguishable from "no matches". It now fails loudly and points at the right
 flag:
 
-```console
-$ ticketry list -f milestone=todo
-Error: 'milestone' is a relation; filter with -m instead
+```sh test
+ticketry list -f milestone=todo 2>&1 | grep -o 'is a relation; filter with -m instead'
+```
 
-$ ticketry list -f bogusfield=x
-Error: Unknown filter field 'bogusfield'. No custom fields found on any ticket.
+```output
+is a relation; filter with -m instead
+```
+
+```sh test
+ticketry list -f bogusfield=x 2>&1 | grep -o "Unknown filter field 'bogusfield'"
+```
+
+```output
+Unknown filter field 'bogusfield'
 ```
 
 A `-f` key that is a genuine custom field (or a core column like `status`) still
@@ -103,12 +198,33 @@ filters exactly as before; only unknown keys error.
 
 `decision` and `doc` are available as ticket types **without any
 `[[ticket_types]]` config**, each with a default template. The `decision`
-template is ADR-shaped (`## Context` / `## Options` / `## Decision` /
-`## Consequences`); `doc` ships a simple overview template.
+template is ADR-shaped:
 
-```console
-$ ticketry new "Adopt event sourcing" --type decision
-$ ticketry new "Search architecture" --type doc
+```sh test
+ticketry new "Adopt event sourcing" --type decision --json 2>/dev/null | grep -o '"slug":"decision-1"'
+```
+
+```output
+"slug":"decision-1"
+```
+
+```sh test
+ticketry show decision-1 --json 2>/dev/null | grep -oE '## (Context|Options|Decision|Consequences)' | sort -u
+```
+
+```output
+## Consequences
+## Context
+## Decision
+## Options
+```
+
+```sh test
+ticketry new "Search architecture" --type doc --json 2>/dev/null | grep -o '"slug":"doc-1"'
+```
+
+```output
+"slug":"doc-1"
 ```
 
 A user-supplied `.ticketry/templates/decision.md` (or `doc.md`) overrides the
@@ -120,8 +236,17 @@ built-in template, and an explicit `--body` overrides both.
 dependency edges among them in **one atomic operation**. Tickets are referenced
 by a local `alias`; ticketry assigns the real slugs and wires the graph, so
 `depends_on` can use **forward references** (an alias defined later in the file).
+Write the plan:
 
-```yaml
+```sh test
+printf 'milestone: Search revamp\ntickets:\n  - alias: schema\n    title: Design the index schema\n  - alias: ingest\n    title: Build the ingest pipeline\n    depends_on: [schema]\n  - alias: api\n    title: Expose the query API\n    depends_on: [schema, ingest]\n' > plan.yaml
+```
+
+```sh test
+cat plan.yaml
+```
+
+```output
 milestone: Search revamp
 tickets:
   - alias: schema
@@ -137,19 +262,40 @@ tickets:
 Each ticket may carry an optional `body:` (same semantics as `new --body`).
 `apply --json` reports a map of `alias → {id, slug, path, full_path}`:
 
-```console
-$ ticketry plan apply plan.yaml --json
-{"api":{…,"slug":"task-3"},"ingest":{…,"slug":"task-2"},"schema":{…,"slug":"task-1"}}
+```sh test
+ticketry plan apply plan.yaml --json 2>/dev/null | grep -oE '"(api|ingest|schema)":' | sort -u
+```
+
+```output
+"api":
+"ingest":
+"schema":
+```
+
+The milestone now contains all three tickets:
+
+```sh test
+ticketry milestone show milestone-1 2>/dev/null | grep -cE 'Design the index schema|Build the ingest pipeline|Expose the query API'
+```
+
+```output
+3
 ```
 
 Validation (unique aliases, known dependency aliases, an acyclic graph) runs
 **before** anything is written, and any created files are rolled back on failure
-— so a bad plan (duplicate alias, unknown dependency, or a cycle) leaves no
-partial graph on disk:
+— so a bad plan leaves no partial graph on disk:
 
-```console
-$ ticketry plan apply cyclic.yaml
-Error: circular dependency detected: a → b → a
+```sh test
+printf 'milestone: Broken\ntickets:\n  - {alias: a, title: First, depends_on: [b]}\n  - {alias: b, title: Second, depends_on: [a]}\n' > cyclic.yaml
+```
+
+```sh test
+ticketry plan apply cyclic.yaml 2>&1 | grep -o 'circular dependency detected'
+```
+
+```output
+circular dependency detected
 ```
 
 ## See also
@@ -158,4 +304,4 @@ Error: circular dependency detected: a → b → a
 |-------|-----|
 | Day-to-day workflow | [getting-started.md](getting-started.md) |
 | Custom ticket types | [ticket-types.md](ticket-types.md) |
-| MCP server | [mcp-setup.md](mcp-setup.md) |
+| MCP server (mirrors these commands) | [mcp-setup.md](mcp-setup.md) |

@@ -54,7 +54,7 @@ ticketry show task-2 --plain 2>/dev/null | grep -E 'Feature works end-to-end|@So
 
 ```output
   @Sonnet take this in sprint 4, target done by Friday.
-  - \[ \] Feature works end-to-end
+  - [ ] Feature works end-to-end
 ```
 
 The `@Sonnet` mention is preserved because it is not a standalone include line.

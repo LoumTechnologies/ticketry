@@ -27,6 +27,10 @@ gc --allow-empty -m "init"
 
 log "ticketry init"
 (cd "$DEMO" && ticketry init) >/dev/null 2>&1
+# Drop the scaffolded body templates so demo tickets start with empty bodies —
+# this setup appends each ticket's body by hand, and a default-type template
+# would otherwise prepend "## Context / ## Approach" to every ticket.
+rm -f "$DEMO"/.ticketry/templates/*.md
 g add -A && gc -m "chore: ticketry init"
 
 log "Creating tickets"
