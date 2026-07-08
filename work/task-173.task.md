@@ -1,7 +1,7 @@
 ---
 id: 8c11d262-9592-44a2-83bd-4798c57aecd3
 slug: task-173
-status: todo
+status: done
 title: 'Docs housekeeping: untrack docs/agent-cli.t + docs/.exedocs.lock; add required cross-ref comments to docs/_setup.sh'
 relations:
   contains:
