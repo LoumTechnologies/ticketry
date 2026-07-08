@@ -1,7 +1,7 @@
 ---
 id: e5f6c814-02b2-41db-abe9-389024b7c144
 slug: task-175
-status: todo
+status: done
 title: 'docs/commits.md cram test is flaky: BARE_TICKET_REFS health warning races with demo background autoindex'
 relations:
   contains:
@@ -30,7 +30,7 @@ background git hooks that reindex after every demo commit. The health footer
 (BARE_TICKET_REFS in health/checks/refs.rs) compares markdown files against the
 TicketIndex from .ticketry/index.db; when it runs while a background reindex is
 mid-write, the slug set is transiently wrong and a normal mention counts as a
-bare ref. Related: task-161 (health footer cost/architecture), task-143
+bare ref. Related: [task-161](../work/task-161.task.md) (health footer cost/architecture), [task-143](../work/task-143.task.md)
 (background reindexer lock contention).
 
 **Fix directions:** make the health check read a consistent snapshot (single
