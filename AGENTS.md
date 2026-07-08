@@ -177,7 +177,8 @@ and the pre-commit hook blocks commits that break them.
 | `` ```sh test `` | Verified command — added to the `.t` cram file |
 | `` ```sh test gif="name.gif" `` | Verified command + recorded as a GIF |
 | `` ```sh gif="name.gif" `` | Visual demo only — GIF generated, no cram entry |
-| `` ```output `` | Expected cram output; paired with the preceding `test` block |
+| `` ```<lang> file="path" [run] [gif="name.gif"] `` | Writes the body to `path`; with `run`, runs it and cram-verifies the paired `output`; with `gif`, records an editor typing animation |
+| `` ```output `` | Expected cram output; paired with the preceding `test` or `file` block |
 
 Use `(re)` at the end of an output line to match it as a Python regex (for hashes,
 UUIDs, timestamps, etc.):
@@ -198,6 +199,38 @@ block exedocs places the `output` block after the last `$ command` — correct
 only when every preceding command is silent (no stdout). If two or more commands
 produce output, use a separate `sh test` / `output` pair for each; `exedocs run`
 will warn when this constraint is violated.
+
+### File blocks (multi-language consumer tests)
+
+A `` ```<lang> file="path" run `` block writes its body to `path` in the cram
+sandbox (via a quoted heredoc, so `$` and backticks are not expanded). Use it to
+prove a package works when consumed from another language:
+
+```python file="main.py" run gif="py-edit.gif"
+import mypkg
+print(mypkg.greet("world"))
+```
+
+```output
+hello, world
+```
+
+- **`file="…"` alone is inert.** A fence with only `file="path"` and no marker
+  is treated as a plain filename-labeled snippet (passed through as prose); it is
+  not written, not executed, and does not cause exedocs to claim the document.
+  Pair it with `run`, `run="cmd"`, or `gif="name.gif"` to activate it.
+- `run` executes the file and verifies the paired `output` block. Bare `run`
+  infers the command from the extension (`.py`→`python`, `.js`/`.mjs`→`node`,
+  `.ts`→`node`, `.rb`→`ruby`, `.php`→`php`, `.pl`→`perl`, `.lua`→`lua`,
+  `.sh`→`bash`). For anything else — including compiled languages — give an
+  explicit `run="cargo run"` / `run="go run main.go"`.
+- exedocs is language-agnostic about **how** the package is available: put
+  `pip install`, `npm install`, `cargo add`, or `export VAR=…` in an `sh setup`
+  block (cram) and an `sh gif-setup` block (VHS).
+- `gif="name.gif"` records an editor typing animation: vim opens the file, types
+  the body, `:wq`, then runs it. **VHS cannot type `$`** — a file body
+  containing `$` records a broken GIF (cram still passes); drop `gif=` from such
+  blocks. One `file=` per block.
 
 ### Core workflow
 
@@ -241,5 +274,6 @@ exedocs run docs/mycommand.md -o docs/rendered/mycommand.md
 - `exedocs init` generates a dynamic pre-commit hook that auto-discovers
   annotated files on each commit — run it once after cloning or first setup.
 <!-- END EXEDOCS -->
+
 
 

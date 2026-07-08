@@ -45,6 +45,8 @@ log "Creating tickets"
 g add -A && gc -m "chore: scaffold initial tickets"
 
 # ── feature/auth ──────────────────────────────────────────────────────────────
+# Branch/merge commit history — docs/commits.md and docs/agent-cli.md cram
+# expectations match these exact subjects and slug placements.
 log "Building feature/auth commit history"
 g checkout -q -b feature/auth
 
@@ -93,6 +95,8 @@ echo "# Ticketry Demo" > "$DEMO/NOTICE"
 g add NOTICE && gc -m "chore: add NOTICE file"
 
 # ── feature/profile (unmerged) ────────────────────────────────────────────────
+# Unmerged-branch demo state — docs/commits.md's unmerged_branch expectations
+# depend on this branch staying unmerged with exactly these commits.
 log "Building feature/profile commit history (unmerged)"
 g checkout -q -b feature/profile
 
@@ -116,6 +120,9 @@ g add work/task-3.task.md && gc -m "task-3: add avatar upload and activity feed 
 g checkout -q master
 
 # ── Thread conversation on task-2 ─────────────────────────────────────────────
+# Thread conversation setup — see docs/thread.md (and thread_show in
+# docs/agent-cli.md); their cram expectations match these exact authors,
+# utterances, and commit order.
 log "Building thread conversation on task-2"
 TICKET_FILE="work/task-2.task.md"
 
