@@ -27,6 +27,10 @@ gc --allow-empty -m "init"
 
 log "ticketry init"
 (cd "$DEMO" && ticketry init) >/dev/null 2>&1
+# Disable background autoindexing: the detached reindexers spawned by every
+# demo commit race the `ticketry fix` step below under load (task-175), and
+# this setup does an explicit `ticketry index` at the end anyway.
+(cd "$DEMO" && ticketry autoindex off) >/dev/null
 # Drop the scaffolded body templates so demo tickets start with empty bodies —
 # this setup appends each ticket's body by hand, and a default-type template
 # would otherwise prepend "## Context / ## Approach" to every ticket.
@@ -152,10 +156,13 @@ cat >> "$DEMO/$TICKET_FILE" <<'EOF'
 EOF
 g add "$TICKET_FILE" && thread_commit "Nate" "nate@loumtechnologies.com" "task-2: thread reply"
 
+# Loud on purpose: if fix or index fails, the whole setup must fail (set -e)
+# rather than hand cram a demo with unnormalized refs — a swallowed failure
+# here previously surfaced as flaky BARE_TICKET_REFS warnings (task-175).
 log "Resolving bare ticket references"
-(cd "$DEMO" && ticketry fix) >/dev/null 2>&1 || true
+(cd "$DEMO" && ticketry fix) >/dev/null
 
 log "Indexing"
-(cd "$DEMO" && ticketry index) >/dev/null 2>&1 || true
+(cd "$DEMO" && ticketry index) >/dev/null
 
 echo "$DEMO"
