@@ -7,7 +7,8 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:23:22.829233Z
-updated_at: 2026-07-08T11:23:22.829233Z
+updated_at: 2026-07-08T19:22:40.599026Z
+preferred-model: sonnet
 ---
 
 **Severity: medium. Verdict: CONFIRMED.**

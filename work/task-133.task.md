@@ -9,7 +9,8 @@ relations:
 depends_on:
 - da9c6450-661e-416d-978d-5de928a816cb
 created_at: 2026-07-01T23:50:31.180939266Z
-updated_at: 2026-07-01T23:50:31.180939266Z
+updated_at: 2026-07-08T19:19:25.013458Z
+preferred-model: opus
 ---
 
 ## Problem

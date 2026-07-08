@@ -7,7 +7,8 @@ relations:
   contains:
   - 9d4760da-d89e-40da-b560-b25761afa510
 created_at: 2026-07-01T23:50:31.202288983Z
-updated_at: 2026-07-01T23:50:31.202288983Z
+updated_at: 2026-07-08T19:21:30.298280Z
+preferred-model: sonnet
 ---
 
 ## Problem

@@ -7,8 +7,9 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:39:36.046443Z
-updated_at: 2026-07-08T13:31:33.542176Z
+updated_at: 2026-07-08T19:23:36.864321Z
 upstream: exedocs/task-11
+preferred-model: sonnet
 ---
 
 **Severity: high (writes stray commits to the user's repo). Discovered live 2026-07-08; analysis corrected same day.**
@@ -25,7 +26,7 @@ the outer commit holds index.lock (commit uses HEAD.lock, not index.lock).
 
 **Correction (2026-07-08):** the BARE_TICKET_REFS cram failure originally
 blamed on this env leak turned out to be an independent, *flaky* race — see
-task-175. Controlled probes showed the cram failure reproduces with all GIT_*
+[task-175](../work/task-175.task.md). Controlled probes showed the cram failure reproduces with all GIT_*
 vars stripped and also passes with them present; it is timing-dependent, not
 env-dependent. The stray-init incident remains an env/context leak and has not
 been reproduced since (it requires staged files + the demo commit path landing

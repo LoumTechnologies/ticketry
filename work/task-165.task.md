@@ -7,7 +7,8 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:23:22.890288Z
-updated_at: 2026-07-08T11:23:22.890288Z
+updated_at: 2026-07-08T19:21:07.007992Z
+preferred-model: opus
 ---
 
 **Severity: cleanup/maintainability. Finder: simplification.**
