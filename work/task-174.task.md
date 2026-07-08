@@ -7,7 +7,8 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:39:36.046443Z
-updated_at: 2026-07-08T13:18:21.345584Z
+updated_at: 2026-07-08T13:31:33.542176Z
+upstream: exedocs/task-11
 ---
 
 **Severity: high (writes stray commits to the user's repo). Discovered live 2026-07-08; analysis corrected same day.**
