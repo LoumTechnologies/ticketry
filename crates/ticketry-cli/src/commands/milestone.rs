@@ -27,6 +27,9 @@ pub struct MilestoneNewArgs {
     pub title: String,
     #[arg(short, long)]
     pub status: Option<String>,
+    /// Emit machine-readable JSON describing the created milestone.
+    #[arg(long)]
+    pub json: bool,
 }
 
 #[derive(Args)]
@@ -89,27 +92,36 @@ fn cmd_new(args: MilestoneNewArgs) -> Result<()> {
     let ticket = parser::parse_ticket_file(&file_path, &branch)?;
     db.upsert_ticket(&ticket)?;
 
-    let id = &ticket.id;
-    println!(
-        "Created milestone {} ({}) — {}",
-        slug,
-        id,
-        file_path.display()
-    );
+    if args.json {
+        let obj = serde_json::json!({
+            "id": &ticket.id,
+            "slug": &slug,
+            "path": ticketry_core::relative(&repo_root, &file_path),
+            "full_path": ticketry_core::absolute(&file_path),
+        });
+        println!("{}", serde_json::to_string(&obj)?);
+    } else {
+        println!(
+            "Created milestone {} ({}) — {}",
+            slug,
+            &ticket.id,
+            file_path.display()
+        );
 
-    // Warn if body is below min_body threshold.
-    // Note: only top-level `new.rs` exports check_min_body; we inline the same logic here
-    // since milestone creation uses the same config.
-    if let Some(min) = config.ticket.min_body {
-        let trimmed = ticket.description.trim();
-        if trimmed.len() < min {
-            eprintln!(
-                "Warning: milestone '{}' body is {} chars (minimum is {}). \
-                 Consider adding a description.",
-                slug,
-                trimmed.len(),
-                min
-            );
+        // Warn if body is below min_body threshold.
+        // Note: only top-level `new.rs` exports check_min_body; we inline the same logic here
+        // since milestone creation uses the same config.
+        if let Some(min) = config.ticket.min_body {
+            let trimmed = ticket.description.trim();
+            if trimmed.len() < min {
+                eprintln!(
+                    "Warning: milestone '{}' body is {} chars (minimum is {}). \
+                     Consider adding a description.",
+                    slug,
+                    trimmed.len(),
+                    min
+                );
+            }
         }
     }
 

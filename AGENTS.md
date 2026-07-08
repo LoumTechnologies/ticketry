@@ -39,10 +39,12 @@ ticketry new "t" --body-file -              # create WITH body from stdin (one s
 ticketry edit <id> --body-file -            # replace body from stdin, atomic reindex
 ticketry new "t" --type decision|doc        # built-in record types (ADR / doc templates)
 ticketry new|edit|list|show --json          # machine-readable JSON (do not scrape prose)
+ticketry milestone new "title" --json       # same JSON shape: {id, slug, path, full_path}
 ticketry plan apply <plan.yaml>             # batch: milestone + tickets + deps, atomic
 ticketry field <id> <key>                   # get a custom frontmatter field
 ticketry field <id> <key> <value>           # set it (e.g. preferred-model opus)
 ticketry field <id> <key> --unset           # remove it
+ticketry --quiet <command>                  # suppress health warnings, not errors (or TICKETRY_QUIET=1)
 ```
 
 Append `--help` to any command for full flag reference.
@@ -61,10 +63,17 @@ Prefer these over the read → edit → reindex loop:
   flags on `edit <id>` replace an existing body and reindex atomically. An explicit body
   always wins over the type template (`.ticketry/templates/<type>.md`, which otherwise
   fills the body for the implicit `task` type).
-- **`--json`**: `new`, `edit`, `list`, and `show` accept `--json`, emitting pure JSON on
-  stdout (prose and health warnings go to stderr). `new --json` and `edit --json` →
-  `{id, slug, path, full_path}`. Parse this instead of scraping slugs out of
-  human-readable lines.
+- **`--json`**: `new`, `edit`, `list`, `show`, and `milestone new` accept `--json`, emitting
+  pure JSON on stdout (prose and health warnings go to stderr). `new --json`,
+  `edit --json`, and `milestone new --json` → `{id, slug, path, full_path}`. Parse this
+  instead of scraping slugs out of human-readable lines.
+- **`edit` refuses to hang**: `edit <id>` with none of `--title`/`--body`/`--body-file`/
+  `--depends-on*` opens `$EDITOR` interactively — the wrong thing for a non-interactive
+  caller. When stdin isn't a TTY, it fails immediately with a message naming the flags
+  to use instead of blocking forever waiting for input nobody can supply.
+- **`--quiet` / `TICKETRY_QUIET=1`**: suppresses the health-check warning footer that
+  otherwise prints after most commands, without touching real errors — unlike
+  `2>/dev/null`, which hides both indiscriminately and can mask a genuine failure.
 - **Built-in record types**: `--type decision` (ADR shape: Context / Options / Decision /
   Consequences) and `--type doc` work with no `[[ticket_types]]` config. A
   `.ticketry/templates/<type>.md` overrides the built-in template.

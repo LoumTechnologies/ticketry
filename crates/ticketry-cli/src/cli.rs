@@ -7,6 +7,16 @@ pub struct Cli {
     #[arg(short, long, global = true)]
     pub verbose: bool,
 
+    /// Suppress health-check warnings printed after each command
+    /// (errors are always shown). Can also be set via TICKETRY_QUIET=1.
+    #[arg(
+        long,
+        global = true,
+        env = "TICKETRY_QUIET",
+        value_parser = clap::builder::BoolishValueParser::new()
+    )]
+    pub quiet: bool,
+
     #[command(subcommand)]
     pub command: Command,
 }

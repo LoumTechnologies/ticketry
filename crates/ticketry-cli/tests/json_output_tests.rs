@@ -217,3 +217,42 @@ fn edit_json_emits_four_key_object() {
     }
     assert_eq!(v["slug"].as_str(), Some(slug.as_str()));
 }
+
+/// Regression test: `milestone new` used to reject `--json` even though
+/// `new`/`list`/`show`/`edit` all accept it, forcing callers to scrape the
+/// slug out of a prose line. It should emit the same four-key shape.
+#[test]
+fn milestone_new_json_emits_four_key_object() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+
+    let out = ticketry(&dir, &["milestone", "new", "a milestone", "--json"]);
+    assert!(
+        out.status.success(),
+        "milestone new --json should succeed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+
+    let v: Value = serde_json::from_str(stdout.trim()).unwrap_or_else(|e| {
+        panic!("milestone new --json stdout is not valid JSON ({e}): {stdout:?}")
+    });
+
+    for key in ["id", "slug", "path", "full_path"] {
+        let field = v
+            .get(key)
+            .unwrap_or_else(|| panic!("missing key '{key}' in {v}"));
+        let s = field
+            .as_str()
+            .unwrap_or_else(|| panic!("key '{key}' is not a string: {field}"));
+        assert!(!s.is_empty(), "key '{key}' is empty");
+    }
+
+    // Belt-and-suspenders: exactly one non-empty line on stdout (no prose mixed in).
+    let non_empty: Vec<&str> = stdout.lines().filter(|l| !l.trim().is_empty()).collect();
+    assert_eq!(
+        non_empty.len(),
+        1,
+        "expected exactly one JSON line on stdout, got: {non_empty:?}"
+    );
+}

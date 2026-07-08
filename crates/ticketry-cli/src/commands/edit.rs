@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use colored::Colorize;
 use std::collections::HashSet;
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use ticketry_core::parser;
 
@@ -153,6 +154,18 @@ pub fn run(args: EditArgs) -> Result<()> {
         }
         print_edit_result(&parsed, &repo_root, args.json, &display_id)?;
         return Ok(());
+    }
+
+    // No mutation flags were given, so we'd fall through to opening $EDITOR
+    // interactively. With no TTY attached (piped/scripted/agent invocation)
+    // that editor process blocks forever waiting for input nobody can
+    // provide. Fail fast instead of hanging.
+    if !std::io::stdin().is_terminal() {
+        anyhow::bail!(
+            "Refusing to open an interactive editor: stdin is not a terminal.\n\
+             Pass --title, --body, --body-file, --depends-on, --depends-on-remove, \
+             or --depends-on-clear to edit non-interactively."
+        );
     }
 
     loop {

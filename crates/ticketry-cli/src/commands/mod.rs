@@ -31,7 +31,19 @@ pub mod workflow_guard;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use ticketry_core::{Config, Database, Ticket};
+
+/// Set from `--quiet` / `TICKETRY_QUIET` in `main()`. Suppresses the
+/// health-check warning footer printed by [`open_db`]. Real errors (anything
+/// returned as `Err` from a command) are unaffected — they propagate through
+/// `main`'s `Result` regardless of this flag, so silencing warnings never
+/// hides a genuine failure.
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+pub fn set_quiet(quiet: bool) {
+    QUIET.store(quiet, Ordering::Relaxed);
+}
 
 /// Serialize a ticket to a JSON object for `--json` output, normalizing the
 /// `path`/`full_path` fields to match the MCP shape: `path` is repo-relative,
@@ -111,7 +123,7 @@ fn open_db_inner(
         let _ = ticketry_core::reindex_branch(&db, &repo_root, &branch);
     }
 
-    if !report_health {
+    if !report_health || QUIET.load(Ordering::Relaxed) {
         return Ok((repo_root, config, db, branch));
     }
 

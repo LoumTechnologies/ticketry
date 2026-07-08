@@ -461,3 +461,37 @@ fn edit_body_and_body_file_are_mutually_exclusive() {
         "body should be untouched after conflict; file was:\n{content}"
     );
 }
+
+/// Regression test: `edit <id>` with no mutation flags and no TTY on stdin
+/// used to try to launch `$EDITOR`, which blocks forever when nothing can
+/// supply input. It must now fail fast with a helpful error instead.
+#[test]
+fn edit_with_no_flags_and_no_tty_errors_immediately_instead_of_hanging() {
+    let dir = TempDir::new().unwrap();
+    init_repo(&dir);
+    create_ticket(&dir);
+
+    let bin = env!("CARGO_BIN_EXE_ticketry");
+    let out = Command::new(bin)
+        .args(["edit", "task-1"])
+        .current_dir(dir.path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+
+    assert!(
+        !out.status.success(),
+        "edit with no flags and no TTY should fail, not hang or succeed"
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--title") && stderr.contains("--body"),
+        "expected the error to suggest non-interactive flags, got:\n{stderr}"
+    );
+
+    // The ticket must be untouched.
+    let content = fs::read_to_string(dir.path().join("work/task-1.task.md")).unwrap();
+    assert!(content.contains("original body"));
+}

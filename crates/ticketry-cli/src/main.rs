@@ -9,6 +9,7 @@ use cli::{Cli, Command};
 fn main() -> Result<()> {
     let cli = Cli::parse();
     ticketry_core::log::init(cli.verbose);
+    commands::set_quiet(cli.quiet);
 
     match cli.command {
         Command::Init => commands::init::run(),
