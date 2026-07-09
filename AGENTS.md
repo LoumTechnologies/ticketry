@@ -288,7 +288,27 @@ path_prepend = ["target/debug"]
   it auto-discovers annotated files, regenerates artifacts, runs the checks,
   and stages regenerated GIFs only after every check passes. Run init once
   after cloning or first setup.
+
+### Demo determinism (hard-won lessons)
+
+- **Keep demo repos self-contained.** A setup script that runs `git init` /
+  `git commit` must create the demo in its own fresh directory (`mktemp -d` for
+  cram, a fixed path like `~/demo` for VHS) and run every git command with
+  `-C "$DEMO"` — never against the current directory.
+- **Disable background daemons your CLI spawns during demos.** A detached
+  worker (auto-indexer, watcher, cache warmer) started by a demo command races
+  later commands and produces flaky, load-dependent output. Turn it off in the
+  setup script, or wait for it to settle before asserting output.
+- **Silence or regex-match nondeterministic output.** Health footers, "last
+  fetch N hours ago" warnings, timestamps, and hashes differ between runs —
+  suppress them in demo config or match the line with `(re)`.
+- **Time your setup script.** If it takes more than ~2s, the VHS tape's hidden
+  setup `Sleep` needs headroom; keep setup fast or the first visible frame
+  races the prompt.
+- **Verify a GIF's final frame** with `ffmpeg -i file.gif -update 1 last.png` —
+  image previews typically show only the first frame.
 <!-- END EXEDOCS -->
+
 
 
 
