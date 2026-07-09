@@ -7,3 +7,4 @@
 /.ticketry/index.db-journal
 __pycache__/
 *.pyc
+**/*.t.err

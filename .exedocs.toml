@@ -1,0 +1,7 @@
+# exedocs project config — see AGENTS.md (Executable Documentation section).
+# Build the workspace CLI before doc tests and put it first on PATH, so the
+# docs verify the code being committed rather than the installed binary
+# (previously only `just docs` did this; the pre-commit hook tested
+# ~/.cargo/bin/ticketry).
+prepare = "cargo build --bin ticketry -q"
+path_prepend = ["target/debug"]

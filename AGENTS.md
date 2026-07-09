@@ -253,6 +253,19 @@ exedocs run --force docs/mycommand.md
 
 # 7. Produce a clean rendered Markdown (input first, then -o output path)
 exedocs run docs/mycommand.md -o docs/rendered/mycommand.md
+
+# 8. Run the full pre-commit flow by hand (what the generated hook calls)
+exedocs hook
+```
+
+### Project config (.exedocs.toml, repo root — optional)
+
+```toml
+# Run once before any run/check/hook work, so doc tests exercise the code
+# being committed rather than a stale installed binary.
+prepare = "cargo build --bin mycli -q"
+# Prepended to PATH for every cram and VHS subprocess.
+path_prepend = ["target/debug"]
 ```
 
 ### Tips
@@ -271,9 +284,12 @@ exedocs run docs/mycommand.md -o docs/rendered/mycommand.md
 - Document any non-obvious CLI flag placement in your command reference. For
   example, if a flag must appear before a subcommand or cannot trail a positional
   argument, call it out explicitly — agents won't notice until they hit an error.
-- `exedocs init` generates a dynamic pre-commit hook that auto-discovers
-  annotated files on each commit — run it once after cloning or first setup.
+- `exedocs init` generates a pre-commit hook that delegates to `exedocs hook`:
+  it auto-discovers annotated files, regenerates artifacts, runs the checks,
+  and stages regenerated GIFs only after every check passes. Run init once
+  after cloning or first setup.
 <!-- END EXEDOCS -->
+
 
 
 
