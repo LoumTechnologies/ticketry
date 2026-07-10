@@ -7,9 +7,10 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:23:22.829233Z
-updated_at: 2026-07-08T19:22:40.599026Z
+updated_at: 2026-07-10T01:40:49.237026Z
 preferred-model: sonnet
 ---
+
 
 **Severity: medium. Verdict: CONFIRMED.**
 
@@ -24,3 +25,10 @@ passes a nonempty body production never supplies, so the dead path looks tested.
 or delete the field and the dead branch.
 
 **Where:** `crates/ticketry-core/src/git.rs:508-510,551,613`, `crates/ticketry-cli/src/commands/commits.rs:296,505-541,626`.
+
+**Addendum (2026-07-09 review):** related inconsistency — `find_commits_with_gaps`
+matches terms against `c.subject` only, while `find_commits_by_terms` greps the
+full commit message via `git log --grep`. The two paths disagree about which
+commits "mention" a ticket; populating `%b` (above) and matching against the
+full message in `find_commits_with_gaps` fixes both in one pass
+(`crates/ticketry-core/src/git.rs:412-420`).
