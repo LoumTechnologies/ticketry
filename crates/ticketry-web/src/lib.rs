@@ -285,10 +285,19 @@ async fn sync_handler(
 
 pub const PORT: u16 = 7890;
 
+/// Get the port from TICKETRY_UI_PORT environment variable, or use default PORT.
+fn get_port() -> u16 {
+    std::env::var("TICKETRY_UI_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(PORT)
+}
+
 pub fn run() -> Result<()> {
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async {
-        let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
+        let port = get_port();
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
         println!("Ticketry web UI → http://{addr}");
         println!("Press Ctrl+C to stop");
         let _ = open::that(format!("http://{addr}"));
@@ -298,14 +307,21 @@ pub fn run() -> Result<()> {
 
 /// Start the web server in a background thread. Returns immediately.
 /// The server runs until the process exits.
+/// If port binding fails, the error is logged to stderr.
 pub fn start_background() {
     std::thread::spawn(|| {
         let rt = match tokio::runtime::Runtime::new() {
             Ok(rt) => rt,
-            Err(_) => return,
+            Err(e) => {
+                eprintln!("Failed to create tokio runtime for web UI: {e}");
+                return;
+            }
         };
-        let addr = SocketAddr::from(([127, 0, 0, 1], PORT));
-        let _ = rt.block_on(serve(addr));
+        let port = get_port();
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        if let Err(e) = rt.block_on(serve(addr)) {
+            eprintln!("Web UI server error (port {port}): {e}");
+        }
     });
 }
 
@@ -354,4 +370,40 @@ async fn serve(addr: SocketAddr) -> Result<()> {
 #[doc(hidden)]
 pub fn test_router(repo_root: PathBuf, branch: &str, db: Database, config: Config) -> Router {
     build_router(make_state(repo_root, branch.to_string(), db, config))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    // Mutex to serialize env var tests and prevent race conditions.
+    static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+    #[test]
+    fn test_get_port_from_env_valid() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        std::env::set_var("TICKETRY_UI_PORT", "9999");
+        let result = get_port();
+        std::env::remove_var("TICKETRY_UI_PORT");
+        assert_eq!(result, 9999);
+    }
+
+    #[test]
+    fn test_get_port_from_env_invalid() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        std::env::set_var("TICKETRY_UI_PORT", "not_a_number");
+        let result = get_port();
+        std::env::remove_var("TICKETRY_UI_PORT");
+        assert_eq!(result, PORT);
+    }
+
+    #[test]
+    fn test_get_port_from_env_empty() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        std::env::set_var("TICKETRY_UI_PORT", "");
+        let result = get_port();
+        std::env::remove_var("TICKETRY_UI_PORT");
+        assert_eq!(result, PORT);
+    }
 }
