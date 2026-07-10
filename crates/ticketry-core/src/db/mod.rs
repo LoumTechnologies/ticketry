@@ -57,7 +57,37 @@ impl Database {
         Ok(db)
     }
 
+    /// Insert or replace `ticket` and all of its related rows (labels,
+    /// milestones, relations, dependencies, acceptance criteria, notes,
+    /// references) across their respective tables.
+    ///
+    /// The whole operation runs inside its own SQLite SAVEPOINT so that
+    /// direct callers (status/edit/field writes, MCP `set_status`,
+    /// automations, web handlers) get atomicity too: without it, an
+    /// interruption or mid-sequence error (e.g. lock contention) between the
+    /// ~8 statements could leave partial state, such as the ticket row
+    /// replaced but old labels/deps deleted and never reinserted. Savepoints
+    /// nest, so this is also safe when called from within `reindex_branch`'s
+    /// own `SAVEPOINT reindex` — use a distinct name here to avoid colliding
+    /// with it.
     pub fn upsert_ticket(&self, ticket: &Ticket) -> Result<()> {
+        self.conn.execute_batch("SAVEPOINT upsert_ticket")?;
+        let result = self.do_upsert_ticket(ticket);
+        match &result {
+            Ok(()) => {
+                self.conn.execute_batch("RELEASE SAVEPOINT upsert_ticket")?;
+            }
+            Err(_) => {
+                let _ = self
+                    .conn
+                    .execute_batch("ROLLBACK TO SAVEPOINT upsert_ticket");
+                let _ = self.conn.execute_batch("RELEASE SAVEPOINT upsert_ticket");
+            }
+        }
+        result
+    }
+
+    fn do_upsert_ticket(&self, ticket: &Ticket) -> Result<()> {
         let extra_json = if ticket.extra.is_empty() {
             None
         } else {
@@ -626,5 +656,95 @@ default = "todo"
             })
             .unwrap();
         assert_eq!(all_main.len(), 2);
+    }
+
+    #[test]
+    fn upsert_ticket_commits_all_related_rows_on_success() {
+        // A successful upsert must commit the ticket row and every related
+        // table (labels, ac, notes, refs, deps) together — proving the new
+        // SAVEPOINT wrapper still releases (rather than accidentally rolling
+        // back or leaving an open transaction) on the happy path.
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut t = mk_ticket("task-atomic", branch);
+        t.labels = vec!["a".to_string(), "b".to_string()];
+        t.depends_on = vec!["task-dep".to_string()];
+        t.acceptance_criteria = vec![crate::ticket::AcItem {
+            text: "criterion".to_string(),
+            done: false,
+        }];
+        t.notes = vec!["note-1".to_string()];
+        t.references = vec!["ref-1".to_string()];
+        db.upsert_ticket(&t).unwrap();
+
+        let fetched = db.get_ticket("task-atomic", branch).unwrap();
+        assert_eq!(fetched.labels, vec!["a".to_string(), "b".to_string()]);
+        assert_eq!(fetched.depends_on, vec!["task-dep".to_string()]);
+        assert_eq!(fetched.acceptance_criteria.len(), 1);
+        assert_eq!(fetched.notes, vec!["note-1".to_string()]);
+        assert_eq!(fetched.references, vec!["ref-1".to_string()]);
+
+        // The connection must not be left inside an open (unreleased)
+        // savepoint/transaction after a successful upsert.
+        assert!(db.conn.is_autocommit());
+    }
+
+    #[test]
+    fn upsert_ticket_rolls_back_all_tables_on_mid_sequence_failure() {
+        // Simulate the "database is locked" / interrupted-write scenario the
+        // ticket describes: force a failure partway through upsert_ticket's
+        // statement sequence (after tickets/labels/milestones/relations/deps
+        // have already run, while inserting ticket_ac) via a trigger, and
+        // verify the SAVEPOINT rolls back *everything* — including the
+        // ticket row and labels that were written earlier in the same call —
+        // rather than leaving partial state.
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut original = mk_ticket("task-atomic", branch);
+        original.title = "old title".to_string();
+        original.labels = vec!["keep".to_string()];
+        db.upsert_ticket(&original).unwrap();
+
+        // Inject a failure on the ticket_ac insert, which happens after the
+        // ticket row, labels, milestones, relations, and deps have already
+        // been written within the same upsert_ticket call.
+        db.conn
+            .execute_batch(
+                "CREATE TRIGGER fail_ac_insert BEFORE INSERT ON ticket_ac
+                 BEGIN
+                     SELECT RAISE(ABORT, 'injected failure for test');
+                 END;",
+            )
+            .unwrap();
+
+        let mut modified = mk_ticket("task-atomic", branch);
+        modified.title = "new title".to_string();
+        modified.labels = vec!["changed".to_string()];
+        modified.acceptance_criteria = vec![crate::ticket::AcItem {
+            text: "criterion".to_string(),
+            done: false,
+        }];
+        let result = db.upsert_ticket(&modified);
+        assert!(result.is_err());
+
+        // Drop the trigger so subsequent reads/writes in this test proceed
+        // normally.
+        db.conn
+            .execute_batch("DROP TRIGGER fail_ac_insert")
+            .unwrap();
+
+        // The entire failed upsert must have rolled back: the ticket row and
+        // labels must still reflect the original state, not a partial mix.
+        let fetched = db.get_ticket("task-atomic", branch).unwrap();
+        assert_eq!(fetched.title, "old title");
+        assert_eq!(fetched.labels, vec!["keep".to_string()]);
+
+        // The connection must not be left inside an open (unreleased)
+        // savepoint/transaction after a rolled-back upsert.
+        assert!(db.conn.is_autocommit());
     }
 }
