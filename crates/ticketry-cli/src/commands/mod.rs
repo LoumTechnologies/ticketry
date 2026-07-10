@@ -119,11 +119,17 @@ fn open_db_inner(
     let db_path = main_root.join(".ticketry").join("index.db");
     let db = Database::open(&db_path)?;
     let branch = ticketry_core::git::current_branch(&repo_root)?;
-    if reindex {
-        let _ = ticketry_core::reindex_branch(&db, &repo_root, &branch);
-    }
+    let reindex_err = if reindex {
+        ticketry_core::reindex_branch(&db, &repo_root, &branch).err()
+    } else {
+        None
+    };
 
     if !report_health || QUIET.load(Ordering::Relaxed) {
+        // Still warn about reindex failure even if health checks are suppressed.
+        if let Some(e) = &reindex_err {
+            warn_reindex_failed(e);
+        }
         return Ok((repo_root, config, db, branch));
     }
 
@@ -167,5 +173,42 @@ fn open_db_inner(
         eprintln!();
     }
 
+    // Warn about reindex failure.
+    if let Some(e) = &reindex_err {
+        warn_reindex_failed(e);
+    }
+
     Ok((repo_root, config, db, branch))
+}
+
+/// Print a warning to stderr when reindex fails, matching the MCP message format.
+/// This ensures users are aware the DB may be stale.
+fn warn_reindex_failed(err: &ticketry_core::Error) {
+    eprintln!(
+        "ticketry: REINDEX FAILED ({err}). The DB index may be stale. \
+A write lock is likely held by another ticketry process (e.g. `ticketry ui`). \
+Close it, then run `ticketry index` to rebuild the index."
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_warn_reindex_failed_formats_message() {
+        let err = ticketry_core::Error::Io(std::io::Error::new(
+            std::io::ErrorKind::Other,
+            "database is locked",
+        ));
+        // Just verify that warn_reindex_failed runs without panicking
+        // and emits to stderr (which is captured by the test harness).
+        warn_reindex_failed(&err);
+    }
+
+    #[test]
+    fn test_warn_reindex_failed_with_parse_error() {
+        let err = ticketry_core::Error::Parse("malformed ticket data".to_string());
+        warn_reindex_failed(&err);
+    }
 }
