@@ -448,18 +448,30 @@ fn branch_refs<'a>(refs: &'a str, main_branch: &str) -> Vec<&'a str> {
 /// Highlight known ticket slugs within a subject line using ANSI colour.
 /// Preserves original case; matches case-insensitively.
 fn highlight_slugs(subject: &str, slug_uuid_pairs: &[(String, String)]) -> String {
-    let subject_lower = subject.to_lowercase();
+    // Slugs are ASCII, so scan the ORIGINAL subject bytes with
+    // `eq_ignore_ascii_case` windows. Re-lowercasing the whole subject (via
+    // `to_lowercase()`) can change its byte length for some characters (e.g.
+    // `İ` U+0130), shifting match offsets and mis-highlighting or panicking on
+    // a char boundary when slicing the original string.
+    let bytes = subject.as_bytes();
 
     // Collect all (start, end) spans where a slug matches
     let mut spans: Vec<(usize, usize)> = Vec::new();
     for (slug, _) in slug_uuid_pairs {
-        let slug_lower = slug.to_lowercase();
-        let mut pos = 0;
-        while let Some(idx) = subject_lower[pos..].find(&slug_lower) {
-            let start = pos + idx;
-            let end = start + slug.len();
-            spans.push((start, end));
-            pos = end;
+        let slug_bytes = slug.as_bytes();
+        let slen = slug_bytes.len();
+        if slen == 0 || slen > bytes.len() {
+            continue;
+        }
+        let mut start = 0;
+        while start + slen <= bytes.len() {
+            if bytes[start..start + slen].eq_ignore_ascii_case(slug_bytes) {
+                let end = start + slen;
+                spans.push((start, end));
+                start = end;
+            } else {
+                start += 1;
+            }
         }
     }
 
@@ -608,6 +620,19 @@ mod tests {
         // Non-slug text is preserved verbatim.
         assert!(out.contains("fix "));
         assert!(out.contains(" and "));
+    }
+
+    #[test]
+    fn highlight_slugs_non_ascii_before_slug_does_not_panic() {
+        // `İ` (U+0130) grows in byte length under `to_lowercase()`, which used
+        // to shift match offsets and could panic on a char boundary. Scanning
+        // the original bytes keeps offsets valid.
+        let pairs = vec![("task-42".to_string(), "uuid-42".to_string())];
+        let subject = "İstanbul task-42 fix";
+        let out = highlight_slugs(subject, &pairs);
+        assert!(out.contains("task-42"));
+        // The non-ASCII prefix is preserved verbatim.
+        assert!(out.contains("İstanbul"));
     }
 
     #[test]
