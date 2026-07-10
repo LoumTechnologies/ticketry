@@ -248,6 +248,54 @@ require = { field = "assignee", present = true }
     );
 }
 
+/// task-187: the pre-commit hook's assignee check must not word-split a
+/// staged path that contains a space. Before the fix, `for file in
+/// $(git diff --cached --name-only ... )` split a path like
+/// "work/my ticket.task.md" into two bogus tokens, `[ -f "$file" ]` failed
+/// for both, and the in-progress/no-assignee check was silently skipped —
+/// letting the commit through. After the fix the hook still catches it.
+#[test]
+fn pre_commit_hook_catches_violation_on_path_with_space() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo, "");
+
+    let work = repo.join("work");
+    fs::create_dir_all(&work).unwrap();
+    let rel_path = "work/my ticket.task.md";
+    let content = "---\nid: aaaaaaaa-0000-0000-0000-000000000002\n\
+         slug: task-2\nstatus: in-progress\ntitle: Test ticket\n\
+         created_at: '2026-06-12T00:00:00Z'\nupdated_at: '2026-06-12T00:00:00Z'\n---\n\n";
+    fs::write(repo.join(rel_path), content).unwrap();
+    git(&repo, &["add", rel_path]);
+
+    let init = ticketry(&repo, &["init"]);
+    assert!(
+        init.status.success(),
+        "init failed: {}",
+        String::from_utf8_lossy(&init.stderr)
+    );
+
+    // Re-stage after `init` (it may have touched other tracked files).
+    git(&repo, &["add", rel_path]);
+
+    let commit = git_with_ticketry_path(&repo, &["commit", "-m", "task-2: mark in-progress"]);
+    let stderr = String::from_utf8_lossy(&commit.stderr);
+
+    assert!(
+        !commit.status.success(),
+        "pre-commit hook should block an in-progress ticket with no assignee, even when its \
+         path contains a space; stderr={stderr}"
+    );
+    assert!(
+        stderr.contains("is in-progress but has no assignee"),
+        "expected assignee-check error in hook output, stderr={stderr}"
+    );
+    assert!(
+        stderr.contains(rel_path),
+        "expected the full space-containing path in the error, stderr={stderr}"
+    );
+}
+
 #[test]
 fn staged_fix_is_noop_without_workflow_rules() {
     let (_dir, repo) = temp_repo();
