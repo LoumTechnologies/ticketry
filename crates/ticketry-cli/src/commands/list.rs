@@ -716,27 +716,38 @@ pub fn id_cell(t: &ticketry_core::Ticket) -> String {
 
 /// Deduplicate tickets by ID: keep the current-branch copy, collapse other-branch
 /// copies into a single entry marked with the first non-current branch found.
+///
+/// Implemented as a keyed map (id -> best copy, preferring the current branch)
+/// built in one pass, rather than removing items in-place — in-place removal
+/// shifts every index stored for ids seen earlier in the vec, and only the
+/// entry for the id being processed gets its cached index patched, so stale
+/// indices can point at the wrong ticket after a removal (dropping the
+/// current-branch copy and keeping a stale foreign copy).
 pub fn dedup_by_branch(tickets: &mut Vec<ticketry_core::Ticket>, current_branch: &str) {
-    let mut seen: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    let mut i = 0;
-    while i < tickets.len() {
-        let id = tickets[i].id.clone();
-        if let Some(&prev_idx) = seen.get(&id) {
-            let prev_is_current = tickets[prev_idx].branch == current_branch;
-            let cur_is_current = tickets[i].branch == current_branch;
-            if cur_is_current && !prev_is_current {
-                tickets.remove(prev_idx);
-                seen.insert(id.clone(), i - 1);
-                i -= 1;
-            } else {
-                tickets.remove(i);
-                continue;
+    let mut best: std::collections::HashMap<String, ticketry_core::Ticket> =
+        std::collections::HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+
+    for t in tickets.drain(..) {
+        match best.entry(t.id.clone()) {
+            std::collections::hash_map::Entry::Vacant(e) => {
+                order.push(e.key().clone());
+                e.insert(t);
             }
-        } else {
-            seen.insert(id, i);
+            std::collections::hash_map::Entry::Occupied(mut e) => {
+                let existing_is_current = e.get().branch == current_branch;
+                let incoming_is_current = t.branch == current_branch;
+                if incoming_is_current && !existing_is_current {
+                    e.insert(t);
+                }
+                // Otherwise keep the existing entry: it's already the
+                // current-branch copy, or neither copy is current so the
+                // first one seen wins.
+            }
         }
-        i += 1;
     }
+
+    tickets.extend(order.into_iter().map(|id| best.remove(&id).unwrap()));
 }
 
 pub fn status_colored(status: &str) -> colored::ColoredString {
@@ -938,5 +949,36 @@ mod tests {
         assert_eq!(tickets.len(), 1);
         assert_eq!(tickets[0].branch, "main");
         assert_eq!(tickets[0].status, "done");
+    }
+
+    /// Regression test for task-176: interleaved foreign/current-branch
+    /// duplicates must not lose the current-branch copy. With the buggy
+    /// in-place-removal implementation, input `[A@feature, B@feature,
+    /// A@main, B@main]` on branch `main` returned `[B@feature, A@main]` —
+    /// B's current-branch copy was dropped and the stale foreign copy of B
+    /// was kept, because removing A@feature shifted every index cached in
+    /// `seen` after it (including B's) without updating them.
+    #[test]
+    fn dedup_by_branch_keeps_both_current_branch_copies_when_interleaved() {
+        let mut tickets = vec![
+            mk_ticket("uuid-a", "task-a", "feature", "todo"),
+            mk_ticket("uuid-b", "task-b", "feature", "todo"),
+            mk_ticket("uuid-a", "task-a", "main", "done"),
+            mk_ticket("uuid-b", "task-b", "main", "done"),
+        ];
+        dedup_by_branch(&mut tickets, "main");
+
+        assert_eq!(tickets.len(), 2);
+        for t in &tickets {
+            assert_eq!(
+                t.branch, "main",
+                "ticket {} kept a foreign-branch copy",
+                t.slug
+            );
+            assert_eq!(t.status, "done");
+        }
+        // Preserve first-occurrence ordering (by id).
+        assert_eq!(tickets[0].id, "uuid-a");
+        assert_eq!(tickets[1].id, "uuid-b");
     }
 }
