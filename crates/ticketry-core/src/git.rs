@@ -31,15 +31,30 @@ pub fn find_repo_root(start: &Path) -> Result<PathBuf> {
         .ok_or_else(|| Error::Git(git2::Error::from_str("Repository has no working directory")))
 }
 
+/// Resolve the real git directory for `repo_root`, i.e. the directory that
+/// holds `HEAD`, `FETCH_HEAD`, refs, etc.
+///
+/// In a normal checkout this is `repo_root/.git`, but in a linked worktree
+/// `.git` is a *file* containing `gitdir: /path/to/main/.git/worktrees/name`,
+/// so callers must not hardcode `repo_root.join(".git")`.
+pub fn git_dir(repo_root: &Path) -> Result<PathBuf> {
+    let repo = Repository::open(repo_root)?;
+    Ok(repo.path().to_path_buf())
+}
+
 pub fn current_branch(repo_root: &Path) -> Result<String> {
     let repo = Repository::open(repo_root)?;
     let result = repo.head();
     match result {
         Ok(head) => Ok(head.shorthand().unwrap_or("HEAD").to_string()),
         Err(e) if e.code() == git2::ErrorCode::UnbornBranch => {
-            // New repo with no commits: read the symbolic HEAD target
-            let content =
-                std::fs::read_to_string(repo_root.join(".git").join("HEAD")).unwrap_or_default();
+            // New repo with no commits: read the symbolic HEAD target.
+            // Resolve the real gitdir (not repo_root/.git) so this also
+            // works from a linked worktree, where .git is a file.
+            let content = git_dir(repo_root)
+                .ok()
+                .and_then(|dir| std::fs::read_to_string(dir.join("HEAD")).ok())
+                .unwrap_or_default();
             let branch = content
                 .trim()
                 .strip_prefix("ref: refs/heads/")
@@ -704,6 +719,63 @@ mod tests {
             .current_dir(dir)
             .output()
             .expect("git commit");
+    }
+
+    #[test]
+    fn git_dir_resolves_dot_git_directory_for_normal_repo() {
+        let dir = TempDir::new().unwrap();
+        init_repo(dir.path());
+        std::fs::write(dir.path().join("a.txt"), "1\n").unwrap();
+        commit(dir.path(), "initial");
+
+        // git2::Repository::path() returns a canonicalized path with a
+        // trailing separator (and on macOS, /tmp is a symlink to
+        // /private/tmp) — canonicalize both sides before comparing.
+        let resolved = git_dir(dir.path()).unwrap().canonicalize().unwrap();
+        let expected = dir.path().join(".git").canonicalize().unwrap();
+        assert_eq!(resolved, expected);
+    }
+
+    #[test]
+    fn current_branch_unborn_fallback_resolves_from_linked_worktree() {
+        // Reproduces the task-185 bug: in a linked worktree `.git` is a file
+        // (not a directory) pointing at the real gitdir, so reading
+        // `repo_root/.git/HEAD` directly fails silently and the unborn-branch
+        // fallback wrongly reports "main" regardless of the worktree's actual
+        // branch.
+        let main_dir = TempDir::new().unwrap();
+        init_repo(main_dir.path());
+        std::fs::write(main_dir.path().join("a.txt"), "1\n").unwrap();
+        commit(main_dir.path(), "initial");
+
+        let worktree_dir = TempDir::new().unwrap();
+        let worktree_path = worktree_dir.path().join("wt");
+        let output = Command::new("git")
+            .args([
+                "worktree",
+                "add",
+                "--orphan",
+                "-b",
+                "feature",
+                worktree_path.to_str().unwrap(),
+            ])
+            .current_dir(main_dir.path())
+            .output()
+            .expect("git worktree add --orphan");
+        assert!(
+            output.status.success(),
+            "git worktree add --orphan failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        // Sanity check: .git under the linked worktree is a file, not a dir.
+        assert!(worktree_path.join(".git").is_file());
+
+        // The worktree has no commits yet, so this exercises the
+        // UnbornBranch fallback path — it must resolve the *worktree's*
+        // gitdir (reporting "feature"), not fall back to "main".
+        let branch = current_branch(&worktree_path).unwrap();
+        assert_eq!(branch, "feature");
     }
 
     #[test]
