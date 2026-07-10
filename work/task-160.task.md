@@ -7,10 +7,9 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:23:22.856065Z
-updated_at: 2026-07-10T03:26:18.004164Z
-preferred-model: opus
+updated_at: 2026-07-10T11:00:24.444776Z
+preferred-model: fable
 ---
-
 
 **Severity: perf, high impact. Verdict: CONFIRMED.**
 

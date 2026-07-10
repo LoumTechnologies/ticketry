@@ -7,8 +7,8 @@ relations:
   contains:
   - e3abdba0-2cd4-4c3e-a15d-1b745fdc3365
 created_at: 2026-07-08T11:23:22.862336Z
-updated_at: 2026-07-08T19:20:51.418652Z
-preferred-model: opus
+updated_at: 2026-07-10T11:00:24.701599Z
+preferred-model: fable
 ---
 
 **Severity: perf. Verdict: CONFIRMED.**
