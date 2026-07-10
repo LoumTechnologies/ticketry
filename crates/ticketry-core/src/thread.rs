@@ -591,7 +591,7 @@ pub fn thread_history(repo_root: &Path, file_path: &str) -> Result<Vec<ThreadSna
                     ticket_type: None,
                     created_at: chrono::Utc::now(),
                     updated_at: chrono::Utc::now(),
-                    extra: std::collections::HashMap::new(),
+                    extra: std::collections::BTreeMap::new(),
                 },
                 String::new(),
             )

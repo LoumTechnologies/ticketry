@@ -36,7 +36,7 @@ fn mk_ticket(id: &str, slug: &str, status: &str, branch: &str) -> Ticket {
         ticket_type: None,
         created_at: chrono::Utc::now(),
         updated_at: chrono::Utc::now(),
-        extra: std::collections::HashMap::new(),
+        extra: StdBTreeMap::new(),
         path: PathBuf::from(format!("work/{slug}.task.md")),
         branch: branch.to_string(),
         description: String::new(),

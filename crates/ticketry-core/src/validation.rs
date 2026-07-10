@@ -185,12 +185,12 @@ mod tests {
     use crate::config::{FieldConfig, FieldType, TicketTypeConfig};
     use crate::ticket::Ticket;
     use chrono::Utc;
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
 
     fn make_ticket(
         slug: &str,
         ticket_type: Option<&str>,
-        extra: HashMap<String, serde_yaml::Value>,
+        extra: BTreeMap<String, serde_yaml::Value>,
     ) -> Ticket {
         Ticket {
             id: format!("aaaaaaaa-0000-0000-0000-{:012}", slug.replace('-', "")),
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn required_field_missing_yields_violation() {
-        let ticket = make_ticket("bug-1", Some("bug"), HashMap::new());
+        let ticket = make_ticket("bug-1", Some("bug"), BTreeMap::new());
         let tc = make_type_config(vec![field("severity", FieldType::String, true)]);
         let violations = validate_ticket_fields(&ticket, &tc);
         assert_eq!(violations.len(), 1);
@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn required_field_present_yields_no_violation() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "severity".to_string(),
             serde_yaml::Value::String("high".to_string()),
@@ -294,7 +294,7 @@ mod tests {
 
     #[test]
     fn bad_enum_value_yields_violation() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "priority".to_string(),
             serde_yaml::Value::String("critical".to_string()),
@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn valid_enum_value_yields_no_violation() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "priority".to_string(),
             serde_yaml::Value::String("high".to_string()),
@@ -332,7 +332,7 @@ mod tests {
 
     #[test]
     fn pattern_mismatch_yields_violation() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "jira_ref".to_string(),
             serde_yaml::Value::String("not-a-jira-ref".to_string()),
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn pattern_match_yields_no_violation() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "jira_ref".to_string(),
             serde_yaml::Value::String("PROJ-123".to_string()),
@@ -370,7 +370,7 @@ mod tests {
 
     #[test]
     fn no_ticket_type_skips_validation_via_lookup() {
-        let ticket = make_ticket("task-1", None, HashMap::new());
+        let ticket = make_ticket("task-1", None, BTreeMap::new());
         let tc = make_type_config(vec![field("severity", FieldType::String, true)]);
         // Direct call: caller is responsible for only calling when type matches.
         // Use the convenience wrapper to test the skip behaviour.
@@ -385,7 +385,7 @@ mod tests {
     #[test]
     fn unconfigured_ticket_type_skips_validation() {
         // ticket_type = "epic" but only "bug" is configured → skip.
-        let ticket = make_ticket("epic-1", Some("epic"), HashMap::new());
+        let ticket = make_ticket("epic-1", Some("epic"), BTreeMap::new());
         let tc = make_type_config(vec![field("severity", FieldType::String, true)]);
         let type_configs = vec![tc];
         let violations = validate_ticket_fields_with_lookup(&ticket, &type_configs);
@@ -399,7 +399,7 @@ mod tests {
 
     #[test]
     fn unknown_extra_field_is_allowed() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         // "unknown_field" is not in the schema but must be silently allowed.
         extra.insert(
             "unknown_field".to_string(),
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn null_value_treated_as_missing_for_required_field() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert("severity".to_string(), serde_yaml::Value::Null);
         let ticket = make_ticket("bug-1", Some("bug"), extra);
         let tc = make_type_config(vec![field("severity", FieldType::String, true)]);
@@ -427,7 +427,7 @@ mod tests {
 
     #[test]
     fn empty_string_treated_as_missing_for_required_field() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "severity".to_string(),
             serde_yaml::Value::String("   ".to_string()),

@@ -116,7 +116,7 @@ mod tests {
     use super::*;
     use crate::ticket::Ticket;
     use chrono::Utc;
-    use std::collections::HashMap;
+    use std::collections::BTreeMap;
     use tempfile::TempDir;
 
     /// Minimal `.ticketry.toml` with one workflow rule that fires when a ticket
@@ -142,7 +142,7 @@ require = { field = "reviewed", present = true }
         id: &str,
         slug: &str,
         status: &str,
-        extra: HashMap<String, serde_yaml::Value>,
+        extra: BTreeMap<String, serde_yaml::Value>,
     ) -> Ticket {
         Ticket {
             id: id.to_string(),
@@ -186,7 +186,7 @@ require = { field = "reviewed", present = true }
             "aaaaaaaa-0000-0000-0000-000000000001",
             "task-1",
             "done",
-            HashMap::new(), // no `reviewed` field
+            BTreeMap::new(), // no `reviewed` field
         );
         db.upsert_ticket(&ticket).unwrap();
 
@@ -214,7 +214,7 @@ require = { field = "reviewed", present = true }
         let db = Database::open(&db_path).unwrap();
 
         // Ticket is "done" AND has `reviewed: true` → no violation.
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert("reviewed".to_string(), serde_yaml::Value::Bool(true));
         let ticket = make_ticket(
             "aaaaaaaa-0000-0000-0000-000000000002",
@@ -243,7 +243,7 @@ require = { field = "reviewed", present = true }
             "aaaaaaaa-0000-0000-0000-000000000003",
             "task-3",
             "todo",
-            HashMap::new(),
+            BTreeMap::new(),
         );
         db.upsert_ticket(&ticket).unwrap();
 
@@ -286,7 +286,7 @@ require = { field = "b", present = true }
             "aaaaaaaa-0000-0000-0000-000000000004",
             "task-4",
             "done",
-            HashMap::new(), // both a and b missing
+            BTreeMap::new(), // both a and b missing
         );
         db.upsert_ticket(&ticket).unwrap();
 
@@ -331,7 +331,7 @@ prefix = "bug"
         id: &str,
         slug: &str,
         ticket_type: Option<&str>,
-        extra: HashMap<String, serde_yaml::Value>,
+        extra: BTreeMap<String, serde_yaml::Value>,
     ) -> Ticket {
         Ticket {
             id: id.to_string(),
@@ -374,7 +374,7 @@ prefix = "bug"
             "aaaaaaaa-0000-0000-0000-000000000010",
             "bug-1",
             Some("bug"),
-            HashMap::new(),
+            BTreeMap::new(),
         );
         db.upsert_ticket(&ticket).unwrap();
 
@@ -400,7 +400,7 @@ prefix = "bug"
         let db_path = dir.path().join(".ticketry").join("index.db");
         let db = Database::open(&db_path).unwrap();
 
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert(
             "severity".to_string(),
             serde_yaml::Value::String("high".to_string()),
@@ -432,7 +432,7 @@ prefix = "bug"
             "aaaaaaaa-0000-0000-0000-000000000012",
             "task-1",
             Some("task"),
-            HashMap::new(),
+            BTreeMap::new(),
         );
         db.upsert_ticket(&ticket).unwrap();
 
@@ -455,7 +455,7 @@ prefix = "bug"
             "aaaaaaaa-0000-0000-0000-000000000013",
             "task-2",
             None,
-            HashMap::new(),
+            BTreeMap::new(),
         );
         db.upsert_ticket(&ticket).unwrap();
 
@@ -467,7 +467,7 @@ prefix = "bug"
 
     #[test]
     fn ticket_fields_from_db_includes_core_and_extra_fields() {
-        let mut extra = HashMap::new();
+        let mut extra = BTreeMap::new();
         extra.insert("reviewed".to_string(), serde_yaml::Value::Bool(true));
         extra.insert(
             "pr_url".to_string(),
@@ -519,7 +519,7 @@ prefix = "task"
     }
 
     fn make_body_rule_ticket(id: &str, slug: &str, body: &str) -> Ticket {
-        let mut ticket = make_typed_ticket(id, slug, Some("task"), HashMap::new());
+        let mut ticket = make_typed_ticket(id, slug, Some("task"), BTreeMap::new());
         ticket.description = body.to_string();
         ticket
     }

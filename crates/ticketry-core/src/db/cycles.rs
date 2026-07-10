@@ -124,7 +124,7 @@ mod tests {
             ticket_type: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
             path: std::path::PathBuf::from(format!("/tmp/{id}.task.md")),
             branch: branch.to_string(),
             description: String::new(),

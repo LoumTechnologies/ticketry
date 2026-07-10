@@ -167,7 +167,7 @@ mod tests {
             updated_at: Utc::now(),
             path: std::path::PathBuf::from("/tmp/task-1.task.md"),
             description: String::new(),
-            extra: HashMap::new(),
+            extra: std::collections::BTreeMap::new(),
         }
     }
 

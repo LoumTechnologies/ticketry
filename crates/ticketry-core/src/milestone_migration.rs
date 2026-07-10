@@ -147,7 +147,7 @@ fn task_path_from_milestone(path: &Path) -> PathBuf {
 mod tests {
     use super::*;
     use chrono::Utc;
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
     use tempfile::TempDir;
 
     fn sample_milestone_content() -> String {
@@ -298,7 +298,7 @@ updated_at: '2024-01-01T00:00:00Z'\n\
             ticket_type: None,
             created_at: Utc::now(),
             updated_at: Utc::now(),
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
             path: PathBuf::from("work/milestone-1.milestone.md"),
             branch: "main".to_string(),
             description: String::new(),

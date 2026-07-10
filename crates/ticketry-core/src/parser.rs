@@ -165,7 +165,7 @@ pub fn new_ticket_content(
         final_summary: None,
         references: vec![],
         ticket_type: ticket_type.map(str::to_string),
-        extra: std::collections::HashMap::new(),
+        extra: std::collections::BTreeMap::new(),
         created_at: now,
         updated_at: now,
     };
@@ -572,7 +572,7 @@ mod tests {
         // to the caller instead of silently defaulting to empty yaml (which corrupts the file
         // to "---\n---\n..." or truncated frontmatter on new/status/edit/reindex paths).
         //
-        // Because Frontmatter's extra: HashMap<String, serde_yaml::Value> and other fields
+        // Because Frontmatter's extra: BTreeMap<String, serde_yaml::Value> and other fields
         // use types whose Serialize impls succeed for all constructible instances (Value is
         // a closed DOM that always roundtrips), we cannot inject a runtime failure without
         // a custom Serialize that returns Err or using a patched serde_yaml.

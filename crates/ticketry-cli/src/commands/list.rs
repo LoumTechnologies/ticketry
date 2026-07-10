@@ -774,7 +774,7 @@ fn foreign_branch_label(repo_root: &std::path::Path, t: &ticketry_core::Ticket) 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::{BTreeMap, HashMap, HashSet};
+    use std::collections::{BTreeMap, HashSet};
     use ticketry_core::db::SlugDisplay;
     use ticketry_core::Ticket;
 
@@ -800,7 +800,7 @@ mod tests {
             ticket_type: Some("task".to_string()),
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
             path: std::path::PathBuf::from(format!("/tmp/{slug}.task.md")),
             branch: branch.to_string(),
             description: String::new(),

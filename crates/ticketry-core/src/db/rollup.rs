@@ -187,7 +187,7 @@ impl Database {
 mod tests {
     use super::*;
     use crate::ticket::Ticket;
-    use std::collections::{BTreeMap, HashMap};
+    use std::collections::BTreeMap;
     use tempfile::TempDir;
 
     fn open_temp_db(dir: &TempDir) -> Database {
@@ -217,7 +217,7 @@ mod tests {
             ticket_type: None,
             created_at: chrono::Utc::now(),
             updated_at: chrono::Utc::now(),
-            extra: HashMap::new(),
+            extra: BTreeMap::new(),
             path: std::path::PathBuf::from(format!("/tmp/{id}.task.md")),
             branch: branch.to_string(),
             description: String::new(),

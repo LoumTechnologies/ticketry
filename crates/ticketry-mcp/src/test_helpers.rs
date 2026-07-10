@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use chrono::Utc;
@@ -59,7 +59,7 @@ pub(crate) fn mk_ticket(id: &str, slug: &str, branch: &str, status: &str, path: 
         ticket_type: None,
         created_at: Utc::now(),
         updated_at: Utc::now(),
-        extra: HashMap::new(),
+        extra: BTreeMap::new(),
         path,
         branch: branch.to_string(),
         description: String::new(),
