@@ -178,7 +178,7 @@ pub fn run(args: EditArgs) -> Result<()> {
         let changes = super::workflow_guard::collect_changes(&ticket, &updated);
         let mut has_error = false;
         for change in &changes {
-            if super::workflow_guard::check_violations(&ticket, change, &config) {
+            if super::workflow_guard::check_violations(&updated, change, &config) {
                 has_error = true;
             }
         }
