@@ -1,7 +1,7 @@
 ---
 id: 42159f94-76b1-4cc6-a4b2-ec789eae0c37
 slug: task-186
-status: todo
+status: done
 title: 'Query layer silently degrades corrupt data: filter_map drops rows, unparseable timestamps become now()'
 relations:
   contains:

@@ -8,6 +8,22 @@ use crate::ticket::{Priority, Ticket};
 
 use super::{looks_like_uuid, Database, FieldFilter, SortSpec, TicketFilter};
 
+/// Parse an RFC-3339 timestamp read from the index. A value that fails to parse
+/// falls back to the Unix epoch — never `Utc::now()`, which would make corrupt
+/// rows masquerade as freshly updated and sort to the top of `-S updated_at` —
+/// and emits a warning so the corruption is surfaced rather than hidden.
+fn parse_indexed_timestamp(raw: &str, field: &str, slug: &str) -> DateTime<chrono::Utc> {
+    match DateTime::parse_from_rfc3339(raw) {
+        Ok(d) => d.with_timezone(&chrono::Utc),
+        Err(e) => {
+            tracing::warn!(
+                "ticket {slug}: unparseable {field} timestamp {raw:?} ({e}); falling back to Unix epoch"
+            );
+            DateTime::from_timestamp(0, 0).expect("Unix epoch is a valid timestamp")
+        }
+    }
+}
+
 impl Database {
     pub fn query_tickets(&self, filter: &TicketFilter) -> Result<Vec<Ticket>> {
         let mut wheres: Vec<String> = vec![];
@@ -111,6 +127,7 @@ impl Database {
             let priority_str: Option<String> = row.get(9)?;
             let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
 
+            let slug_str: String = row.get(1)?;
             let created_str: String = row.get(10)?;
             let updated_str: String = row.get(11)?;
             let path_str: String = row.get(12)?;
@@ -124,12 +141,8 @@ impl Database {
             let ms_str: Option<String> = row.get(18)?;
             let dep_str: Option<String> = row.get(19)?;
 
-            let created_at = DateTime::parse_from_rfc3339(&created_str)
-                .map(|d| d.with_timezone(&chrono::Utc))
-                .unwrap_or_else(|_| chrono::Utc::now());
-            let updated_at = DateTime::parse_from_rfc3339(&updated_str)
-                .map(|d| d.with_timezone(&chrono::Utc))
-                .unwrap_or_else(|_| chrono::Utc::now());
+            let created_at = parse_indexed_timestamp(&created_str, "created_at", &slug_str);
+            let updated_at = parse_indexed_timestamp(&updated_str, "updated_at", &slug_str);
 
             Ok(Ticket {
                 id: row.get(0)?,
@@ -208,7 +221,7 @@ impl Database {
             .conn
             .prepare("SELECT slug FROM tickets WHERE branch=?1 AND slug LIKE ?2")?;
         let rows = stmt.query_map(params![branch, pattern], |row| row.get::<_, String>(0))?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Look up tickets by slug on a given branch. Returns all matches (may be >1 if
@@ -231,7 +244,7 @@ impl Database {
         let rows = stmt.query_map(params![id], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// IDs of tickets that appear on three or more branches with differing statuses.
@@ -245,7 +258,7 @@ impl Database {
             "SELECT id FROM tickets GROUP BY id HAVING COUNT(DISTINCT status) > 1 AND COUNT(*) > 2",
         )?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<HashSet<_>>>()?)
     }
 
     /// Returns one representative snapshot per ticket ID that exists on at least
@@ -415,6 +428,7 @@ impl Database {
         let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
             let priority_str: Option<String> = row.get(9)?;
             let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
+            let slug_str: String = row.get(1)?;
             let created_str: String = row.get(10)?;
             let updated_str: String = row.get(11)?;
             let path_str: String = row.get(12)?;
@@ -425,12 +439,8 @@ impl Database {
             let labels_str: Option<String> = row.get(17)?;
             let ms_str: Option<String> = row.get(18)?;
             let dep_str: Option<String> = row.get(19)?;
-            let created_at = DateTime::parse_from_rfc3339(&created_str)
-                .map(|d| d.with_timezone(&chrono::Utc))
-                .unwrap_or_else(|_| chrono::Utc::now());
-            let updated_at = DateTime::parse_from_rfc3339(&updated_str)
-                .map(|d| d.with_timezone(&chrono::Utc))
-                .unwrap_or_else(|_| chrono::Utc::now());
+            let created_at = parse_indexed_timestamp(&created_str, "created_at", &slug_str);
+            let updated_at = parse_indexed_timestamp(&updated_str, "updated_at", &slug_str);
             Ok(Ticket {
                 id: row.get(0)?,
                 slug: row.get(1)?,
@@ -485,7 +495,7 @@ impl Database {
             "SELECT id FROM tickets WHERE branch=?1 AND slug=?2 AND (is_milestone=1 OR ticket_type='milestone')",
         )?;
         let mut rows = stmt.query_map(params![branch, slug], |row| row.get::<_, String>(0))?;
-        Ok(rows.find_map(|r| r.ok()))
+        Ok(rows.next().transpose()?)
     }
 
     /// Returns (ticket_id, milestone_id) pairs where a ticket references a milestone
@@ -507,7 +517,7 @@ impl Database {
         let rows = stmt.query_map(params![branch], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     // ── Automation helpers (task-85) ──────────────────────────────────────────
@@ -523,7 +533,7 @@ impl Database {
          ORDER BY ticket_id",
         )?;
         let rows = stmt.query_map(params![ticket_id, branch], |row| row.get(0))?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     // ── End automation helpers ────────────────────────────────────────────────
@@ -548,8 +558,7 @@ impl Database {
                     row.get::<_, String>(2)?,
                 ))
             })?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         Ok(rows
             .into_iter()
             .filter(|(_, dep_id, target_id)| !looks_like_uuid(dep_id) && looks_like_uuid(target_id))

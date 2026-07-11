@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use tracing::info;
+use tracing::{info, warn};
 use uuid::Uuid;
 
 use crate::error::Result;
@@ -39,13 +39,24 @@ impl Database {
 
         // Pass 1: upsert all tickets so the dependency graph is complete.
         let mut count = 0;
+        let mut skipped = 0;
         let mut ticket_paths: Vec<PathBuf> = Vec::new();
         for path in &paths {
-            if let Ok(ticket) = parser::parse_ticket_file(path, branch) {
-                self.upsert_ticket(&ticket)?;
-                count += 1;
-                ticket_paths.push(path.clone());
+            match parser::parse_ticket_file(path, branch) {
+                Ok(ticket) => {
+                    self.upsert_ticket(&ticket)?;
+                    count += 1;
+                    ticket_paths.push(path.clone());
+                }
+                Err(e) => {
+                    // Surface unparseable files instead of dropping them silently.
+                    skipped += 1;
+                    warn!("skipped unparseable file {}: {}", path.display(), e);
+                }
             }
+        }
+        if skipped > 0 {
+            warn!("skipped {skipped} unparseable files");
         }
         // Pass 2: normalize depends_on slugs → UUIDs now that all tickets
         // are indexed and slug collisions are fully known.

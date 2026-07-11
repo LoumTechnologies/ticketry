@@ -27,7 +27,7 @@ impl Database {
          ORDER BY target_id",
         )?;
         let rows = stmt.query_map(params![ticket_id, relation_name, branch], |row| row.get(0))?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Return the source/container IDs that relate to `ticket_id` as a target
@@ -46,7 +46,7 @@ impl Database {
          ORDER BY source_id",
         )?;
         let rows = stmt.query_map(params![ticket_id, relation_name, branch], |row| row.get(0))?;
-        Ok(rows.filter_map(|r| r.ok()).collect())
+        Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
     }
 
     /// Populate the `relations` map (relation name → source/container IDs) on
@@ -210,8 +210,8 @@ impl Database {
             .prepare("SELECT slug FROM tickets WHERE id=?1 AND branch=?2")?;
         let parent_slug: String = stmt
             .query_map(params![parent_id, branch], |row| row.get(0))?
-            .filter_map(|r| r.ok())
             .next()
+            .transpose()?
             .ok_or_else(|| {
                 crate::error::Error::NotFound(format!(
                     "Parent ticket '{parent_id}' not found on branch '{branch}'"

@@ -334,8 +334,7 @@ impl Database {
                     done: row.get::<_, i32>(1)? != 0,
                 })
             })?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let mut stmt = self.conn.prepare(
             "SELECT text FROM ticket_notes WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
@@ -344,8 +343,7 @@ impl Database {
             .query_map(params![ticket.id, ticket.branch], |row| {
                 row.get::<_, String>(0)
             })?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         let mut stmt = self.conn.prepare(
             "SELECT ref_text FROM ticket_refs WHERE ticket_id=?1 AND branch=?2 ORDER BY position",
@@ -354,8 +352,7 @@ impl Database {
             .query_map(params![ticket.id, ticket.branch], |row| {
                 row.get::<_, String>(0)
             })?
-            .filter_map(|r| r.ok())
-            .collect();
+            .collect::<rusqlite::Result<Vec<_>>>()?;
 
         Ok(())
     }
@@ -746,5 +743,51 @@ default = "todo"
         // The connection must not be left inside an open (unreleased)
         // savepoint/transaction after a rolled-back upsert.
         assert!(db.conn.is_autocommit());
+    }
+
+    #[test]
+    fn unparseable_timestamp_falls_back_to_epoch_not_now() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        db.upsert_ticket(&mk_ticket("task-corrupt", branch)).unwrap();
+
+        // Corrupt the stored updated_at so RFC-3339 parsing fails.
+        db.conn
+            .execute(
+                "UPDATE tickets SET updated_at='not-a-timestamp' WHERE id='task-corrupt'",
+                [],
+            )
+            .unwrap();
+
+        let fetched = db.get_ticket("task-corrupt", branch).unwrap();
+        // Must fall back to the Unix epoch, NOT Utc::now() (which would make the
+        // corrupt row masquerade as freshly updated).
+        assert_eq!(
+            fetched.updated_at,
+            chrono::DateTime::from_timestamp(0, 0).unwrap(),
+            "unparseable updated_at must fall back to the Unix epoch"
+        );
+    }
+
+    #[test]
+    fn corrupt_row_error_propagates_instead_of_being_dropped() {
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        db.upsert_ticket(&mk_ticket("task-a", branch)).unwrap();
+        // Store a BLOB slug so decoding the `String` column fails at query time
+        // (a BLOB is not coerced by TEXT affinity, unlike an integer). This must
+        // surface as an error rather than silently dropping the row.
+        db.conn
+            .execute("UPDATE tickets SET slug=X'00ff' WHERE id='task-a'", [])
+            .unwrap();
+
+        assert!(
+            db.get_slugs_matching(branch, "%").is_err(),
+            "a row that fails to decode must propagate an error, not be dropped"
+        );
     }
 }
