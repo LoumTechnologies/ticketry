@@ -1,7 +1,7 @@
 ---
 id: af8bb25a-d00d-4ad2-b7e9-ed7e30357b76
 slug: task-190
-status: todo
+status: done
 title: 'Minor cleanups: clippy println! warnings, mem::take no-op, duplicated row-mapping closure in db/query.rs'
 relations:
   contains:

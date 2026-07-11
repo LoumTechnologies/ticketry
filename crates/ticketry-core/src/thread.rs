@@ -463,10 +463,10 @@ pub fn build_thread_view(body: &str, spans: &[TextSpan], caller_name: &str) -> V
             let trimmed = current_text.trim().to_string();
             if !trimmed.is_empty() {
                 raw_utterances.push(Utterance {
-                    author: std::mem::take(&mut current_author.clone()),
+                    author: current_author.clone(),
                     text: trimmed,
-                    commit_hash: std::mem::take(&mut current_commit.clone()),
-                    timestamp: std::mem::take(&mut current_timestamp.clone()),
+                    commit_hash: current_commit.clone(),
+                    timestamp: current_timestamp.clone(),
                     is_caller: false,
                     needs_response: false,
                 });

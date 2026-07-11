@@ -24,6 +24,71 @@ fn parse_indexed_timestamp(raw: &str, field: &str, slug: &str) -> DateTime<chron
     }
 }
 
+/// Map a single result row (shared column layout between `query_tickets` and
+/// `query_tickets_raw`) into a `Ticket`. Both callers SELECT the same columns
+/// in the same order; keeping the mapping in one place avoids the two paths
+/// drifting apart (see `query_unblocked_and_blocked_match_query_tickets_column_layout`
+/// in db/mod.rs).
+fn row_to_ticket(row: &rusqlite::Row) -> rusqlite::Result<Ticket> {
+    let priority_str: Option<String> = row.get(9)?;
+    let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
+
+    let slug_str: String = row.get(1)?;
+    let created_str: String = row.get(10)?;
+    let updated_str: String = row.get(11)?;
+    let path_str: String = row.get(12)?;
+
+    let plan: Option<String> = row.get(13)?;
+    let final_summary: Option<String> = row.get(14)?;
+
+    let extra_json_str: Option<String> = row.get(15)?;
+    let ticket_type: Option<String> = row.get(16)?;
+    let labels_str: Option<String> = row.get(17)?;
+    let ms_str: Option<String> = row.get(18)?;
+    let dep_str: Option<String> = row.get(19)?;
+
+    let created_at = parse_indexed_timestamp(&created_str, "created_at", &slug_str);
+    let updated_at = parse_indexed_timestamp(&updated_str, "updated_at", &slug_str);
+
+    Ok(Ticket {
+        id: row.get(0)?,
+        slug: row.get(1)?,
+        branch: row.get(2)?,
+        status: row.get(3)?,
+        parent_id: row.get(4)?,
+        is_milestone: row.get::<_, i32>(5)? != 0,
+        title: row.get(6)?,
+        description: row.get(7)?,
+        assignee: row.get(8)?,
+        priority,
+        plan,
+        final_summary,
+        ticket_type,
+        created_at,
+        updated_at,
+        path: std::path::PathBuf::from(path_str),
+        labels: labels_str
+            .map(|s| s.split('\u{1f}').map(str::to_string).collect())
+            .unwrap_or_default(),
+        milestones: ms_str
+            .map(|s| s.split('\u{1f}').map(str::to_string).collect())
+            .unwrap_or_default(),
+        // Populated below by load_relations_into.
+        relations: std::collections::BTreeMap::new(),
+        depends_on: dep_str
+            .map(|s| s.split('\u{1f}').map(str::to_string).collect())
+            .unwrap_or_default(),
+        // Populated on demand by enrich_ticket
+        acceptance_criteria: vec![],
+        notes: vec![],
+        references: vec![],
+        extra: extra_json_str
+            .as_deref()
+            .and_then(|s| serde_json::from_str(s).ok())
+            .unwrap_or_default(),
+    })
+}
+
 impl Database {
     pub fn query_tickets(&self, filter: &TicketFilter) -> Result<Vec<Ticket>> {
         let mut wheres: Vec<String> = vec![];
@@ -127,65 +192,7 @@ impl Database {
         );
 
         let mut stmt = self.conn.prepare(&sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
-            let priority_str: Option<String> = row.get(9)?;
-            let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
-
-            let slug_str: String = row.get(1)?;
-            let created_str: String = row.get(10)?;
-            let updated_str: String = row.get(11)?;
-            let path_str: String = row.get(12)?;
-
-            let plan: Option<String> = row.get(13)?;
-            let final_summary: Option<String> = row.get(14)?;
-
-            let extra_json_str: Option<String> = row.get(15)?;
-            let ticket_type: Option<String> = row.get(16)?;
-            let labels_str: Option<String> = row.get(17)?;
-            let ms_str: Option<String> = row.get(18)?;
-            let dep_str: Option<String> = row.get(19)?;
-
-            let created_at = parse_indexed_timestamp(&created_str, "created_at", &slug_str);
-            let updated_at = parse_indexed_timestamp(&updated_str, "updated_at", &slug_str);
-
-            Ok(Ticket {
-                id: row.get(0)?,
-                slug: row.get(1)?,
-                branch: row.get(2)?,
-                status: row.get(3)?,
-                parent_id: row.get(4)?,
-                is_milestone: row.get::<_, i32>(5)? != 0,
-                title: row.get(6)?,
-                description: row.get(7)?,
-                assignee: row.get(8)?,
-                priority,
-                plan,
-                final_summary,
-                ticket_type,
-                created_at,
-                updated_at,
-                path: std::path::PathBuf::from(path_str),
-                labels: labels_str
-                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
-                    .unwrap_or_default(),
-                milestones: ms_str
-                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
-                    .unwrap_or_default(),
-                // Populated below by load_relations_into.
-                relations: std::collections::BTreeMap::new(),
-                depends_on: dep_str
-                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
-                    .unwrap_or_default(),
-                // Populated on demand by enrich_ticket
-                acceptance_criteria: vec![],
-                notes: vec![],
-                references: vec![],
-                extra: extra_json_str
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or_default(),
-            })
-        })?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), row_to_ticket)?;
 
         let mut tickets = vec![];
         for row in rows {
@@ -429,58 +436,7 @@ impl Database {
     /// as query_tickets. Internal helper for query_unblocked/query_blocked.
     fn query_tickets_raw(&self, sql: &str, params: &[Value]) -> Result<Vec<Ticket>> {
         let mut stmt = self.conn.prepare(sql)?;
-        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
-            let priority_str: Option<String> = row.get(9)?;
-            let priority = priority_str.and_then(|s| s.parse::<Priority>().ok());
-            let slug_str: String = row.get(1)?;
-            let created_str: String = row.get(10)?;
-            let updated_str: String = row.get(11)?;
-            let path_str: String = row.get(12)?;
-            let plan: Option<String> = row.get(13)?;
-            let final_summary: Option<String> = row.get(14)?;
-            let extra_json_str: Option<String> = row.get(15)?;
-            let ticket_type: Option<String> = row.get(16)?;
-            let labels_str: Option<String> = row.get(17)?;
-            let ms_str: Option<String> = row.get(18)?;
-            let dep_str: Option<String> = row.get(19)?;
-            let created_at = parse_indexed_timestamp(&created_str, "created_at", &slug_str);
-            let updated_at = parse_indexed_timestamp(&updated_str, "updated_at", &slug_str);
-            Ok(Ticket {
-                id: row.get(0)?,
-                slug: row.get(1)?,
-                branch: row.get(2)?,
-                status: row.get(3)?,
-                parent_id: row.get(4)?,
-                is_milestone: row.get::<_, i32>(5)? != 0,
-                title: row.get(6)?,
-                description: row.get(7)?,
-                assignee: row.get(8)?,
-                priority,
-                plan,
-                final_summary,
-                ticket_type,
-                created_at,
-                updated_at,
-                path: std::path::PathBuf::from(path_str),
-                labels: labels_str
-                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
-                    .unwrap_or_default(),
-                milestones: ms_str
-                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
-                    .unwrap_or_default(),
-                relations: std::collections::BTreeMap::new(),
-                depends_on: dep_str
-                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
-                    .unwrap_or_default(),
-                acceptance_criteria: vec![],
-                notes: vec![],
-                references: vec![],
-                extra: extra_json_str
-                    .as_deref()
-                    .and_then(|s| serde_json::from_str(s).ok())
-                    .unwrap_or_default(),
-            })
-        })?;
+        let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), row_to_ticket)?;
         let mut tickets = vec![];
         for row in rows {
             tickets.push(row?);
