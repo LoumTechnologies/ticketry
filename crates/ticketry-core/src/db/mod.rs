@@ -689,6 +689,43 @@ default = "todo"
     }
 
     #[test]
+    fn labels_containing_commas_round_trip_as_a_single_label() {
+        // Regression (task-180): query_tickets/query_tickets_raw used to fold
+        // labels with GROUP_CONCAT's default comma separator and re-split on
+        // ',', so a label like "needs review, urgent" came back as two
+        // labels. GROUP_CONCAT now uses char(31) and the Rust side splits on
+        // '\u{1f}' instead, so a comma inside a label must survive intact.
+        let dir = TempDir::new().unwrap();
+        let db = open_temp_db(&dir);
+        let branch = "main";
+
+        let mut t = mk_ticket("task-comma-label", branch);
+        t.labels = vec!["needs review, urgent".to_string(), "backend".to_string()];
+        db.upsert_ticket(&t).unwrap();
+
+        // get_ticket -> query_tickets path.
+        let fetched = db.get_ticket("task-comma-label", branch).unwrap();
+        assert_eq!(fetched.labels.len(), 2);
+        assert!(fetched.labels.contains(&"needs review, urgent".to_string()));
+        assert!(fetched.labels.contains(&"backend".to_string()));
+
+        // query_unblocked/query_blocked -> query_tickets_raw path.
+        let cfg: crate::Config = toml::from_str(
+            r#"[statuses]
+list = ["todo", "done", "archived"]
+default = "todo"
+"#,
+        )
+        .unwrap();
+        let unblocked = db.query_unblocked(None, &[], None, &cfg).unwrap();
+        assert_eq!(unblocked.len(), 1);
+        assert_eq!(unblocked[0].labels.len(), 2);
+        assert!(unblocked[0]
+            .labels
+            .contains(&"needs review, urgent".to_string()));
+    }
+
+    #[test]
     fn upsert_ticket_rolls_back_all_tables_on_mid_sequence_failure() {
         // Simulate the "database is locked" / interrupted-write scenario the
         // ticket describes: force a failure partway through upsert_ticket's

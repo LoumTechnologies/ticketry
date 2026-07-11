@@ -105,20 +105,24 @@ impl Database {
             "t.id".to_string()
         };
 
+        // Labels/milestones/deps are pulled via correlated subqueries (rather
+        // than LEFT JOIN + GROUP_CONCAT(DISTINCT ...)) because SQLite's
+        // DISTINCT aggregates only accept a single argument, so
+        // GROUP_CONCAT(DISTINCT x, char(31)) is rejected. Deduping in an
+        // inner SELECT DISTINCT and folding with a plain (non-DISTINCT)
+        // GROUP_CONCAT(x, char(31)) sidesteps that restriction while still
+        // using the unit separator so values containing a literal comma
+        // (e.g. a label) don't get split apart.
         let sql = format!(
             "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                 t.title, t.description, t.assignee, t.priority,
                 t.created_at, t.updated_at, t.path,
                 t.plan, t.final_summary, t.extra_json, t.ticket_type,
-                GROUP_CONCAT(DISTINCT tl.label)         AS labels,
-                GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
-                GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
+                (SELECT GROUP_CONCAT(label, char(31)) FROM (SELECT DISTINCT label FROM ticket_labels WHERE ticket_id=t.id AND branch=t.branch)) AS labels,
+                (SELECT GROUP_CONCAT(milestone_id, char(31)) FROM (SELECT DISTINCT milestone_id FROM ticket_milestones WHERE ticket_id=t.id AND branch=t.branch)) AS milestone_ids,
+                (SELECT GROUP_CONCAT(depends_on_id, char(31)) FROM (SELECT DISTINCT depends_on_id FROM ticket_dependencies WHERE ticket_id=t.id AND branch=t.branch)) AS dep_ids
          FROM tickets t
-         LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
-         LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
-         LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
          WHERE {where_clause}
-         GROUP BY t.id, t.branch
          ORDER BY {order_by}"
         );
 
@@ -162,15 +166,15 @@ impl Database {
                 updated_at,
                 path: std::path::PathBuf::from(path_str),
                 labels: labels_str
-                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
                     .unwrap_or_default(),
                 milestones: ms_str
-                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
                     .unwrap_or_default(),
                 // Populated below by load_relations_into.
                 relations: std::collections::BTreeMap::new(),
                 depends_on: dep_str
-                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
                     .unwrap_or_default(),
                 // Populated on demand by enrich_ticket
                 acceptance_criteria: vec![],
@@ -302,18 +306,18 @@ impl Database {
             format!("'{}'", terminals.join("','"))
         };
 
+        // See query_tickets for why labels/milestones/deps are pulled via
+        // correlated subqueries rather than LEFT JOIN + GROUP_CONCAT(DISTINCT
+        // ...): SQLite's DISTINCT aggregates only accept a single argument.
         let mut sql = format!(
         "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                 t.title, t.description, t.assignee, t.priority,
                 t.created_at, t.updated_at, t.path,
                 t.plan, t.final_summary, t.extra_json, t.ticket_type,
-                GROUP_CONCAT(DISTINCT tl.label)         AS labels,
-                GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
-                GROUP_CONCAT(DISTINCT td2.depends_on_id) AS dep_ids
+                (SELECT GROUP_CONCAT(label, char(31)) FROM (SELECT DISTINCT label FROM ticket_labels WHERE ticket_id=t.id AND branch=t.branch)) AS labels,
+                (SELECT GROUP_CONCAT(milestone_id, char(31)) FROM (SELECT DISTINCT milestone_id FROM ticket_milestones WHERE ticket_id=t.id AND branch=t.branch)) AS milestone_ids,
+                (SELECT GROUP_CONCAT(depends_on_id, char(31)) FROM (SELECT DISTINCT depends_on_id FROM ticket_dependencies WHERE ticket_id=t.id AND branch=t.branch)) AS dep_ids
          FROM tickets t
-         LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
-         LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
-         LEFT JOIN ticket_dependencies td2 ON td2.ticket_id=t.id AND td2.branch=t.branch
          WHERE t.is_milestone = 0
            AND t.status NOT IN ({term_list})
            AND NOT EXISTS (
@@ -347,7 +351,7 @@ impl Database {
         } else {
             "t.slug".to_string()
         };
-        sql.push_str(&format!(" GROUP BY t.id, t.branch ORDER BY {}", order));
+        sql.push_str(&format!(" ORDER BY {}", order));
 
         self.query_tickets_raw(&sql, &params_vec)
     }
@@ -368,18 +372,18 @@ impl Database {
             format!("'{}'", terminals.join("','"))
         };
 
+        // See query_tickets for why labels/milestones/deps are pulled via
+        // correlated subqueries rather than LEFT JOIN + GROUP_CONCAT(DISTINCT
+        // ...): SQLite's DISTINCT aggregates only accept a single argument.
         let mut sql = format!(
         "SELECT t.id, t.slug, t.branch, t.status, t.parent_id, t.is_milestone,
                 t.title, t.description, t.assignee, t.priority,
                 t.created_at, t.updated_at, t.path,
                 t.plan, t.final_summary, t.extra_json, t.ticket_type,
-                GROUP_CONCAT(DISTINCT tl.label)         AS labels,
-                GROUP_CONCAT(DISTINCT tm.milestone_id)  AS milestone_ids,
-                GROUP_CONCAT(DISTINCT td.depends_on_id) AS dep_ids
+                (SELECT GROUP_CONCAT(label, char(31)) FROM (SELECT DISTINCT label FROM ticket_labels WHERE ticket_id=t.id AND branch=t.branch)) AS labels,
+                (SELECT GROUP_CONCAT(milestone_id, char(31)) FROM (SELECT DISTINCT milestone_id FROM ticket_milestones WHERE ticket_id=t.id AND branch=t.branch)) AS milestone_ids,
+                (SELECT GROUP_CONCAT(depends_on_id, char(31)) FROM (SELECT DISTINCT depends_on_id FROM ticket_dependencies WHERE ticket_id=t.id AND branch=t.branch)) AS dep_ids
          FROM tickets t
-         LEFT JOIN ticket_labels tl       ON tl.ticket_id=t.id AND tl.branch=t.branch
-         LEFT JOIN ticket_milestones tm   ON tm.ticket_id=t.id AND tm.branch=t.branch
-         LEFT JOIN ticket_dependencies td ON td.ticket_id=t.id AND td.branch=t.branch
          WHERE t.is_milestone = 0
            AND t.status NOT IN ({term_list})
            AND (
@@ -416,7 +420,7 @@ impl Database {
         } else {
             "t.slug".to_string()
         };
-        sql.push_str(&format!(" GROUP BY t.id, t.branch ORDER BY {}", order));
+        sql.push_str(&format!(" ORDER BY {}", order));
 
         self.query_tickets_raw(&sql, &params_vec)
     }
@@ -459,14 +463,14 @@ impl Database {
                 updated_at,
                 path: std::path::PathBuf::from(path_str),
                 labels: labels_str
-                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
                     .unwrap_or_default(),
                 milestones: ms_str
-                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
                     .unwrap_or_default(),
                 relations: std::collections::BTreeMap::new(),
                 depends_on: dep_str
-                    .map(|s| s.split(',').map(str::to_string).collect())
+                    .map(|s| s.split('\u{1f}').map(str::to_string).collect())
                     .unwrap_or_default(),
                 acceptance_criteria: vec![],
                 notes: vec![],

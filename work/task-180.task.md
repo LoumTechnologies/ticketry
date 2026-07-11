@@ -1,7 +1,7 @@
 ---
 id: e268d23b-be49-4542-8e4e-49ad6524aeba
 slug: task-180
-status: todo
+status: done
 title: GROUP_CONCAT comma-splitting corrupts labels (and any relation id) containing commas
 relations:
   contains:
