@@ -83,7 +83,7 @@ pub enum Command {
     FixDepends(FixDependsArgs),
     /// Enable, disable, or inspect automatic background indexing on git events
     Autoindex(super::commands::autoindex::AutoindexArgs),
-    /// Print a Markdown section describing configured ticket types and field schemas
+    /// Print or install a Markdown module describing configured ticket types and field schemas
     Agents(super::commands::agents::AgentsArgs),
     /// Generate shell completion scripts for bash, zsh, or fish
     Completions(super::commands::completions::CompletionsArgs),

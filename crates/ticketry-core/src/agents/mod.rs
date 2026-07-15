@@ -4,10 +4,15 @@
 //! The output is byte-for-byte stable across invocations for the same config:
 //! types are sorted by name, fields by name, relations by name.
 //! No timestamps or runtime nondeterminism is included.
+//!
+//! Project generators install this content as a **standalone module** under
+//! `.instructions/` with a single `@.instructions/<id>.md` include line in
+//! `AGENTS.md` (see [`includes`]), not as a marked slice of the root file.
 
 use std::path::Path;
 
 use crate::config::{Config, TicketTypeConfig};
+mod includes;
 mod render;
 mod section;
 
@@ -16,14 +21,30 @@ use render::{render_automation, render_rule, render_type};
 #[cfg(test)]
 mod tests;
 
+pub use includes::{
+    config_module_path, effectively_includes, ensure_claude_agents_pointer, ensure_include,
+    has_include, include_line, install_module, migrate_legacy_root_sections, module_path,
+    module_rel_path, product_module_path, remove_include, strip_legacy_config_section,
+    strip_legacy_product_section, AGENTS_POINTER, CONFIG_MODULE_ID, INCLUDE_TARGETS,
+    INSTRUCTIONS_DIR, LEGACY_PRODUCT_END, LEGACY_PRODUCT_HEADING, PRODUCT_MODULE_ID, IncludeChange,
+    ModuleInstallReport,
+};
 pub use section::{extract_section_body, find_stale_agent_sections, upsert_section};
 
-/// Sentinel markers used to delimit the generated section in a file.
+/// Sentinel markers used to delimit a generated section when embedding into a
+/// mixed file (legacy). Prefer [`install_module`] for new installs.
 pub const SECTION_START: &str = "<!-- ticketry:agents:start -->";
 pub const SECTION_END: &str = "<!-- ticketry:agents:end -->";
 
 /// Default files checked by `ticketry agents --check`.
-pub const DEFAULT_CHECK_FILES: &[&str] = &["AGENTS.md", "WORKFLOW.md"];
+///
+/// The primary path is the standalone config module. Legacy root files are
+/// still scanned so existing marker-based installs keep warning until migrated.
+pub const DEFAULT_CHECK_FILES: &[&str] = &[
+    ".instructions/ticketry-config.md",
+    "AGENTS.md",
+    "WORKFLOW.md",
+];
 
 /// Render the full Markdown section for the given `config`.
 ///

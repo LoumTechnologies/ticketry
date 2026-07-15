@@ -55,12 +55,13 @@ claude mcp add --scope user ticketry ticketry-mcp
 
 ```sh
 cd your-project
-ticketry init   # creates work/, AGENTS.md, CLAUDE.md
+ticketry init   # creates work/, .instructions/, AGENTS.md include lines, CLAUDE.md
 ticketry index  # builds the SQLite index from the current branch
 ```
 
-`ticketry init` writes `AGENTS.md` (agent instructions) and a `CLAUDE.md` that
-includes it. Commit both files so every contributor — human and AI — gets the
+`ticketry init` writes agent instruction modules under `.instructions/` and adds
+`@.instructions/…` include lines to `AGENTS.md`, with `CLAUDE.md` pointing at
+`@AGENTS.md`. Commit those files so every contributor — human and AI — gets the
 same context.
 
 ## 4. Verify the server is connected

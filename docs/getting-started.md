@@ -48,7 +48,8 @@ git add -A && git commit -q --no-verify -m "chore: ticketry init"
 - `.ticketry.toml` — project configuration (committed)
 - `work/` — default ticket directory (committed)
 - `.ticketry/` — local SQLite index and state (gitignored)
-- `AGENTS.md` and `CLAUDE.md` — agent instruction files
+- `.instructions/ticketry.md` and `.instructions/ticketry-config.md` — agent instruction modules
+- `AGENTS.md` with `@.instructions/…` include lines, and `CLAUDE.md` pointing at `@AGENTS.md`
 - Git hooks that keep the index fresh after commit, merge, checkout, and rebase
 
 Toggle background indexing with `ticketry autoindex on|off`. Re-run `ticketry init`

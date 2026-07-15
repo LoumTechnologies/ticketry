@@ -43,16 +43,22 @@ default_location = "work"
         println!("Created .ticketry.toml and work/ directory.");
     }
 
-    // Ensure .ticketry/ (and its index.db) is gitignored.
+    // Ensure local-only index artifacts are gitignored.
     ensure_gitignore(&repo_root)?;
-    // If .ticketry/ was accidentally committed before, untrack it now.
-    // Redirect stderr to /dev/null to suppress "pathspec did not match"
-    // when .ticketry/ was never tracked (the common case on first init).
-    let _ = std::process::Command::new("git")
-        .args(["rm", "--cached", "-r", "-q", ".ticketry/"])
-        .current_dir(&repo_root)
-        .stderr(std::process::Stdio::null())
-        .status();
+    // Untrack local-only index files if they were ever committed. Do not
+    // `git rm --cached -r .ticketry/` — body templates under
+    // `.ticketry/templates/` are intentionally committed.
+    for local_only in [
+        ".ticketry/index.db",
+        ".ticketry/index.db-journal",
+        ".ticketry/autoindex-enabled",
+    ] {
+        let _ = std::process::Command::new("git")
+            .args(["rm", "--cached", "-q", local_only])
+            .current_dir(&repo_root)
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
 
     // Load config (guaranteed to exist at this point)
     let config = Config::load(&repo_root)?;
@@ -78,58 +84,42 @@ default_location = "work"
         );
     }
 
-    // Write AGENTS.md — append/update the ticketry section, never overwrite other content
-    let agents_path = repo_root.join("AGENTS.md");
-    let section = agents_md(&config);
-    const SECTION_HEADING: &str = "## Ticketry — ticket management";
-    const SECTION_END: &str = "[//]: # (END TICKETRY DESCRIPTION)";
-    if agents_path.exists() {
-        let existing = fs::read_to_string(&agents_path)?;
-        if let Some(start) = existing.find(SECTION_HEADING) {
-            // Replace the existing ticketry section up to the end sentinel (inclusive)
-            let after_start = start + SECTION_HEADING.len();
-            let end = existing[after_start..]
-                .find(SECTION_END)
-                .map(|i| after_start + i + SECTION_END.len())
-                .unwrap_or(existing.len());
-            let mut content = existing[..start].to_string();
-            content.push_str(&section);
-            content.push_str(&existing[end..]);
-            fs::write(&agents_path, content)?;
-        } else {
-            let mut content = existing;
-            if !content.ends_with('\n') {
-                content.push('\n');
-            }
-            content.push('\n');
-            content.push_str(&section);
-            fs::write(&agents_path, content)?;
+    // Agent instructions: standalone module under .instructions/ + @ include in AGENTS.md.
+    // (Do not embed marked bodies into AGENTS.md / CLAUDE.md.)
+    use ticketry_core::agents::{
+        install_module, migrate_legacy_root_sections, render_agents_section, CONFIG_MODULE_ID,
+        PRODUCT_MODULE_ID,
+    };
+
+    // Migrate older installs that embedded product/config prose between markers.
+    for root_file in ["AGENTS.md", "WORKFLOW.md"] {
+        if migrate_legacy_root_sections(&repo_root, root_file)? {
+            println!("Migrated legacy ticketry section out of {root_file}");
         }
-        println!("Updated AGENTS.md");
-    } else {
-        fs::write(&agents_path, &section)?;
-        println!("Created AGENTS.md");
     }
 
-    // Write CLAUDE.md: create with @include if absent, otherwise add include line
-    let claude_path = repo_root.join("CLAUDE.md");
-    if claude_path.exists() {
-        let existing = fs::read_to_string(&claude_path)?;
-        if !existing.contains("@AGENTS.md") {
-            let mut content = existing;
-            if !content.ends_with('\n') {
-                content.push('\n');
-            }
-            content.push_str("\n@AGENTS.md\n");
-            fs::write(&claude_path, content)?;
-            println!("Added @AGENTS.md include to existing CLAUDE.md");
-        } else {
-            println!("CLAUDE.md already includes AGENTS.md — skipping");
-        }
-    } else {
-        fs::write(&claude_path, "@AGENTS.md\n")?;
-        println!("Created CLAUDE.md");
-    }
+    let product_body = agents_md(&config);
+    let product = install_module(&repo_root, PRODUCT_MODULE_ID, &product_body)?;
+    println!(
+        "Installed agent product manual → {}",
+        product
+            .path
+            .strip_prefix(&repo_root)
+            .unwrap_or(&product.path)
+            .display()
+    );
+
+    let config_body = render_agents_section(&config, Some(&repo_root));
+    let config_mod = install_module(&repo_root, CONFIG_MODULE_ID, &config_body)?;
+    println!(
+        "Installed agent config summary → {}",
+        config_mod
+            .path
+            .strip_prefix(&repo_root)
+            .unwrap_or(&config_mod.path)
+            .display()
+    );
+    println!("Ensured @.instructions includes in AGENTS.md and @AGENTS.md in CLAUDE.md");
 
     // Install pre-commit hooks
     install_pre_commit_hook(&repo_root)?;
@@ -159,7 +149,7 @@ default_location = "work"
     println!("    export GIT_AUTHOR_NAME=\"Opus (PM)\"");
     println!("    export GIT_AUTHOR_EMAIL=\"opus@example.com\"");
     println!("  Git blame IS the attribution layer — no signatures.");
-    println!("  See AGENTS.md for details.");
+    println!("  See .instructions/ticketry.md (included from AGENTS.md) for details.");
     println!();
 
     Ok(())
@@ -372,21 +362,31 @@ fn agents_md(config: &Config) -> String {
 
 fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
     let gitignore = repo_root.join(".gitignore");
-    let entry = "/.ticketry/index.db";
+    // Local-only artifacts. Templates under .ticketry/templates/ stay committed.
+    const ENTRIES: &[&str] = &[
+        "/.ticketry/index.db",
+        "/.ticketry/index.db-journal",
+        "/.ticketry/autoindex-enabled",
+    ];
 
     if gitignore.exists() {
         let existing = fs::read_to_string(&gitignore)?;
-        if existing.lines().any(|l| l.trim() == entry) {
-            println!(".ticketry/index.db already gitignored — skipping");
-            return Ok(());
-        }
-
-        // Replace a broad /.ticketry/ entry so templates under .ticketry/ stay committable.
         let lines: Vec<&str> = existing.lines().collect();
         let has_broad_entry = lines.iter().any(|l| {
             let trimmed = l.trim();
             trimmed == "/.ticketry/" || trimmed == ".ticketry/"
         });
+
+        let missing: Vec<&str> = ENTRIES
+            .iter()
+            .copied()
+            .filter(|e| !existing.lines().any(|l| l.trim() == *e))
+            .collect();
+
+        if missing.is_empty() && !has_broad_entry {
+            println!(".ticketry local state already gitignored — skipping");
+            return Ok(());
+        }
 
         let mut content = if has_broad_entry {
             let filtered: Vec<&str> = lines
@@ -409,17 +409,26 @@ fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
             out
         };
 
-        content.push_str(entry);
-        content.push('\n');
+        for entry in ENTRIES {
+            if !content.lines().any(|l| l.trim() == *entry) {
+                content.push_str(entry);
+                content.push('\n');
+            }
+        }
         fs::write(&gitignore, content)?;
         if has_broad_entry {
-            println!("Replaced broad .ticketry/ gitignore entry with .ticketry/index.db");
+            println!("Replaced broad .ticketry/ gitignore entry with local-only paths");
         } else {
-            println!("Added .ticketry/index.db to .gitignore");
+            println!("Updated .gitignore with .ticketry local-only paths");
         }
     } else {
-        fs::write(&gitignore, format!("{entry}\n"))?;
-        println!("Created .gitignore with .ticketry/index.db");
+        let mut content = String::new();
+        for entry in ENTRIES {
+            content.push_str(entry);
+            content.push('\n');
+        }
+        fs::write(&gitignore, content)?;
+        println!("Created .gitignore with .ticketry local-only paths");
     }
     Ok(())
 }

@@ -33,7 +33,9 @@ never committed) enables fast queries across branches.
 | Doc | What it covers |
 |-----|----------------|
 | [mcp-setup.md](mcp-setup.md) | Configure `ticketry-mcp` for Claude Code, Cursor, and other MCP clients |
-| `AGENTS.md` (repo root) | Auto-generated agent instructions — regenerate with `ticketry agents --output AGENTS.md` |
+| `.instructions/ticketry.md` | Product manual for agents — written by `ticketry init` |
+| `.instructions/ticketry-config.md` | Config-derived agent summary — regenerate with `ticketry agents --output` |
+| `AGENTS.md` (repo root) | Repo-specific notes + `@.instructions/…` include lines |
 
 ## Internal specifications
 

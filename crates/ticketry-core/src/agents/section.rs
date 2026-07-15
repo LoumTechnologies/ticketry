@@ -2,6 +2,7 @@ use std::path::Path;
 
 use crate::config::Config;
 
+use super::includes::INSTRUCTIONS_DIR;
 use super::{render_agents_section, SECTION_END, SECTION_START};
 
 /// Extract the generated section body from `content` (text between sentinel markers).
@@ -20,10 +21,21 @@ pub fn extract_section_body(content: &str) -> Option<String> {
     Some(body.trim_end().to_string())
 }
 
-/// Compare delimited agent sections in `candidate_files` against the current config.
+/// Whether `rel_path` is a fully-owned standalone instruction module
+/// (whole file is generated content — no surrounding prose, no markers).
+fn is_standalone_module_path(rel_path: &str) -> bool {
+    let normalized = rel_path.replace('\\', "/");
+    normalized.starts_with(&format!("{INSTRUCTIONS_DIR}/")) && normalized.ends_with(".md")
+}
+
+/// Compare agent instruction content in `candidate_files` against the current config.
 ///
-/// Returns paths (relative to `repo_root`) whose committed section body differs
-/// from freshly rendered output. Files without sentinel markers are skipped.
+/// Returns paths (relative to `repo_root`) whose committed content differs from
+/// freshly rendered output.
+///
+/// - Standalone modules under `.instructions/` are compared as whole files.
+/// - Other files are only checked when they contain legacy sentinel markers;
+///   files without markers are skipped (not installed).
 pub fn find_stale_agent_sections(
     repo_root: &Path,
     config: &Config,
@@ -41,6 +53,14 @@ pub fn find_stale_agent_sections(
         let Ok(content) = std::fs::read_to_string(&path) else {
             continue;
         };
+
+        if is_standalone_module_path(name) {
+            if content.trim_end() != current_body {
+                stale.push(name.to_string());
+            }
+            continue;
+        }
+
         if !content.contains(SECTION_START) {
             continue;
         }
@@ -61,6 +81,8 @@ pub fn find_stale_agent_sections(
 ///
 /// The section is always wrapped with the sentinel markers so subsequent calls
 /// are idempotent.
+///
+/// Prefer [`super::install_module`] for new installs (standalone file + include).
 pub fn upsert_section(existing_file_content: &str, section_body: &str) -> String {
     let wrapped = format!(
         "{}\n{}\n{}",

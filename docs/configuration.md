@@ -63,9 +63,19 @@ Full schema and examples: [ticket-types.md](ticket-types.md).
 Regenerate the agent-facing summary after editing types:
 
 ```sh
-ticketry agents --output AGENTS.md
-ticketry agents --check    # warn if AGENTS.md section is stale
+ticketry agents --output   # rewrite .instructions/ticketry-config.md + ensure @ include
+ticketry agents --check    # warn if the module (or a legacy marker section) is stale
 ```
+
+The config summary is a **standalone module** under `.instructions/`, included from
+`AGENTS.md` with a single line:
+
+```markdown
+@.instructions/ticketry-config.md
+```
+
+`ticketry init` installs both the product manual (`.instructions/ticketry.md`) and
+this config module. Prefer that over embedding marked sections into root agent files.
 
 ## `[workflow]`
 

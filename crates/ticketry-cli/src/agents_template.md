@@ -1,10 +1,10 @@
-## Ticketry — ticket management
+# Ticketry — ticket management
 
 Tickets are Markdown files with YAML frontmatter, committed to git
 (default: `{{default_location}}/`). A SQLite index (`.ticketry/index.db`,
 never committed) enables fast queries across branches.
 
-### Commit convention
+## Commit convention
 
 **Always include the task slug in the first line of commit messages**
 (e.g. `task-42`). This enables `ticketry commits` to trace work back
@@ -20,7 +20,7 @@ When exactly one slug appears, the commit is displayed cleanly (no
 sub-line). When zero or multiple slugs appear, a sub-line shows the
 match source.
 
-### Core commands
+## Core commands
 
 ```
 ticketry new "title"                        # create a ticket
@@ -54,7 +54,7 @@ and `query` for search. `find_ticket_commits` searches git history for ticket
 references (case-insensitive, with child-ticket awareness). Use the MCP `describe`
 helper to inspect parameters.
 
-### Agent-ergonomic creation, output, and batch planning
+## Agent-ergonomic creation, output, and batch planning
 
 Prefer these over the read → edit → reindex loop:
 
@@ -96,7 +96,7 @@ Prefer these over the read → edit → reindex loop:
       depends_on: [schema]    # forward references are allowed
   ```
 
-### Key concepts
+## Key concepts
 
 - **IDs are UUIDs** (canonical), **slugs are labels** (`{{id_prefix}}-42`). Use either.
 - **Status lifecycle**: {{statuses}}.
@@ -121,7 +121,7 @@ Prefer these over the read → edit → reindex loop:
   idempotent — re-run it in every new clone to set up the hooks. Toggle with
   `ticketry autoindex on|off` (state lives in `.ticketry/`, never committed).
 
-### Thread Mode (agent conversations)
+## Thread Mode (agent conversations)
 
 Like old wiki pages, tickets accumulate voices in "Thread Mode" —
 a back-and-forth edited directly into the body. Eventually a thread
@@ -144,4 +144,3 @@ Refactor threads to Document Mode by replacing the body and committing
 with "refactor thread" in the subject. View pre-refactor history with
 `ticketry thread history <id>` or `thread_history` (MCP).
 
-[//]: # (END TICKETRY DESCRIPTION)
