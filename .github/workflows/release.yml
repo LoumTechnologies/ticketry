@@ -94,8 +94,16 @@ jobs:
           - target: aarch64-unknown-linux-gnu
             os: ubuntu-22.04
             use_cross: true
+          # Built on the arm64 image, not macos-13: the Intel macOS runner no
+          # longer schedules for this account. A macos-13 job is never assigned
+          # a runner, sits in the queue for GitHub's 24-hour limit, and is then
+          # cancelled — which skipped the release job and silently blocked every
+          # release. Apple's SDK ships both architectures, so an arm64 runner
+          # cross-compiles the x86_64 binary fine; it just cannot run it, hence
+          # no_smoke.
           - target: x86_64-apple-darwin
-            os: macos-13
+            os: macos-14
+            no_smoke: true
           - target: aarch64-apple-darwin
             os: macos-14
           - target: x86_64-pc-windows-msvc
@@ -123,10 +131,11 @@ jobs:
           fi
         shell: bash
 
-      # Never publish a binary that cannot start. Skipped for the cross-built
-      # aarch64 Linux target, which cannot run on the x86_64 runner.
+      # Never publish a binary that cannot start. Skipped wherever the runner
+      # cannot execute what it just built: the cross-built aarch64 Linux target,
+      # and the x86_64 macOS binary cross-compiled on an arm64 runner.
       - name: Smoke test
-        if: matrix.use_cross != true
+        if: matrix.use_cross != true && matrix.no_smoke != true
         run: |
           TARGET="${{ matrix.target }}"
           if [[ "$TARGET" == *windows* ]]; then
@@ -164,6 +173,34 @@ jobs:
         with:
           path: artifacts/
           merge-multiple: true
+
+      # A release missing a platform is worse than no release: install.sh 404s
+      # for those users with no indication anything is wrong upstream. Fail
+      # loudly here rather than publishing a partial set.
+      - name: Verify every platform is present
+        run: |
+          TAG="${{ needs.version.outputs.tag }}"
+          missing=0
+          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu \
+                        x86_64-apple-darwin aarch64-apple-darwin \
+                        x86_64-pc-windows-msvc; do
+            for bin in ticketry ticketry-mcp; do
+              case "$target" in
+                *windows*) asset="$bin-$TAG-$target.exe" ;;
+                *)         asset="$bin-$TAG-$target.tar.gz" ;;
+              esac
+              if [ -f "artifacts/$asset" ]; then
+                echo "ok      $asset"
+              else
+                echo "MISSING $asset"
+                missing=$((missing + 1))
+              fi
+            done
+          done
+          if [ "$missing" -gt 0 ]; then
+            echo "::error::$missing release asset(s) missing — refusing to publish a partial release."
+            exit 1
+          fi
 
       # install.sh / install.ps1 fetch this file and verify every download
       # against it before writing anything to disk.
