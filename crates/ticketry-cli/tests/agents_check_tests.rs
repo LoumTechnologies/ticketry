@@ -4,8 +4,8 @@ use std::path::Path;
 use std::process::Command;
 
 use ticketry_core::agents::{
-    install_module, module_rel_path, render_agents_section, upsert_section, CONFIG_MODULE_ID,
-    SECTION_END, SECTION_START,
+    install_module, module_rel_path, render_agents_section, render_product_module, upsert_section,
+    CONFIG_MODULE_ID, PRODUCT_MODULE_ID, SECTION_END, SECTION_START,
 };
 
 fn temp_repo() -> (tempfile::TempDir, std::path::PathBuf) {
@@ -259,4 +259,119 @@ old product body
     assert!(!agents.contains("[//]: # (END TICKETRY DESCRIPTION)"));
     assert!(agents.contains("@.instructions/ticketry.md"));
     assert!(repo.join(".instructions/ticketry.md").is_file());
+}
+
+// ── Product module (.instructions/ticketry.md) ───────────────────────────────
+//
+// The product manual is generated content, like the config summary. These pin
+// the two ways that broke before: `agents --output` wrote the *config* body
+// into the product module, and `--check` never looked at the product module at
+// all, so it drifted silently.
+
+#[test]
+fn agents_output_writes_the_product_body_to_the_product_module() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+
+    let rel = module_rel_path(PRODUCT_MODULE_ID);
+    let out = ticketry(&repo, &["agents", "--output", &rel]);
+    assert!(
+        out.status.success(),
+        "stderr={}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let written = fs::read_to_string(repo.join(&rel)).unwrap();
+    // The product manual, not the config section.
+    assert!(
+        written.starts_with("# Ticketry — ticket management"),
+        "product module got the wrong body:\n{written}"
+    );
+    assert!(
+        !written.contains("## Ticket Types"),
+        "product module must not receive the config section"
+    );
+}
+
+#[test]
+fn product_and_config_modules_get_different_bodies() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+
+    ticketry(
+        &repo,
+        &["agents", "--output", &module_rel_path(PRODUCT_MODULE_ID)],
+    );
+    ticketry(
+        &repo,
+        &["agents", "--output", &module_rel_path(CONFIG_MODULE_ID)],
+    );
+
+    let product = fs::read_to_string(repo.join(module_rel_path(PRODUCT_MODULE_ID))).unwrap();
+    let config = fs::read_to_string(repo.join(module_rel_path(CONFIG_MODULE_ID))).unwrap();
+    assert_ne!(product, config);
+}
+
+#[test]
+fn product_module_documents_how_to_install_ticketry() {
+    // A fresh cloud session clones the repo without the binary; the generated
+    // manual has to say how to get it.
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+    ticketry(
+        &repo,
+        &["agents", "--output", &module_rel_path(PRODUCT_MODULE_ID)],
+    );
+
+    let body = fs::read_to_string(repo.join(module_rel_path(PRODUCT_MODULE_ID))).unwrap();
+    assert!(body.contains("install.sh"), "missing install instructions");
+    assert!(
+        body.contains("cargo install --git"),
+        "missing from-source fallback"
+    );
+}
+
+#[test]
+fn agents_check_is_quiet_for_a_freshly_written_product_module() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+
+    let config = ticketry_core::Config::load(&repo).unwrap();
+    install_module(&repo, PRODUCT_MODULE_ID, &render_product_module(&config)).unwrap();
+    install_module(
+        &repo,
+        CONFIG_MODULE_ID,
+        &render_agents_section(&config, Some(&repo)),
+    )
+    .unwrap();
+
+    let out = ticketry(&repo, &["agents", "--check"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        !stderr.contains("stale"),
+        "in-sync modules must not warn, got: {stderr}"
+    );
+}
+
+#[test]
+fn agents_check_warns_when_the_product_module_is_edited_by_hand() {
+    let (_dir, repo) = temp_repo();
+    write_config(&repo);
+
+    let config = ticketry_core::Config::load(&repo).unwrap();
+    install_module(&repo, PRODUCT_MODULE_ID, &render_product_module(&config)).unwrap();
+    fs::write(
+        repo.join(module_rel_path(PRODUCT_MODULE_ID)),
+        "hand-edited, not generated\n",
+    )
+    .unwrap();
+
+    let out = ticketry(&repo, &["agents", "--check"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains(&module_rel_path(PRODUCT_MODULE_ID)),
+        "hand edits to the product module must be reported, got: {stderr}"
+    );
+    // `--check` never blocks a commit.
+    assert!(out.status.success());
 }

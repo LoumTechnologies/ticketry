@@ -5,8 +5,9 @@ use anyhow::Result;
 use clap::Args;
 use std::path::PathBuf;
 use ticketry_core::agents::{
-    find_stale_agent_sections, install_module, module_rel_path, render_agents_section,
-    upsert_section, CONFIG_MODULE_ID, DEFAULT_CHECK_FILES, INSTRUCTIONS_DIR, SECTION_START,
+    find_stale_agent_sections, install_module, is_standalone_module_path, module_id_from_rel,
+    module_rel_path, render_agents_section, render_module, upsert_section, CONFIG_MODULE_ID,
+    DEFAULT_CHECK_FILES, INSTRUCTIONS_DIR, SECTION_START,
 };
 
 #[derive(Args)]
@@ -66,6 +67,8 @@ pub fn run(args: AgentsArgs) -> Result<()> {
             print!("{section}");
         }
         Some(path) => {
+            // Body is chosen per module below: `.instructions/ticketry.md` is
+            // the product manual, not the config section.
             let abs = if path.is_absolute() {
                 path.clone()
             } else {
@@ -78,8 +81,10 @@ pub fn run(args: AgentsArgs) -> Result<()> {
             let rel_str = rel.to_string_lossy().replace('\\', "/");
 
             if is_standalone_module_path(&rel_str) {
-                let id = module_id_from_rel(&rel_str).unwrap_or(CONFIG_MODULE_ID);
-                let report = install_module(&repo_root, id, &section)?;
+                let id =
+                    module_id_from_rel(&rel_str).unwrap_or_else(|| CONFIG_MODULE_ID.to_string());
+                let body = render_module(&id, &config, Some(&repo_root));
+                let report = install_module(&repo_root, &id, &body)?;
                 eprintln!(
                     "Written to {}",
                     report
@@ -112,13 +117,4 @@ pub fn run(args: AgentsArgs) -> Result<()> {
     }
 
     Ok(())
-}
-
-fn is_standalone_module_path(rel_path: &str) -> bool {
-    rel_path.starts_with(&format!("{INSTRUCTIONS_DIR}/")) && rel_path.ends_with(".md")
-}
-
-fn module_id_from_rel(rel_path: &str) -> Option<&str> {
-    let name = rel_path.strip_prefix(&format!("{INSTRUCTIONS_DIR}/"))?;
-    name.strip_suffix(".md")
 }

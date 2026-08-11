@@ -4,6 +4,37 @@ Tickets are Markdown files with YAML frontmatter, committed to git
 (default: `work/`). A SQLite index (`.ticketry/index.db`,
 never committed) enables fast queries across branches.
 
+## If `ticketry` is not installed
+
+This repository's tickets are managed with ticketry, but the binary is not part
+of the repo. In a fresh environment — a cloud coding session, a CI job, a new
+clone — `ticketry` will not be on `PATH`. Install it before running any command
+below:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"     # same shell only; installs land here
+ticketry --version                       # confirm
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.ps1 | iex
+```
+
+The installer needs network access. If the environment is offline or the host is
+blocked, build from source instead (requires a Rust toolchain):
+
+```bash
+cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
+```
+
+The index is local and gitignored, so after installing in a fresh clone, run
+`ticketry index` once before querying — `ticketry list` has nothing to read
+until then. `ticketry init` is only for a repo that does not use ticketry yet;
+do not run it in a repo that already has `.ticketry.toml`.
+
 ## Commit convention
 
 **Always include the task slug in the first line of commit messages**

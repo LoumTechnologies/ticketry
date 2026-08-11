@@ -87,8 +87,8 @@ default_location = "work"
     // Agent instructions: standalone module under .instructions/ + @ include in AGENTS.md.
     // (Do not embed marked bodies into AGENTS.md / CLAUDE.md.)
     use ticketry_core::agents::{
-        install_module, migrate_legacy_root_sections, render_agents_section, CONFIG_MODULE_ID,
-        PRODUCT_MODULE_ID,
+        install_module, migrate_legacy_root_sections, render_agents_section, render_product_module,
+        CONFIG_MODULE_ID, PRODUCT_MODULE_ID,
     };
 
     // Migrate older installs that embedded product/config prose between markers.
@@ -98,7 +98,7 @@ default_location = "work"
         }
     }
 
-    let product_body = agents_md(&config);
+    let product_body = render_product_module(&config);
     let product = install_module(&repo_root, PRODUCT_MODULE_ID, &product_body)?;
     println!(
         "Installed agent product manual → {}",
@@ -348,16 +348,6 @@ fn default_body_template(type_name: &str) -> Option<&'static str> {
         "bug" => Some(include_str!("../body_templates/bug.md")),
         _ => Some(include_str!("../body_templates/task.md")),
     }
-}
-
-fn agents_md(config: &Config) -> String {
-    let template = include_str!("../agents_template.md");
-    template
-        .replace("{{statuses}}", &config.statuses.list.join(", "))
-        .replace("{{default_status}}", &config.statuses.default)
-        .replace("{{id_prefix}}", &config.ticket.id_prefix)
-        .replace("{{ms_prefix}}", &config.ticket.milestone_prefix)
-        .replace("{{default_location}}", &config.ticket.default_location)
 }
 
 fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {
