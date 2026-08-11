@@ -45,7 +45,14 @@ ticketry field <id> <key>                   # get a custom frontmatter field
 ticketry field <id> <key> <value>           # set it (e.g. preferred-model opus)
 ticketry field <id> <key> --unset           # remove it
 ticketry --quiet <command>                  # suppress health warnings, not errors (or TICKETRY_QUIET=1)
+ticketry update [--check|--dry-run]         # self-update from a published release
 ```
+
+`ticketry update` is the **only** command that touches the network, and only
+when invoked directly — there is no background version check. It replaces
+`ticketry` and `ticketry-mcp` in place after verifying `SHA256SUMS`, so a failed
+check leaves the existing install untouched. `--check` reports without
+installing; `--tag <TAG>` pins a release.
 
 Append `--help` to any command for full flag reference.
 

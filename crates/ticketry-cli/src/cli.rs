@@ -87,6 +87,8 @@ pub enum Command {
     Agents(super::commands::agents::AgentsArgs),
     /// Generate shell completion scripts for bash, zsh, or fish
     Completions(super::commands::completions::CompletionsArgs),
+    /// Update ticketry to the latest published release
+    Update(super::commands::update::UpdateArgs),
 }
 
 #[derive(Args)]

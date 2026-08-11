@@ -41,6 +41,7 @@ fn main() -> Result<()> {
         Command::Autoindex(args) => commands::autoindex::run(args),
         Command::Agents(args) => commands::agents::run(args),
         Command::Completions(args) => commands::completions::run(args),
+        Command::Update(args) => commands::update::run(args),
         Command::FixDepends(args) => {
             let (repo_root, _config, db, branch) = commands::open_db_quiet()?;
             for file in &args.files {

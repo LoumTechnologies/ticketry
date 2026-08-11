@@ -27,6 +27,7 @@ pub mod show;
 pub mod status;
 pub mod sync;
 pub mod thread;
+pub mod update;
 pub mod workflow_guard;
 
 use anyhow::{Context, Result};

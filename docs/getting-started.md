@@ -43,6 +43,18 @@ cargo install --path crates/ticketry-mcp   # optional MCP server
 
 Either `cargo install` route puts the binaries in `~/.cargo/bin`.
 
+### Staying up to date
+
+```sh
+ticketry update           # install the latest release
+ticketry update --check   # report whether one is available, install nothing
+```
+
+This replaces both binaries in place after verifying the release checksums. It
+is the only ticketry command that uses the network, and it never runs on its own
+— there is no background version check. If you installed via `cargo install`,
+re-run that instead.
+
 ## Initialize a repository
 
 Ticketry requires a git repository. Run `git init` first if needed, then:

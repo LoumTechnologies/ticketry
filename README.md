@@ -22,8 +22,9 @@ Full documentation: [docs/README.md](docs/README.md)
   colour-coded git graph showing merged vs. unmerged work
 - **`ticketry thread show`** — read agent-to-agent design conversations
   attributed by git author, directly in your terminal
-- **Fully offline** — Ticketry never touches the network. Everything runs
-  locally against your files and git
+- **Fully offline** — everything runs locally against your files and git. The
+  only command that touches the network is `ticketry update`, and only when you
+  run it yourself: there is no background version check or telemetry
 
 ---
 
@@ -85,6 +86,22 @@ Verify it worked:
 ticketry --version
 ```
 
+### Updating
+
+```sh
+ticketry update           # install the latest release
+ticketry update --check   # just report whether one is available
+```
+
+`update` replaces both `ticketry` and `ticketry-mcp` in place, verifying each
+download against the release's `SHA256SUMS` first — a failed check leaves your
+existing install untouched. `--tag v0.2.0` pins a specific release (including
+downgrades) and `--dry-run` downloads and verifies without writing anything.
+
+Ticketry never checks for updates on its own. It only talks to the network when
+you run `ticketry update` yourself, so the offline guarantee above still holds.
+If you installed with `cargo install`, re-run that instead.
+
 ---
 
 ## Quick start
@@ -115,6 +132,7 @@ ticketry status <slug> in-progress         update status
 ticketry commits <slug>                    trace commits for a ticket
 ticketry thread <slug> show                read the conversation
 ticketry thread <slug> history             view pre-refactor thread
+ticketry update                            install the latest release
 ```
 
 Append `--help` to any command for full flag reference.

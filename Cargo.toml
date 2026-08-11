@@ -43,6 +43,10 @@ ignore = "0.4"
 uuid = { version = "1", features = ["v4"] }
 regex = "1"
 pulldown-cmark = "0.12"
+# Pure-Rust SHA-256 for `ticketry update` release verification. Deliberately not
+# a TLS/HTTP stack: those pull in native code (openssl/ring) and openssl in the
+# graph is what kept the cross-compiled and Windows release builds broken.
+sha2 = "0.10"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }

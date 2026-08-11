@@ -165,6 +165,9 @@ Next steps:
 To wire the MCP server into an AI agent, run:
   ticketry mcp-setup
 
+To upgrade later, run:
+  ticketry update
+
 Or add it manually to claude_desktop_config.json:
   "ticketry": { "command": "$INSTALL_DIR/ticketry-mcp" }
 EOF
