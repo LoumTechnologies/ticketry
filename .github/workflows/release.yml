@@ -117,9 +117,22 @@ jobs:
       - name: Build
         run: |
           if [ "${{ matrix.use_cross }}" = "true" ]; then
-            cross build --release --bin ticketry --bin ticketry-mcp --target ${{ matrix.target }}
+            cross build --release --locked --bin ticketry --bin ticketry-mcp --target ${{ matrix.target }}
           else
-            cargo build --release --bin ticketry --bin ticketry-mcp --target ${{ matrix.target }}
+            cargo build --release --locked --bin ticketry --bin ticketry-mcp --target ${{ matrix.target }}
+          fi
+        shell: bash
+
+      # Never publish a binary that cannot start. Skipped for the cross-built
+      # aarch64 Linux target, which cannot run on the x86_64 runner.
+      - name: Smoke test
+        if: matrix.use_cross != true
+        run: |
+          TARGET="${{ matrix.target }}"
+          if [[ "$TARGET" == *windows* ]]; then
+            "target/$TARGET/release/ticketry.exe" --version
+          else
+            "target/$TARGET/release/ticketry" --version
           fi
         shell: bash
 
