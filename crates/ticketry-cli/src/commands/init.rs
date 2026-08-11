@@ -1,8 +1,24 @@
 use anyhow::{bail, Result};
+use clap::Args;
 use std::fs;
+use std::io::{IsTerminal, Write};
 use ticketry_core::{config::DEFAULT_AUTOMATIONS_TOML, templates, Config};
 
-pub fn run() -> Result<()> {
+use super::session_hook;
+
+#[derive(Args)]
+pub struct InitArgs {
+    /// Install the Claude Code SessionStart hook that installs ticketry in
+    /// cloud coding sessions, without prompting.
+    #[arg(long, conflicts_with = "no_session_hook")]
+    pub session_hook: bool,
+
+    /// Skip the SessionStart hook without prompting.
+    #[arg(long = "no-session-hook", conflicts_with = "session_hook")]
+    pub no_session_hook: bool,
+}
+
+pub fn run(args: InitArgs) -> Result<()> {
     let cwd = std::env::current_dir()?;
     let repo_root = match ticketry_core::git::find_repo_root(&cwd) {
         Ok(r) => r,
@@ -87,8 +103,8 @@ default_location = "work"
     // Agent instructions: standalone module under .instructions/ + @ include in AGENTS.md.
     // (Do not embed marked bodies into AGENTS.md / CLAUDE.md.)
     use ticketry_core::agents::{
-        install_module, migrate_legacy_root_sections, render_agents_section, CONFIG_MODULE_ID,
-        PRODUCT_MODULE_ID,
+        install_module, migrate_legacy_root_sections, render_agents_section, render_product_module,
+        CONFIG_MODULE_ID, PRODUCT_MODULE_ID,
     };
 
     // Migrate older installs that embedded product/config prose between markers.
@@ -98,7 +114,7 @@ default_location = "work"
         }
     }
 
-    let product_body = agents_md(&config);
+    let product_body = render_product_module(&config);
     let product = install_module(&repo_root, PRODUCT_MODULE_ID, &product_body)?;
     println!(
         "Installed agent product manual → {}",
@@ -130,6 +146,8 @@ default_location = "work"
     install_auto_index_hooks(&repo_root)?;
     crate::commands::autoindex::enable(&ticketry_dir)?;
     println!("Enabled background auto-indexing (toggle with `ticketry autoindex on|off`)");
+
+    maybe_install_session_hook(&repo_root, &args)?;
 
     println!("ticketry initialized. Run `ticketry index` to build the database.");
     println!();
@@ -350,14 +368,83 @@ fn default_body_template(type_name: &str) -> Option<&'static str> {
     }
 }
 
-fn agents_md(config: &Config) -> String {
-    let template = include_str!("../agents_template.md");
-    template
-        .replace("{{statuses}}", &config.statuses.list.join(", "))
-        .replace("{{default_status}}", &config.statuses.default)
-        .replace("{{id_prefix}}", &config.ticket.id_prefix)
-        .replace("{{ms_prefix}}", &config.ticket.milestone_prefix)
-        .replace("{{default_location}}", &config.ticket.default_location)
+/// Offer (or, with a flag, just do) the Claude Code `SessionStart` hook.
+///
+/// The prompt only appears on a TTY. `init` is run by scripts, CI, and agents,
+/// and blocking those on stdin nobody will type into would be worse than not
+/// offering at all — so non-interactive runs print how to opt in and move on.
+fn maybe_install_session_hook(repo_root: &std::path::Path, args: &InitArgs) -> Result<()> {
+    if args.no_session_hook {
+        return Ok(());
+    }
+
+    let already_installed = repo_root.join(session_hook::HOOK_SCRIPT_REL).exists();
+
+    let wanted = if args.session_hook {
+        true
+    } else if already_installed {
+        // Keep the registration in settings.json in step, but do not re-ask.
+        true
+    } else if std::io::stdin().is_terminal() {
+        prompt_yes_no(
+            "\nSet up a Claude Code SessionStart hook so cloud sessions install\n\
+             ticketry automatically? [y/N] ",
+        )?
+    } else {
+        println!();
+        println!("Tip: `ticketry init --session-hook` adds a Claude Code SessionStart hook");
+        println!("that installs ticketry automatically in cloud coding sessions.");
+        false
+    };
+
+    if !wanted {
+        return Ok(());
+    }
+
+    let report = session_hook::install(repo_root)?;
+    let rel = |p: &std::path::Path| p.strip_prefix(repo_root).unwrap_or(p).display().to_string();
+
+    if report.script_written {
+        println!("Installed SessionStart hook → {}", rel(&report.script));
+    } else {
+        println!(
+            "SessionStart hook already present → {}",
+            rel(&report.script)
+        );
+    }
+    if report.settings_changed {
+        println!("Registered the hook in {}", rel(&report.settings));
+    }
+
+    // A hook inside an ignored directory never reaches anyone else's session,
+    // which would make this whole feature a silent no-op.
+    if session_hook::is_git_ignored(repo_root, session_hook::SETTINGS_REL) {
+        println!();
+        println!(
+            "warning: {} is gitignored, so the hook will not",
+            session_hook::SETTINGS_REL
+        );
+        println!("reach cloud sessions. Git cannot re-include a file inside an ignored");
+        println!("directory, so replace a broad `.claude/` rule in .gitignore with the");
+        println!("specific local-only paths instead, e.g. `.claude/settings.local.json`.");
+    } else {
+        println!("Commit both files so other people's sessions pick the hook up.");
+    }
+
+    Ok(())
+}
+
+fn prompt_yes_no(question: &str) -> Result<bool> {
+    print!("{question}");
+    std::io::stdout().flush()?;
+    let mut answer = String::new();
+    if std::io::stdin().read_line(&mut answer)? == 0 {
+        return Ok(false); // EOF — treat as declined.
+    }
+    Ok(matches!(
+        answer.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
 }
 
 fn ensure_gitignore(repo_root: &std::path::Path) -> Result<()> {

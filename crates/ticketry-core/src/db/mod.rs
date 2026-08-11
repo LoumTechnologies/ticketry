@@ -788,7 +788,8 @@ default = "todo"
         let db = open_temp_db(&dir);
         let branch = "main";
 
-        db.upsert_ticket(&mk_ticket("task-corrupt", branch)).unwrap();
+        db.upsert_ticket(&mk_ticket("task-corrupt", branch))
+            .unwrap();
 
         // Corrupt the stored updated_at so RFC-3339 parsing fails.
         db.conn

@@ -22,17 +22,22 @@ pub mod new;
 pub mod note;
 pub mod plan;
 pub mod refs;
+pub mod session_hook;
 pub mod set;
 pub mod show;
 pub mod status;
 pub mod sync;
 pub mod thread;
+pub mod update;
 pub mod workflow_guard;
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use ticketry_core::{Config, Database, Ticket};
+
+/// Upstream repository, used to build release and install-script URLs.
+pub const TICKETRY_REPO: &str = "LoumTechnologies/ticketry";
 
 /// Set from `--quiet` / `TICKETRY_QUIET` in `main()`. Suppresses the
 /// health-check warning footer printed by [`open_db`]. Real errors (anything
@@ -197,10 +202,7 @@ mod tests {
 
     #[test]
     fn test_warn_reindex_failed_formats_message() {
-        let err = ticketry_core::Error::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "database is locked",
-        ));
+        let err = ticketry_core::Error::Io(std::io::Error::other("database is locked"));
         // Just verify that warn_reindex_failed runs without panicking
         // and emits to stderr (which is captured by the test harness).
         warn_reindex_failed(&err);

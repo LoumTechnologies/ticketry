@@ -22,8 +22,9 @@ Full documentation: [docs/README.md](docs/README.md)
   colour-coded git graph showing merged vs. unmerged work
 - **`ticketry thread show`** — read agent-to-agent design conversations
   attributed by git author, directly in your terminal
-- **Fully offline** — Ticketry never touches the network. Everything runs
-  locally against your files and git
+- **Fully offline** — everything runs locally against your files and git. The
+  only command that touches the network is `ticketry update`, and only when you
+  run it yourself: there is no background version check or telemetry
 
 ---
 
@@ -32,22 +33,102 @@ Full documentation: [docs/README.md](docs/README.md)
 **macOS / Linux:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/loumtech/ticketry/master/install.ps1 | iex
+irm https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.ps1 | iex
+```
+
+**From source** (needs a [Rust toolchain](https://rustup.rs)):
+```sh
+cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
 ```
 
 Both `ticketry` (CLI) and `ticketry-mcp` (MCP server) are installed to
-`~/.local/bin` by default.
+`~/.local/bin` by default (`%LOCALAPPDATA%\Programs\ticketry` on Windows).
+Every download is verified against the release's `SHA256SUMS`.
+
+<details>
+<summary>Install options</summary>
+
+| Variable | Effect |
+|---|---|
+| `INSTALL_DIR=/usr/local/bin` | install somewhere else |
+| `VERSION=v0.1.0` | install a specific release instead of the latest |
+| `SKIP_VERIFY=1` | skip checksum verification (not recommended) |
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | INSTALL_DIR=/usr/local/bin bash
+```
+
+On Windows, set `$env:VERSION` / `$env:TICKETRY_INSTALL_DIR` before piping to `iex`.
+
+Prefer to read before you run? The installer is a single readable file:
+[`install.sh`](install.sh) / [`install.ps1`](install.ps1). You can also grab a
+binary straight from the [releases page](https://github.com/LoumTechnologies/ticketry/releases).
+
+</details>
+
+Supported platforms: Linux (x86_64, aarch64), macOS (Intel, Apple Silicon),
+and Windows (x86_64; ARM64 runs it under emulation).
 
 > **PATH note:** if `~/.local/bin` is not on your PATH, add it:
 >
 > ```sh
 > echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc  # or ~/.bashrc
 > ```
+
+Verify it worked:
+
+```sh
+ticketry --version
+```
+
+### Updating
+
+```sh
+ticketry update           # install the latest release
+ticketry update --check   # just report whether one is available
+```
+
+`update` replaces both `ticketry` and `ticketry-mcp` in place, verifying each
+download against the release's `SHA256SUMS` first — a failed check leaves your
+existing install untouched. `--tag v0.2.0` pins a specific release (including
+downgrades) and `--dry-run` downloads and verifies without writing anything.
+
+Ticketry never checks for updates on its own. It only talks to the network when
+you run `ticketry update` yourself, so the offline guarantee above still holds.
+If you installed with `cargo install`, re-run that instead.
+
+### AI coding agents in the cloud
+
+A cloud coding session (Claude Code on the web, CI, any fresh container) clones
+your repo but not the binary, so `ticketry list` fails until something installs
+it. `ticketry init` offers to set up a Claude Code `SessionStart` hook that does
+it for you:
+
+```sh
+ticketry init                  # prompts when run interactively
+ticketry init --session-hook   # install it without prompting
+ticketry init --no-session-hook
+```
+
+It writes `.claude/hooks/session-start.sh` and registers it in
+`.claude/settings.json` — **commit both** so everyone's sessions pick it up. The
+hook installs ticketry, runs `init` and `index`, and persists `PATH` for the
+session. It only runs in remote sessions (`CLAUDE_CODE_REMOTE`), so it never
+touches the toolchain on your own machine, and it exits cleanly if the install
+fails rather than blocking session startup.
+
+> If `.claude/` is gitignored, the hook can't reach anyone else's session — git
+> cannot re-include a file inside an ignored directory. `init` warns when it
+> detects this; narrow the rule to `.claude/settings.local.json` instead.
+
+Agents that read `AGENTS.md` also get manual install instructions from the
+generated `.instructions/ticketry.md`, so the hook is a convenience, not a
+requirement.
 
 ---
 
@@ -79,6 +160,7 @@ ticketry status <slug> in-progress         update status
 ticketry commits <slug>                    trace commits for a ticket
 ticketry thread <slug> show                read the conversation
 ticketry thread <slug> history             view pre-refactor thread
+ticketry update                            install the latest release
 ```
 
 Append `--help` to any command for full flag reference.

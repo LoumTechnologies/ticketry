@@ -953,7 +953,7 @@ fn fire_automations_depth_three_chain_always_terminates() {
             &ids[5],
             &fields_of(&[]),
             &event,
-            &[automation.clone()],
+            std::slice::from_ref(&automation),
             &db,
             branch,
             start_depth,

@@ -22,7 +22,7 @@ ticketry commits <slug-or-id> [<slug-or-id>...]
 The command searches all branches by default and renders an ASCII graph showing
 where matching commits sit relative to merges and unrelated work.
 
-![](commits.gif)
+![ticketry commits task-1](screenshots/commits.gif)
 
 ```sh gif="commits.gif"
 ticketry commits task-1

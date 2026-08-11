@@ -279,7 +279,7 @@ fn get_ticket_cross_branch_returns_branch_states() {
     .expect("cross branch");
 
     assert_eq!(result["present_on_current_branch"], false);
-    assert!(result["branch_states"].as_array().unwrap().len() >= 1);
+    assert!(!result["branch_states"].as_array().unwrap().is_empty());
 }
 
 #[test]

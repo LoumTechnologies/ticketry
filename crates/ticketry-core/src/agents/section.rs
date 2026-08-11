@@ -23,9 +23,16 @@ pub fn extract_section_body(content: &str) -> Option<String> {
 
 /// Whether `rel_path` is a fully-owned standalone instruction module
 /// (whole file is generated content — no surrounding prose, no markers).
-fn is_standalone_module_path(rel_path: &str) -> bool {
+pub fn is_standalone_module_path(rel_path: &str) -> bool {
     let normalized = rel_path.replace('\\', "/");
     normalized.starts_with(&format!("{INSTRUCTIONS_DIR}/")) && normalized.ends_with(".md")
+}
+
+/// The module id a standalone `.instructions/<id>.md` path refers to.
+pub fn module_id_from_rel(rel_path: &str) -> Option<String> {
+    let normalized = rel_path.replace('\\', "/");
+    let name = normalized.strip_prefix(&format!("{INSTRUCTIONS_DIR}/"))?;
+    name.strip_suffix(".md").map(str::to_string)
 }
 
 /// Compare agent instruction content in `candidate_files` against the current config.
@@ -55,7 +62,14 @@ pub fn find_stale_agent_sections(
         };
 
         if is_standalone_module_path(name) {
-            if content.trim_end() != current_body {
+            // Each standalone module renders from its own template: comparing
+            // the product manual against the config section would report it
+            // permanently stale.
+            let expected = match module_id_from_rel(name) {
+                Some(id) => super::render_module(&id, config, Some(repo_root)),
+                None => current.clone(),
+            };
+            if content.trim_end() != expected.trim_end() {
                 stale.push(name.to_string());
             }
             continue;

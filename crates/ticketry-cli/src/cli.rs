@@ -24,7 +24,7 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Initialize ticketry in the current git repository
-    Init,
+    Init(super::commands::init::InitArgs),
     /// List tickets.  Any status name works as a shortcut subcommand:
     /// `ticketry list done`, `ticketry list todo`, `ticketry list in-progress`, etc.
     /// Also supports `next` and `blocked` subcommands.
@@ -87,6 +87,8 @@ pub enum Command {
     Agents(super::commands::agents::AgentsArgs),
     /// Generate shell completion scripts for bash, zsh, or fish
     Completions(super::commands::completions::CompletionsArgs),
+    /// Update ticketry to the latest published release
+    Update(super::commands::update::UpdateArgs),
 }
 
 #[derive(Args)]

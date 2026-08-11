@@ -14,17 +14,46 @@ DEMO=$(bash "$TESTDIR/_getting_started_setup.sh" 2>/dev/null) && cd "$DEMO"
 **macOS / Linux:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | bash
 ```
 
-**From source** (this repository):
+**Windows (PowerShell):**
+
+```powershell
+irm https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.ps1 | iex
+```
+
+Both binaries install to `~/.local/bin` by default
+(`%LOCALAPPDATA%\Programs\ticketry` on Windows), and each download is verified
+against the release's `SHA256SUMS`. See the
+[README](../README.md#install) for `INSTALL_DIR`, `VERSION`, and other options.
+
+**From source** (needs a [Rust toolchain](https://rustup.rs)):
+
+```sh
+cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
+```
+
+From a clone of this repository:
 
 ```sh
 cargo install --path crates/ticketry-cli
 cargo install --path crates/ticketry-mcp   # optional MCP server
 ```
 
-Both binaries install to `~/.cargo/bin` by default.
+Either `cargo install` route puts the binaries in `~/.cargo/bin`.
+
+### Staying up to date
+
+```sh
+ticketry update           # install the latest release
+ticketry update --check   # report whether one is available, install nothing
+```
+
+This replaces both binaries in place after verifying the release checksums. It
+is the only ticketry command that uses the network, and it never runs on its own
+— there is no background version check. If you installed via `cargo install`,
+re-run that instead.
 
 ## Initialize a repository
 

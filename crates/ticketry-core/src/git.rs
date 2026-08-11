@@ -652,9 +652,9 @@ pub fn read_ticket_files_from_branch(
         } else {
             format!("{}/", root.trim_end_matches('/'))
         };
-        let name = match entry.name() {
-            Some(n) => n,
-            None => return git2::TreeWalkResult::Ok,
+        // git2 0.21 returns Err (was None) for non-UTF-8 entry names; skip them either way.
+        let Ok(name) = entry.name() else {
+            return git2::TreeWalkResult::Ok;
         };
 
         // Skip .git and .ticketry directories
@@ -909,6 +909,6 @@ mod tests {
             "ticket commits should match, unrelated should not"
         );
         // Newest commit first — unrelated README change must not match.
-        assert_eq!(results[0].1, false, "subject: {}", results[0].0.subject);
+        assert!(!results[0].1, "subject: {}", results[0].0.subject);
     }
 }

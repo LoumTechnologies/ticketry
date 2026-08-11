@@ -4,6 +4,41 @@ Tickets are Markdown files with YAML frontmatter, committed to git
 (default: `{{default_location}}/`). A SQLite index (`.ticketry/index.db`,
 never committed) enables fast queries across branches.
 
+## If `ticketry` is not installed
+
+This repository's tickets are managed with ticketry, but the binary is not part
+of the repo. In a fresh environment — a cloud coding session, a CI job, a new
+clone — `ticketry` will not be on `PATH`. Install it before running any command
+below:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | bash
+export PATH="$HOME/.local/bin:$PATH"     # same shell only; installs land here
+ticketry --version                       # confirm
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.ps1 | iex
+```
+
+The installer needs network access. If the environment is offline or the host is
+blocked, build from source instead (requires a Rust toolchain):
+
+```bash
+cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
+```
+
+`ticketry init` is idempotent and safe to re-run: git hooks live in `.git/hooks`
+and the SQLite index is gitignored, so neither survives a clone. Run `ticketry
+init` once per clone to restore them, then `ticketry index` — `ticketry list`
+has nothing to read until the index exists.
+
+If this repo has `.claude/hooks/session-start.sh`, that is already automated:
+the hook installs ticketry and builds the index at the start of every cloud
+session. Add it with `ticketry init --session-hook`.
+
 ## Commit convention
 
 **Always include the task slug in the first line of commit messages**
@@ -45,7 +80,14 @@ ticketry field <id> <key>                   # get a custom frontmatter field
 ticketry field <id> <key> <value>           # set it (e.g. preferred-model opus)
 ticketry field <id> <key> --unset           # remove it
 ticketry --quiet <command>                  # suppress health warnings, not errors (or TICKETRY_QUIET=1)
+ticketry update [--check|--dry-run]         # self-update from a published release
 ```
+
+`ticketry update` is the **only** command that touches the network, and only
+when invoked directly — there is no background version check. It replaces
+`ticketry` and `ticketry-mcp` in place after verifying `SHA256SUMS`, so a failed
+check leaves the existing install untouched. `--check` reports without
+installing; `--tag <TAG>` pins a release.
 
 Append `--help` to any command for full flag reference.
 

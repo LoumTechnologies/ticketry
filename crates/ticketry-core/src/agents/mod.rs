@@ -25,22 +25,54 @@ pub use includes::{
     config_module_path, effectively_includes, ensure_claude_agents_pointer, ensure_include,
     has_include, include_line, install_module, migrate_legacy_root_sections, module_path,
     module_rel_path, product_module_path, remove_include, strip_legacy_config_section,
-    strip_legacy_product_section, AGENTS_POINTER, CONFIG_MODULE_ID, INCLUDE_TARGETS,
-    INSTRUCTIONS_DIR, LEGACY_PRODUCT_END, LEGACY_PRODUCT_HEADING, PRODUCT_MODULE_ID, IncludeChange,
-    ModuleInstallReport,
+    strip_legacy_product_section, IncludeChange, ModuleInstallReport, AGENTS_POINTER,
+    CONFIG_MODULE_ID, INCLUDE_TARGETS, INSTRUCTIONS_DIR, LEGACY_PRODUCT_END,
+    LEGACY_PRODUCT_HEADING, PRODUCT_MODULE_ID,
 };
-pub use section::{extract_section_body, find_stale_agent_sections, upsert_section};
+pub use section::{
+    extract_section_body, find_stale_agent_sections, is_standalone_module_path, module_id_from_rel,
+    upsert_section,
+};
 
 /// Sentinel markers used to delimit a generated section when embedding into a
 /// mixed file (legacy). Prefer [`install_module`] for new installs.
 pub const SECTION_START: &str = "<!-- ticketry:agents:start -->";
 pub const SECTION_END: &str = "<!-- ticketry:agents:end -->";
 
+/// Render the product manual installed at `.instructions/ticketry.md`.
+///
+/// This is generated content — never hand-edit the installed file, because
+/// `ticketry init` and `ticketry agents --output .instructions/ticketry.md`
+/// both rewrite it wholesale. Edit `product_template.md` instead.
+///
+/// Lives in core (rather than the CLI) so `init`, `agents`, and the staleness
+/// check all render from one source; when it lived in the CLI, `agents` had no
+/// way to reach it and wrote the *config* body into this module instead.
+pub fn render_product_module(config: &Config) -> String {
+    include_str!("product_template.md")
+        .replace("{{statuses}}", &config.statuses.list.join(", "))
+        .replace("{{default_status}}", &config.statuses.default)
+        .replace("{{id_prefix}}", &config.ticket.id_prefix)
+        .replace("{{ms_prefix}}", &config.ticket.milestone_prefix)
+        .replace("{{default_location}}", &config.ticket.default_location)
+}
+
+/// Render whichever module `id` names, so callers that resolve an id from a
+/// path get the matching body rather than always getting the config section.
+pub fn render_module(id: &str, config: &Config, repo_root: Option<&Path>) -> String {
+    if id == PRODUCT_MODULE_ID {
+        render_product_module(config)
+    } else {
+        render_agents_section(config, repo_root)
+    }
+}
+
 /// Default files checked by `ticketry agents --check`.
 ///
 /// The primary path is the standalone config module. Legacy root files are
 /// still scanned so existing marker-based installs keep warning until migrated.
 pub const DEFAULT_CHECK_FILES: &[&str] = &[
+    ".instructions/ticketry.md",
     ".instructions/ticketry-config.md",
     "AGENTS.md",
     "WORKFLOW.md",

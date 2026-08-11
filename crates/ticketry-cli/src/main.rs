@@ -12,7 +12,7 @@ fn main() -> Result<()> {
     commands::set_quiet(cli.quiet);
 
     match cli.command {
-        Command::Init => commands::init::run(),
+        Command::Init(args) => commands::init::run(args),
         Command::List(args) => commands::list::run(args),
         Command::Show(args) => commands::show::run(args),
         Command::Status(args) => commands::status::run(args),
@@ -41,6 +41,7 @@ fn main() -> Result<()> {
         Command::Autoindex(args) => commands::autoindex::run(args),
         Command::Agents(args) => commands::agents::run(args),
         Command::Completions(args) => commands::completions::run(args),
+        Command::Update(args) => commands::update::run(args),
         Command::FixDepends(args) => {
             let (repo_root, _config, db, branch) = commands::open_db_quiet()?;
             for file in &args.files {

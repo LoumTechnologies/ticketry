@@ -27,7 +27,11 @@ serde_json = "1"
 serde_yaml = "0.9"
 toml = "0.8"
 rusqlite = { version = "0.31", features = ["bundled"] }
-git2 = "0.19"
+# ticketry is fully offline: only local repository reads (Repository, BranchType)
+# are used, never remotes. Disabling default features drops the `https`/`ssh`
+# transports, and with them openssl-sys and libssh2-sys — which otherwise break
+# cross-compiled and Windows release builds.
+git2 = { version = "0.21", default-features = false }
 chrono = { version = "0.4", features = ["serde"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
@@ -39,6 +43,10 @@ ignore = "0.4"
 uuid = { version = "1", features = ["v4"] }
 regex = "1"
 pulldown-cmark = "0.12"
+# Pure-Rust SHA-256 for `ticketry update` release verification. Deliberately not
+# a TLS/HTTP stack: those pull in native code (openssl/ring) and openssl in the
+# graph is what kept the cross-compiled and Windows release builds broken.
+sha2 = "0.10"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
