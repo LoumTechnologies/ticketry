@@ -39,15 +39,16 @@ jobs:
           # Find latest semver tag
           LATEST=$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -1)
           if [ -z "$LATEST" ]; then
-            LATEST="v0.0.0"
+            # No tags yet: the first release takes the workspace version verbatim
+            # rather than bumping v0.0.0 to a surprising v0.0.1.
+            CRATE_VER=$(sed -n '/^\[workspace\.package\]/,/^\[/s/^version *= *"\(.*\)"/\1/p' Cargo.toml | head -1)
+            echo "tag=v${CRATE_VER:-0.1.0}" >> $GITHUB_OUTPUT
+            echo "skip=false" >> $GITHUB_OUTPUT
+            exit 0
           fi
 
-          # Collect commits since last tag (or all commits if no tag yet)
-          if [ "$LATEST" = "v0.0.0" ]; then
-            COMMITS=$(git log --format="%s" HEAD)
-          else
-            COMMITS=$(git log --format="%s" "${LATEST}..HEAD")
-          fi
+          # Collect commits since the last tag (the untagged case exited above)
+          COMMITS=$(git log --format="%s" "${LATEST}..HEAD")
 
           if [ -z "$COMMITS" ]; then
             echo "skip=true" >> $GITHUB_OUTPUT
@@ -151,6 +152,16 @@ jobs:
           path: artifacts/
           merge-multiple: true
 
+      # install.sh / install.ps1 fetch this file and verify every download
+      # against it before writing anything to disk.
+      - name: Generate checksums
+        run: |
+          cd artifacts
+          # Write outside the directory first so the sums file cannot list itself.
+          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS"
+          mv "$RUNNER_TEMP/SHA256SUMS" SHA256SUMS
+          cat SHA256SUMS
+
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
@@ -161,16 +172,23 @@ jobs:
 
             **macOS / Linux**
             ```sh
-            curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh | bash
+            curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | bash
             ```
 
             **Windows (PowerShell)**
             ```powershell
-            irm https://raw.githubusercontent.com/loumtech/ticketry/master/install.ps1 | iex
+            irm https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.ps1 | iex
             ```
 
-            Installs both `ticketry` (CLI) and `ticketry-mcp` (MCP server).
+            Installs both `ticketry` (CLI) and `ticketry-mcp` (MCP server), and
+            verifies each download against `SHA256SUMS`.
+
+            **From source** (needs a Rust toolchain):
+            ```sh
+            cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
+            ```
 
             ### Manual download
             Pick the archive for your platform from the assets below.
             Extract and place the binaries somewhere on your `PATH`.
+            Verify with `sha256sum -c SHA256SUMS`.

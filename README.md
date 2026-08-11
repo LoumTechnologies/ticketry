@@ -32,22 +32,58 @@ Full documentation: [docs/README.md](docs/README.md)
 **macOS / Linux:**
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/loumtech/ticketry/master/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | bash
 ```
 
 **Windows (PowerShell):**
 ```powershell
-irm https://raw.githubusercontent.com/loumtech/ticketry/master/install.ps1 | iex
+irm https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.ps1 | iex
+```
+
+**From source** (needs a [Rust toolchain](https://rustup.rs)):
+```sh
+cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
 ```
 
 Both `ticketry` (CLI) and `ticketry-mcp` (MCP server) are installed to
-`~/.local/bin` by default.
+`~/.local/bin` by default (`%LOCALAPPDATA%\Programs\ticketry` on Windows).
+Every download is verified against the release's `SHA256SUMS`.
+
+<details>
+<summary>Install options</summary>
+
+| Variable | Effect |
+|---|---|
+| `INSTALL_DIR=/usr/local/bin` | install somewhere else |
+| `VERSION=v0.1.0` | install a specific release instead of the latest |
+| `SKIP_VERIFY=1` | skip checksum verification (not recommended) |
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/LoumTechnologies/ticketry/master/install.sh | INSTALL_DIR=/usr/local/bin bash
+```
+
+On Windows, set `$env:VERSION` / `$env:TICKETRY_INSTALL_DIR` before piping to `iex`.
+
+Prefer to read before you run? The installer is a single readable file:
+[`install.sh`](install.sh) / [`install.ps1`](install.ps1). You can also grab a
+binary straight from the [releases page](https://github.com/LoumTechnologies/ticketry/releases).
+
+</details>
+
+Supported platforms: Linux (x86_64, aarch64), macOS (Intel, Apple Silicon),
+and Windows (x86_64; ARM64 runs it under emulation).
 
 > **PATH note:** if `~/.local/bin` is not on your PATH, add it:
 >
 > ```sh
 > echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc  # or ~/.bashrc
 > ```
+
+Verify it worked:
+
+```sh
+ticketry --version
+```
 
 ---
 

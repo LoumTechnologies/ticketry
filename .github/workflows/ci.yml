@@ -5,10 +5,22 @@ on:
     branches: [master]
   pull_request:
     branches: [master]
+  workflow_dispatch:
+
+# A new push to a PR cancels the in-flight run for that PR.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # Lints are pinned: `stable` floats, and every new Rust release adds clippy
+  # lints that would turn `-D warnings` red on unrelated PRs. Bump deliberately.
+  LINT_TOOLCHAIN: "1.94.1"
+
+permissions:
+  contents: read
 
 jobs:
   build-and-test:
@@ -28,8 +40,9 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.LINT_TOOLCHAIN }}
           components: rustfmt
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -39,9 +52,32 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@master
         with:
+          toolchain: ${{ env.LINT_TOOLCHAIN }}
           components: clippy
       - uses: Swatinem/rust-cache@v2
+      # --all-targets so tests and benches are linted too; without it, lint
+      # rot accumulates in test code and only surfaces when someone runs
+      # clippy locally.
       - name: Clippy
-        run: cargo clippy --workspace --locked -- -D warnings
+        run: cargo clippy --workspace --locked --all-targets -- -D warnings
+
+  # The install scripts are the front door for a public repo — a syntax error
+  # in one of them is a broken first impression, so lint them on every PR.
+  install-scripts:
+    name: Install Scripts
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Shellcheck install.sh
+        run: shellcheck install.sh
+      - name: Parse install.ps1
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile(
+            (Resolve-Path ./install.ps1), [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) { $errors | ForEach-Object { Write-Error $_ }; exit 1 }
+          Write-Host "install.ps1 parses cleanly."

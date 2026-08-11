@@ -21,7 +21,7 @@ cd ~/ticketry-vhs-demo
 ticketry thread <id> show
 ```
 
-![](thread.gif)
+![ticketry thread task-2 show](screenshots/thread.gif)
 
 ```sh gif="thread.gif"
 ticketry thread task-2 show
