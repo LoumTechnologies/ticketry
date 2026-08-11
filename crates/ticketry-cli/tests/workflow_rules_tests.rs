@@ -71,8 +71,8 @@ fn ticketry(repo: &Path, args: &[&str]) -> std::process::Output {
 }
 
 fn index_repo(repo: &Path) {
-    git(&repo, &["add", "."]);
-    git(&repo, &["commit", "-m", "seed tickets"]);
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-m", "seed tickets"]);
     let out = ticketry(repo, &["index"]);
     assert!(
         out.status.success(),

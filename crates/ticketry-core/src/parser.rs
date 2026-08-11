@@ -586,7 +586,7 @@ mod tests {
 
         // Demonstrate that yaml errors turn into our Error::Yaml
         let direct: std::result::Result<String, serde_yaml::Error> =
-            serde_yaml::to_string(&std::f32::NAN);
+            serde_yaml::to_string(&f32::NAN);
         // f32 NaN serializes in yaml (as .nan or errors depending); just ensure our Error handles it
         let _wrapped: crate::error::Result<String> = direct.map_err(Into::into);
 

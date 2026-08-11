@@ -25,9 +25,9 @@ pub use includes::{
     config_module_path, effectively_includes, ensure_claude_agents_pointer, ensure_include,
     has_include, include_line, install_module, migrate_legacy_root_sections, module_path,
     module_rel_path, product_module_path, remove_include, strip_legacy_config_section,
-    strip_legacy_product_section, AGENTS_POINTER, CONFIG_MODULE_ID, INCLUDE_TARGETS,
-    INSTRUCTIONS_DIR, LEGACY_PRODUCT_END, LEGACY_PRODUCT_HEADING, PRODUCT_MODULE_ID, IncludeChange,
-    ModuleInstallReport,
+    strip_legacy_product_section, IncludeChange, ModuleInstallReport, AGENTS_POINTER,
+    CONFIG_MODULE_ID, INCLUDE_TARGETS, INSTRUCTIONS_DIR, LEGACY_PRODUCT_END,
+    LEGACY_PRODUCT_HEADING, PRODUCT_MODULE_ID,
 };
 pub use section::{extract_section_body, find_stale_agent_sections, upsert_section};
 

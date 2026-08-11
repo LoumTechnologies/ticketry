@@ -39,7 +39,10 @@ pub fn run(args: AgentsArgs) -> Result<()> {
     if args.check {
         let stale = find_stale_agent_sections(&repo_root, &config, DEFAULT_CHECK_FILES);
         for file in stale {
-            let regen = if file.replace('\\', "/").starts_with(&format!("{INSTRUCTIONS_DIR}/")) {
+            let regen = if file
+                .replace('\\', "/")
+                .starts_with(&format!("{INSTRUCTIONS_DIR}/"))
+            {
                 format!("ticketry agents --output {file}")
             } else {
                 // Legacy marker-based install — point users at the new module path.

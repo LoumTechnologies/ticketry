@@ -69,7 +69,9 @@ fn agents_check_warns_on_stale_standalone_module() {
         out.status.success(),
         "check must not block commits, stderr={stderr}"
     );
-    assert!(stderr.contains("WARNING: .instructions/ticketry-config.md has a stale ticketry agents section."));
+    assert!(stderr.contains(
+        "WARNING: .instructions/ticketry-config.md has a stale ticketry agents section."
+    ));
     assert!(stderr.contains("ticketry agents --output .instructions/ticketry-config.md"));
     assert_eq!(String::from_utf8_lossy(&out.stdout), "");
 }

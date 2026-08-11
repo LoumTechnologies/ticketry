@@ -114,10 +114,12 @@ pub fn run(mut args: ListArgs) -> Result<()> {
         args.command = None;
     }
 
-    let parent_milestone = args.milestone.clone();
-    let parent_filter = args.filter.clone();
-    let parent_sort = args.sort.clone();
-    let parent_columns = args.columns.clone();
+    let parent = SharedListArgs {
+        milestone: args.milestone.clone(),
+        filter: args.filter.clone(),
+        sort: args.sort.clone(),
+        columns: args.columns.clone(),
+    };
     let json = args.json;
 
     match args.command {
@@ -127,17 +129,14 @@ pub fn run(mut args: ListArgs) -> Result<()> {
             sort,
             columns,
         }) => {
-            let (milestone, filter, sort, columns) = inherit_subcommand_args(
-                parent_milestone,
-                parent_filter,
-                parent_sort,
-                parent_columns,
+            let shared = SharedListArgs {
                 milestone,
                 filter,
                 sort,
                 columns,
-            );
-            run_next(milestone, filter, sort, columns, json)
+            }
+            .inheriting_from(parent);
+            run_next(shared, json)
         }
         Some(ListCommand::Blocked {
             milestone,
@@ -145,49 +144,47 @@ pub fn run(mut args: ListArgs) -> Result<()> {
             sort,
             columns,
         }) => {
-            let (milestone, filter, sort, columns) = inherit_subcommand_args(
-                parent_milestone,
-                parent_filter,
-                parent_sort,
-                parent_columns,
+            let shared = SharedListArgs {
                 milestone,
                 filter,
                 sort,
                 columns,
-            );
-            run_blocked(milestone, filter, sort, columns, json)
+            }
+            .inheriting_from(parent);
+            run_blocked(shared, json)
         }
         Some(ListCommand::Status(_)) => unreachable!(),
         None => run_list(args),
     }
 }
 
-/// Flags placed before `next`/`blocked` parse on ListArgs; inherit them when the
-/// subcommand did not receive its own value (e.g. `ticketry list -c path,slug next`).
-fn inherit_subcommand_args(
-    parent_milestone: Option<String>,
-    parent_filter: Vec<String>,
-    parent_sort: Option<String>,
-    parent_columns: Vec<String>,
+/// The filtering/presentation flags shared by `list`, `list next`, and `list blocked`.
+struct SharedListArgs {
     milestone: Option<String>,
     filter: Vec<String>,
     sort: Option<String>,
     columns: Vec<String>,
-) -> (Option<String>, Vec<String>, Option<String>, Vec<String>) {
-    (
-        milestone.or(parent_milestone),
-        if filter.is_empty() {
-            parent_filter
-        } else {
-            filter
-        },
-        sort.or(parent_sort),
-        if columns.is_empty() {
-            parent_columns
-        } else {
-            columns
-        },
-    )
+}
+
+impl SharedListArgs {
+    /// Flags placed before `next`/`blocked` parse on ListArgs; inherit them when the
+    /// subcommand did not receive its own value (e.g. `ticketry list -c path,slug next`).
+    fn inheriting_from(self, parent: Self) -> Self {
+        Self {
+            milestone: self.milestone.or(parent.milestone),
+            filter: if self.filter.is_empty() {
+                parent.filter
+            } else {
+                self.filter
+            },
+            sort: self.sort.or(parent.sort),
+            columns: if self.columns.is_empty() {
+                parent.columns
+            } else {
+                self.columns
+            },
+        }
+    }
 }
 
 // ── Regular list ─────────────────────────────────────────────────────────────
@@ -286,13 +283,13 @@ fn run_list(args: ListArgs) -> Result<()> {
 
 // ── Next (unblocked) ─────────────────────────────────────────────────────────
 
-fn run_next(
-    milestone: Option<String>,
-    filter: Vec<String>,
-    sort: Option<String>,
-    columns: Vec<String>,
-    json: bool,
-) -> Result<()> {
+fn run_next(shared: SharedListArgs, json: bool) -> Result<()> {
+    let SharedListArgs {
+        milestone,
+        filter,
+        sort,
+        columns,
+    } = shared;
     let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
@@ -368,13 +365,13 @@ fn run_next(
 
 // ── Blocked ──────────────────────────────────────────────────────────────────
 
-fn run_blocked(
-    milestone: Option<String>,
-    filter: Vec<String>,
-    sort: Option<String>,
-    columns: Vec<String>,
-    json: bool,
-) -> Result<()> {
+fn run_blocked(shared: SharedListArgs, json: bool) -> Result<()> {
+    let SharedListArgs {
+        milestone,
+        filter,
+        sort,
+        columns,
+    } = shared;
     let (repo_root, config, db, branch) = super::open_db()?;
     let milestone_id = resolve_milestone(&db, &branch, milestone.as_deref())?;
     let field_filters = parse_filters(&filter)?;
@@ -906,37 +903,41 @@ mod tests {
 
     #[test]
     fn inherit_subcommand_args_uses_parent_columns() {
-        let (_, filter, sort, columns) = inherit_subcommand_args(
-            None,
-            vec!["effort<=3".to_string()],
-            Some("priority".to_string()),
-            vec!["path".to_string(), "slug".to_string()],
-            None,
-            vec![],
-            None,
-            vec![],
-        );
-        assert_eq!(columns, vec!["path", "slug"]);
-        assert_eq!(filter, vec!["effort<=3"]);
-        assert_eq!(sort.as_deref(), Some("priority"));
+        let shared = SharedListArgs {
+            milestone: None,
+            filter: vec![],
+            sort: None,
+            columns: vec![],
+        }
+        .inheriting_from(SharedListArgs {
+            milestone: None,
+            filter: vec!["effort<=3".to_string()],
+            sort: Some("priority".to_string()),
+            columns: vec!["path".to_string(), "slug".to_string()],
+        });
+        assert_eq!(shared.columns, vec!["path", "slug"]);
+        assert_eq!(shared.filter, vec!["effort<=3"]);
+        assert_eq!(shared.sort.as_deref(), Some("priority"));
     }
 
     #[test]
     fn inherit_subcommand_args_prefers_subcommand_values() {
-        let (milestone, filter, sort, columns) = inherit_subcommand_args(
-            Some("m1".to_string()),
-            vec!["effort<=3".to_string()],
-            Some("priority".to_string()),
-            vec!["path".to_string()],
-            None,
-            vec!["status=todo".to_string()],
-            Some("title".to_string()),
-            vec!["slug".to_string()],
-        );
-        assert_eq!(columns, vec!["slug"]);
-        assert_eq!(filter, vec!["status=todo"]);
-        assert_eq!(sort.as_deref(), Some("title"));
-        assert_eq!(milestone.as_deref(), Some("m1"));
+        let shared = SharedListArgs {
+            milestone: None,
+            filter: vec!["status=todo".to_string()],
+            sort: Some("title".to_string()),
+            columns: vec!["slug".to_string()],
+        }
+        .inheriting_from(SharedListArgs {
+            milestone: Some("m1".to_string()),
+            filter: vec!["effort<=3".to_string()],
+            sort: Some("priority".to_string()),
+            columns: vec!["path".to_string()],
+        });
+        assert_eq!(shared.columns, vec!["slug"]);
+        assert_eq!(shared.filter, vec!["status=todo"]);
+        assert_eq!(shared.sort.as_deref(), Some("title"));
+        assert_eq!(shared.milestone.as_deref(), Some("m1"));
     }
 
     #[test]

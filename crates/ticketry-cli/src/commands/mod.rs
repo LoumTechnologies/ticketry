@@ -197,10 +197,7 @@ mod tests {
 
     #[test]
     fn test_warn_reindex_failed_formats_message() {
-        let err = ticketry_core::Error::Io(std::io::Error::new(
-            std::io::ErrorKind::Other,
-            "database is locked",
-        ));
+        let err = ticketry_core::Error::Io(std::io::Error::other("database is locked"));
         // Just verify that warn_reindex_failed runs without panicking
         // and emits to stderr (which is captured by the test harness).
         warn_reindex_failed(&err);

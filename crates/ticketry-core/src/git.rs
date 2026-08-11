@@ -909,6 +909,6 @@ mod tests {
             "ticket commits should match, unrelated should not"
         );
         // Newest commit first — unrelated README change must not match.
-        assert_eq!(results[0].1, false, "subject: {}", results[0].0.subject);
+        assert!(!results[0].1, "subject: {}", results[0].0.subject);
     }
 }
