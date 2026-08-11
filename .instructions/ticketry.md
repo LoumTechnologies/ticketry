@@ -30,10 +30,14 @@ blocked, build from source instead (requires a Rust toolchain):
 cargo install --git https://github.com/LoumTechnologies/ticketry ticketry-cli ticketry-mcp
 ```
 
-The index is local and gitignored, so after installing in a fresh clone, run
-`ticketry index` once before querying — `ticketry list` has nothing to read
-until then. `ticketry init` is only for a repo that does not use ticketry yet;
-do not run it in a repo that already has `.ticketry.toml`.
+`ticketry init` is idempotent and safe to re-run: git hooks live in `.git/hooks`
+and the SQLite index is gitignored, so neither survives a clone. Run `ticketry
+init` once per clone to restore them, then `ticketry index` — `ticketry list`
+has nothing to read until the index exists.
+
+If this repo has `.claude/hooks/session-start.sh`, that is already automated:
+the hook installs ticketry and builds the index at the start of every cloud
+session. Add it with `ticketry init --session-hook`.
 
 ## Commit convention
 

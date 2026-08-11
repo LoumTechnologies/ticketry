@@ -22,6 +22,7 @@ pub mod new;
 pub mod note;
 pub mod plan;
 pub mod refs;
+pub mod session_hook;
 pub mod set;
 pub mod show;
 pub mod status;
@@ -34,6 +35,9 @@ use anyhow::{Context, Result};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use ticketry_core::{Config, Database, Ticket};
+
+/// Upstream repository, used to build release and install-script URLs.
+pub const TICKETRY_REPO: &str = "LoumTechnologies/ticketry";
 
 /// Set from `--quiet` / `TICKETRY_QUIET` in `main()`. Suppresses the
 /// health-check warning footer printed by [`open_db`]. Real errors (anything

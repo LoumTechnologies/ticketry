@@ -12,7 +12,7 @@ fn main() -> Result<()> {
     commands::set_quiet(cli.quiet);
 
     match cli.command {
-        Command::Init => commands::init::run(),
+        Command::Init(args) => commands::init::run(args),
         Command::List(args) => commands::list::run(args),
         Command::Show(args) => commands::show::run(args),
         Command::Status(args) => commands::status::run(args),

@@ -102,6 +102,34 @@ Ticketry never checks for updates on its own. It only talks to the network when
 you run `ticketry update` yourself, so the offline guarantee above still holds.
 If you installed with `cargo install`, re-run that instead.
 
+### AI coding agents in the cloud
+
+A cloud coding session (Claude Code on the web, CI, any fresh container) clones
+your repo but not the binary, so `ticketry list` fails until something installs
+it. `ticketry init` offers to set up a Claude Code `SessionStart` hook that does
+it for you:
+
+```sh
+ticketry init                  # prompts when run interactively
+ticketry init --session-hook   # install it without prompting
+ticketry init --no-session-hook
+```
+
+It writes `.claude/hooks/session-start.sh` and registers it in
+`.claude/settings.json` — **commit both** so everyone's sessions pick it up. The
+hook installs ticketry, runs `init` and `index`, and persists `PATH` for the
+session. It only runs in remote sessions (`CLAUDE_CODE_REMOTE`), so it never
+touches the toolchain on your own machine, and it exits cleanly if the install
+fails rather than blocking session startup.
+
+> If `.claude/` is gitignored, the hook can't reach anyone else's session — git
+> cannot re-include a file inside an ignored directory. `init` warns when it
+> detects this; narrow the rule to `.claude/settings.local.json` instead.
+
+Agents that read `AGENTS.md` also get manual install instructions from the
+generated `.instructions/ticketry.md`, so the hook is a convenience, not a
+requirement.
+
 ---
 
 ## Quick start
