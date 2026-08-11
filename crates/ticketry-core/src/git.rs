@@ -652,9 +652,9 @@ pub fn read_ticket_files_from_branch(
         } else {
             format!("{}/", root.trim_end_matches('/'))
         };
-        let name = match entry.name() {
-            Some(n) => n,
-            None => return git2::TreeWalkResult::Ok,
+        // git2 0.21 returns Err (was None) for non-UTF-8 entry names; skip them either way.
+        let Ok(name) = entry.name() else {
+            return git2::TreeWalkResult::Ok;
         };
 
         // Skip .git and .ticketry directories
